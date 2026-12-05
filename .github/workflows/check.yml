@@ -23,8 +23,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: mpieniak01/Venom
-          # ABI 1.0.0 plus durable runtime process-lifetime identity.
-          ref: e313319f2367599794be3231bda9d22df5a3daef
+          # ABI 1.0.0 with the patched Pydantic locked in the host profile.
+          ref: f4f263d19ad44ca516b026703d2c26dabbaf412e
           path: host
           persist-credentials: false
       - uses: actions/checkout@v5
@@ -49,7 +49,22 @@ jobs:
         working-directory: host/modules/venom-module-cooperation-lab
         run: |
           python -c "import json,subprocess; p=json.load(open('host-compatibility.json')); assert subprocess.check_output(['git','-C','../..','rev-parse','HEAD'],text=True).strip()==p['core_sha']"
+          ../../.venv/bin/python - <<'PY'
+          from importlib.metadata import version
+          from pathlib import Path
+          from packaging.requirements import Requirement
+
+          for line in Path("requirements.txt").read_text().splitlines():
+              line = line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              requirement = Requirement(line)
+              installed = version(requirement.name)
+              if installed not in requirement.specifier:
+                  raise SystemExit(f"Host has {requirement.name}=={installed}; module requires {requirement}")
+          PY
           ../../.venv/bin/python -m pip install --no-deps --no-build-isolation .
+          ../../.venv/bin/python -m pip check
           ln -s ../../web-next/node_modules node_modules
       - name: Run Python, frontend and optional-module contracts
         working-directory: host/modules/venom-module-cooperation-lab

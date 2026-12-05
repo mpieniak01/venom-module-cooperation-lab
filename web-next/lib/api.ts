@@ -1,10 +1,19 @@
-export const API = "/api/v1/cooperation-lab";
+import * as hostTransport from "@/lib/optional-modules/transport";
+
+const API = "/api/v1/cooperation-lab";
+
+export function apiUrl(path: string): string {
+  const relativeUrl = API + path;
+  // Older compatible hosts only expose the same-origin transport.
+  const localAdminUrl: unknown = Reflect.get(hostTransport, "getLocalAdminApiUrl");
+  return typeof localAdminUrl === "function" ? localAdminUrl(relativeUrl) : relativeUrl;
+}
 export class ApiError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
 }
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = AbortSignal.timeout(10000);
-  const response = await fetch(API + path, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout, cache: "no-store" });
+  const response = await fetch(apiUrl(path), { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout, cache: "no-store" });
   if (!response.ok) {
     let code = "request_failed";
     try {

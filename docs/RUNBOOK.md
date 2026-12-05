@@ -19,7 +19,9 @@ Nie tworzyć następnej kopii Full/venv ani nie ładować dwóch engine LLM nara
    ```
 
    Editable jest wariantem developerskim; wydanie może instalować przypięty wheel
-   tego samego pakietu. Oba wymagają zgodnych istniejących zależności hosta.
+   tego samego pakietu. Oba wymagają Pydantic 2.14.4 lub nowszego z linii 2.x
+   w istniejącym środowisku hosta. Przypięty profil weryfikuje CI zgodnie
+   z [host-compatibility.json](../host-compatibility.json).
    Sam manifest lub import działający dzięki cwd/sys.path procesu API **nie
    wystarcza**: multiprocessing spawn importuje target w nowym interpreterze.
    Błąd ModuleNotFoundError przed worker_main kończy IPC/worker_protocol_error

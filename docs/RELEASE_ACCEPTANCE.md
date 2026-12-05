@@ -1,7 +1,7 @@
 # Odbiór Cooperation Lab — 2026-10-21
 
-> Current host/CI qualification (2026-10-23): `e313319f2367599794be3231bda9d22df5a3daef`,
-> ABI 1.0.0. Source of truth: [host-compatibility.json](../host-compatibility.json).
+> Current host/CI pin for ABI 1.0.0: [host-compatibility.json](../host-compatibility.json).
+> Historical host/CI qualification (2026-10-23): `e313319f2367599794be3231bda9d22df5a3daef`, ABI 1.0.0.
 > The L1–L5 / 2026-10-21 acceptance and deployment SHAs below are historical;
 > their measurements have not been rewritten. PR #19 contains the new recovery
 > and repeatable-start acceptance.
