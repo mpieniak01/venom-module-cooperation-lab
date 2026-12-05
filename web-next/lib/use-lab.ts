@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API, ApiError, failureCode, request } from "./api";
+import { apiUrl, ApiError, failureCode, request } from "./api";
 import { readReplay, replayedRun } from "./replay";
 import { isLabEvent, mergeEvents, terminal, type Capabilities, type Json, type LabEvent, type Run } from "./protocol";
 
@@ -112,7 +112,7 @@ export function useLab() {
         if (typeof EventSource === "undefined") {
           setError("event_stream_unavailable"); setConnection("disconnected"); return;
         }
-        stream = new EventSource(API + "/runs/" + encodeURIComponent(runId!) + "/events/stream?after=" + cursor);
+        stream = new EventSource(apiUrl(`/runs/${encodeURIComponent(runId!)}/events/stream?after=${cursor}`));
         source.current = stream;
         for (const type of ["run", "turn", "message", "organization", "usage", "game", "reflection", "operator", "error", "end"]) {
           stream.addEventListener(type, receive as EventListener);
