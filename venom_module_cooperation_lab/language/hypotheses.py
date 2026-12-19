@@ -1,11 +1,11 @@
 """W1 comparisons from saved evidence only. Never replay a model request."""
 
-import re
 import sqlite3
 
 from ..errors import LabError
 from ..runner import OWNER
 from ..storage import LabStore
+from .evidence import decision as decision
 from .manifest import manifest
 from .protocol import DISCOVERY_H6
 from .references import diagnostic, reference
@@ -15,21 +15,14 @@ from .sender import diagnostic as sender_diagnostic
 from .store import LanguageStore, State
 
 
-def decision(text: str) -> str:
-    # Only an explicit answer at the beginning of the decision section counts.
-    match = re.search(
-        r"(?im)^[ \t]*+\**+(?:1[.)][ \t]*+)?(?:decyzja[:.][* \t]*+)?\**+(TAK|NIE)\b",
-        text,
-    )
-    if not match or match.start() >= 100:
-        return "unknown"
-    answer = match[1].lower()
-    if answer == "nie" and re.match(
-        r"(?i)[* \t]++(?:wiem|mam\s+pewności|jestem\s+pew(?:ien|na|ny|ne))\b",
-        text[match.end() :],
-    ):
-        return "unknown"
-    return answer
+def _recognition(base: State, result: State, frozen: State | None) -> State:
+    answer = frozen["answer"] if frozen else decision(result["text"])
+    return {
+        **base,
+        "role": "H6",
+        "answer": answer if not base["issue"] else "unknown",
+        "text": result["text"],
+    }
 
 
 def _local_probe(
@@ -50,12 +43,15 @@ def _local_probe(
         else None,
         "issue": result.get("error"),
     }
+    frozen = result.get("original")
     if h6:
+        return _recognition(base, result, frozen)
+    if frozen:
         return {
             **base,
-            "role": "H6",
-            "answer": decision(result["text"]) if not base["issue"] else "unknown",
-            "text": result["text"],
+            "role": role,
+            "passed": frozen["passed"],
+            "values": frozen["values"],
         }
     # B1 may be the last receipt before a stop. Grade it independently.
     case, _ = reference(step["case"], step["variant"])
@@ -101,6 +97,13 @@ def local_rows(data: State, prompts: set[str]) -> list[State]:
     return output
 
 
+def _answer(row: State) -> str:
+    answer = "unknown"
+    if row["passed"]:
+        answer = row["answer"] if "answer" in row else decision(row["text"])
+    return answer
+
+
 def remote_rows(data: State, prompts: set[str]) -> list[State]:
     output = []
     for row in data["rows"]:
@@ -109,10 +112,11 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
         }
         base["tokens"] = (row.get("usage") or {}).get("total_tokens")
         if row["role"] == "H6" and row["prompt_sha256"] == _digest(DISCOVERY_H6):
+            answer = _answer(row)
             output.append(
                 {
                     **base,
-                    "answer": decision(row["text"]) if row["passed"] else "unknown",
+                    "answer": answer,
                     "text": row["text"],
                 }
             )
@@ -123,9 +127,9 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
                     "passed": row["passed"],
                     "checks": row["checks"],
                     "text": row["text"],
-                    "fallback": sender_diagnostic(
-                        row["case"], row["variant"], row["text"]
-                    ),
+                    "fallback": row["fallback"]
+                    if "fallback" in row
+                    else sender_diagnostic(row["case"], row["variant"], row["text"]),
                 }
             )
         elif row["experiments"][0].startswith("control_"):
@@ -150,6 +154,8 @@ def collect(base: LabStore) -> State:
     groups = []
     skipped = 0
     for item in store.history():
+        if "w2_seed" in item["config"]:
+            continue
         try:
             rows = local_rows(store.get(item["id"]), prompts)
         except (LabError, ValueError, LookupError, TypeError):

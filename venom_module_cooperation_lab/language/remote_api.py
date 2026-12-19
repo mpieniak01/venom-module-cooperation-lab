@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..errors import LabError
 from ..runner import OWNER
+from .research import Research
 
 Campaign = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
 ModelId = Annotated[str, Field(min_length=1, max_length=256)]
@@ -22,6 +23,7 @@ class Preview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     models: list[ModelId] = Field(min_length=1, max_length=2)
     temporary: bool = Field(default=False, exclude=True)
+    research: Research | None = None
     independent: bool = False
     reduced: bool = False
     discovery: bool = False
@@ -90,7 +92,13 @@ def _check_storage(store: Any, campaign: str) -> None:
 
 
 async def _execute(
-    request: Request, store: Any, host: Any, stop: asyncio.Event, **kwargs: Any
+    request: Request,
+    store: Any,
+    host: Any,
+    stop: asyncio.Event,
+    *,
+    before_send: Callable[[], None] | None = None,
+    **kwargs: Any,
 ) -> dict[str, Any]:
     state = request.app.state
     if kwargs["model"].endswith(":free"):
@@ -105,10 +113,12 @@ async def _execute(
         store._space(reserve=store.limits.run_bytes)
     except LabError as exc:
         raise host.IsolatedNotSent(507, exc.code) from exc
+    if before_send is not None:
+        before_send()
     result: dict[str, Any] = await host.execute_isolated(**kwargs)
     # Finish accounting for this call before honoring STOP or a disconnect.
-    if await request.is_disconnected():
-        stop.set()
+    # The next dispatch checks disconnect before reserving. No cancellation
+    # point may intervene between receipt delivery and durable settlement.
     return result
 
 
@@ -282,7 +292,10 @@ class _Endpoints:
 
 
 def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
+    from .pilot_run import register_pilot
+
     endpoints = _Endpoints(require_runner)
+    register_pilot(router, endpoints.context)
     prefix = "/language/openrouter"
     router.post(prefix + "/plans")(endpoints.preview)
     router.post(prefix + "/runs/{campaign}")(endpoints.run)

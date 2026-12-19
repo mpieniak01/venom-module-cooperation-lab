@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from .cases import Case
+from .evidence import decision
 from .hybrid import PAIRED_FORMATS, delivered
 from .references import REFERENCES, diagnostic, reference
 
@@ -80,6 +81,8 @@ def _assessment(case: Case, b1: Record, b2: Record, error: str | None) -> Record
 def _row(
     step: dict[str, str], results: dict[str, Record], b1: Record, b2: Record
 ) -> Record:
+    if "comparison" in b2:
+        return {**b2["comparison"], "interpretation": b1["text"], "patch": b2["text"]}
     case, fixed = reference(step["case"], step["variant"])
     variant = step["variant"]
     a = results[step["source"]] if step["source"] else {}
@@ -172,6 +175,11 @@ def _merge_fields(receipts: list[Record]) -> Record:
         kinds.add("empty_field")
     return {
         "text": " ".join(texts),
+        **(
+            {"comparison": receipts[-1]["comparison"]}
+            if "comparison" in receipts[-1]
+            else {}
+        ),
         "field_errors": kinds,
         "error": ", ".join(f"{i}:{kind}" for i, kind in errors.items()) or None,
         "input_tokens": _total([r.get("input_tokens") for r in receipts]),
@@ -309,3 +317,46 @@ def local_issue(step: dict[str, str], result: Record, limit: int) -> str | None:
         grade = case.grade if step["role"] == "B2" else case.interpret
         valid = grade(text)["format"]
     return None if valid else "invalid_response_format"
+
+
+def original_score(step: Record, result: Record) -> Record:
+    """One receipt, even when STOP prevents completion of a pair."""
+    issue = result["error"]
+    text = result["text"]
+    if step["role"] == "A":
+        score = {"issue": issue, "passed": None}
+        if step["variant"] == "recognition":
+            score["answer"] = decision(text) if not issue else "unknown"
+        return score
+    case, _ = reference(step["case"], step["variant"])
+    patch = step["role"] == "B2"
+    if "field" in step:
+        criterion = case.criteria[int(step["field"]) - 1]
+        expected = criterion.solution if patch else criterion.meaning
+        checks = {criterion.name: text.strip() == expected}
+    else:
+        checks = (case.grade if patch else case.interpret)(text)
+    return {
+        "issue": issue,
+        "checks": checks,
+        "passed": not issue and bool(checks) and all(checks.values()),
+        "values": _can_diagnose(result, issue) and diagnostic(case, text, patch=patch),
+    }
+
+
+def freeze_receipt(state: Record, step: Record, result: Record) -> None:
+    result["original"] = original_score(step, result)
+    if step["role"] != "B2" or step.get("last", "1") != "1":
+        return
+    # The planner emits adjacent B1/B2 groups, including single-field calls.
+    width = int(step.get("field", "1"))
+    end = state["done"]
+    pair = state["steps"][end - 2 * width : end]
+    receipts = state["results"]
+    b1, b2 = (item for _, item in _receipts(pair, receipts))
+    if b1 is None or b2 is None:
+        raise ValueError("incomplete_language_pair")
+    row = _row(step, receipts, b1, b2)
+    result["comparison"] = {
+        k: v for k, v in row.items() if k not in ("interpretation", "patch")
+    }
