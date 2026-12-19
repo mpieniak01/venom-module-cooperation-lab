@@ -42,7 +42,7 @@ TASKS = {
         "Reply only with the two operators in order separated by a space."
     ),
 }
-STAGES = {key: "B" for key in TASKS}
+STAGES = dict.fromkeys(TASKS, "B")
 STAGES["solver_limit"] = "C"
 _LOGIC = {"and": operator.and_, "or": operator.or_}
 _COMPARE = {
@@ -115,7 +115,9 @@ def _boundaries(key: str, answer: str) -> bool:
 def validate(key: str, text: str) -> str | None:
     if len(text) > 128:
         return None
-    normalized = " ".join(re.split(r"\s*,\s*|\s+", text.strip()))
+    normalized = " ".join(
+        token for group in text.split(",") for token in (group.split() or [""])
+    )
     return normalized if _boundaries(key, normalized) else None
 
 

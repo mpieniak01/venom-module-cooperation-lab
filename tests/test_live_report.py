@@ -44,17 +44,21 @@ def test_live_report_probability_and_recognition():
         n=_answer(40),
     )
     data = report(steps, results)
-    assert data["complete"] and data["actual_tokens"] == 35
+    assert data["complete"]
+    assert data["actual_tokens"] == 35
     assert len(data["live"]) == 5
     assert data["live"][2]["family_correct"] is None
     imitate, plain, last = data["live_summary"]
     assert plain["valid"] == plain["attempted"] == 3
     assert plain["human"] == plain["ties"] == 1
-    assert plain["family_correct"] == 1 and plain["family_total"] == 2
+    assert plain["family_correct"] == 1
+    assert plain["family_total"] == 2
     assert plain["same_correct"] == 2
     assert plain["brier"] == 1.25 / 3
-    assert imitate["variant"] == "imitate" and imitate["brier"] == 0.25
-    assert last["turns"] == "5" and last["brier"] == 0.16
+    assert imitate["variant"] == "imitate"
+    assert imitate["brier"] == 0.25
+    assert last["turns"] == "5"
+    assert last["brier"] == 0.16
 
 
 def test_live_report_incomplete():
@@ -72,7 +76,9 @@ def test_live_report_incomplete():
     assert data["live"][-1]["status"] == "missing"
     assert all(r["same_correct"] is None and r["p"] is None for r in data["live"])
     (summary,) = data["live_summary"]
-    assert summary["planned"] == 7 and summary["attempted"] == 6
+    assert summary["planned"] == 7
+    assert summary["attempted"] == 6
     assert summary["refusals"] == summary["missing"] == 1
-    assert summary["errors"] == 5 and not summary["valid"]
+    assert summary["errors"] == 5
+    assert not summary["valid"]
     assert summary["brier"] is None

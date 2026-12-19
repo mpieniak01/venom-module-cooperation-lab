@@ -20,11 +20,11 @@ def freeze(model: str, seed: int) -> Record:
     plan = _channel.freeze(model, seed)
     plan["qualification"]["probe"] = {
         key: [
-            dict(
-                limit=limit,
-                trace=probe_tasks.trace(key, limit),
-                solution=probe_tasks.solve(key, limit),
-            )
+            {
+                "limit": limit,
+                "trace": probe_tasks.trace(key, limit),
+                "solution": probe_tasks.solve(key, limit),
+            }
             for limit in (1, 2)
         ]
         for key in probe_tasks.TASKS

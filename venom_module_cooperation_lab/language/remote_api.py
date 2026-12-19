@@ -117,8 +117,8 @@ async def _execute(
         before_send()
     result: dict[str, Any] = await host.execute_isolated(**kwargs)
     # Finish accounting for this call before honoring STOP or a disconnect.
-    if await request.is_disconnected():
-        stop.set()
+    # The next dispatch checks disconnect before reserving. No cancellation
+    # point may intervene between receipt delivery and durable settlement.
     return result
 
 

@@ -107,12 +107,12 @@ def evidence(
             raise LabError("language_plan_changed")
         report = service.snapshot(item["id"])["report"]
         sources.append(
-            dict(
-                id=item["id"],
-                cases=cfg["cases"],
-                calls=check["calls"],
-                digest=check["digest"],
-                report={
+            {
+                "id": item["id"],
+                "cases": cfg["cases"],
+                "calls": check["calls"],
+                "digest": check["digest"],
+                "report": {
                     k: v
                     for k, v in report.items()
                     if k
@@ -125,7 +125,7 @@ def evidence(
                         "outcome",
                     )
                 },
-            )
+            }
         )
         covered.update(cfg["cases"])
         if covered == set(matrix.cases):
@@ -145,17 +145,17 @@ def summary(plan_data: State, run: State | None = None) -> State:
     for report in reports:
         for group in report.get("groups", []):
             totals = groups.setdefault(
-                group["variant"], dict(passed=0, count=0, understood=0)
+                group["variant"], {"passed": 0, "count": 0, "understood": 0}
             )
             for metric in totals:
                 totals[metric] += group[metric]
-    return dict(
-        pending=pending,
-        covered=len(plan_data["cases"]) - len(pending),
-        total=len(plan_data["cases"]),
-        groups=groups,
-        complete=not pending,
-    )
+    return {
+        "pending": pending,
+        "covered": len(plan_data["cases"]) - len(pending),
+        "total": len(plan_data["cases"]),
+        "groups": groups,
+        "complete": not pending,
+    }
 
 
 def plan(service: LanguageService, request: Campaign) -> State:
@@ -172,33 +172,31 @@ def plan(service: LanguageService, request: Campaign) -> State:
         if indivisible
         else len(matrix.model_copy(update={"cases": matrix.cases[:1]}).steps())
     )
-    size = (
-        (len(missing) if request.budget >= minimum else 0)
-        if indivisible
-        else request.budget // minimum
-    )
+    size = request.budget // minimum
+    if indivisible:
+        size = len(missing) if request.budget >= minimum else 0
     selected = missing[:size]
     batch = matrix.model_copy(update={"cases": selected})
     preview = service.preview(batch) if selected else {}
     calls = preview.get("calls", 0)
     if calls > request.budget:
         raise LabError("research_limit_reached")
-    result = dict(
-        version="local-campaign-v1",
-        request=request.model_dump(exclude={"digest"}),
-        target_digest=full["digest"],
-        sources=sources,
-        minimum=minimum,
-        cases=matrix.cases,
-        variants=matrix.variants,
-        remaining=missing[size:],
-        config=batch.config() if selected else None,
-        run_digest=preview.get("digest"),
-        calls=calls,
-        api_cost_usd=0,
-        output_tokens_max=calls * matrix.max_new_tokens,
-        reused=sum(s["calls"] for s in sources),
-    )
+    result = {
+        "version": "local-campaign-v1",
+        "request": request.model_dump(exclude={"digest"}),
+        "target_digest": full["digest"],
+        "sources": sources,
+        "minimum": minimum,
+        "cases": matrix.cases,
+        "variants": matrix.variants,
+        "remaining": missing[size:],
+        "config": batch.config() if selected else None,
+        "run_digest": preview.get("digest"),
+        "calls": calls,
+        "api_cost_usd": 0,
+        "output_tokens_max": calls * matrix.max_new_tokens,
+        "reused": sum(s["calls"] for s in sources),
+    }
     result["baseline"] = summary(result)
     return {**result, "digest": fingerprint(result)}
 

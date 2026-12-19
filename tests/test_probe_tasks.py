@@ -18,8 +18,8 @@ from venom_module_cooperation_lab.language import probe_tasks as tasks
 def test_probe_limits(key, answer, sizes, methods, extra):
     first = json.loads(json.dumps(tasks.trace(key)))
     second = json.loads(json.dumps(tasks.trace(key, 2)))
-    assert (first["initial"], first["remaining"], second["remaining"]) == sizes
-    assert (first["method"], second["method"]) == methods
+    assert sizes == (first["initial"], first["remaining"], second["remaining"])
+    assert methods == (first["method"], second["method"])
     assert first["seed"] == second["seed"]
     assert first["probes"] == second["probes"][:1]
     assert len(second["probes"]) == extra

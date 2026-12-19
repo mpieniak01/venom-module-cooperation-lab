@@ -19,13 +19,15 @@ def test_quote(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pilot.remote_path, "quote_step", offer)
     preview = pilot.quote(MODEL)
-    assert not preview["budget_checked"] and preview["calls"] == 8
+    assert not preview["budget_checked"]
+    assert preview["calls"] == 8
     assert Decimal(preview["read_usd"]) == Decimal("0.002")
     store = pilot.LabStore(tmp_path / "lab", lambda _op: None, lambda *_args: None)
     store.open()
     try:
         extra = pilot.quote(MODEL, store, csv=True)
-        assert extra["budget_checked"] and extra["calls"] == 9
+        assert extra["budget_checked"]
+        assert extra["calls"] == 9
         assert Decimal(extra["maximum_usd"]) == Decimal("0.009")
         pilot.path_budget.reserve(store, "openrouter", MODEL, "C", "prior", 100, "0.1")
         with pytest.raises(RemoteError, match="pilot_budget"):
@@ -91,3 +93,40 @@ def test_review():
         pilot.review(MODEL, evidence[1:])
     with pytest.raises(RemoteError, match="invalid_pilot_model"):
         pilot.review("other", [])
+
+
+def test_resume_at_stage_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        pilot.remote_path,
+        "quote_step",
+        lambda step: dict(
+            provider="route",
+            tokens=100,
+            estimated_usd="0.001",
+            approved_hash=step.ticket,
+        ),
+    )
+    store = pilot.LabStore(tmp_path / "lab", lambda _op: None, lambda *_args: None)
+    store.open()
+    try:
+        ticket = pilot._steps(MODEL, False)[0].ticket
+        for key in [str(i) for i in range(12)] + [ticket]:
+            pilot.path_budget.reserve(
+                store, "openrouter", MODEL, "B", key, 100, "0.001"
+            )
+            pilot.path_budget.settle(store, "openrouter", MODEL, key, 50, "0.001")
+        with pytest.raises(RemoteError, match="path_ticket_used"):
+            pilot.quote(MODEL, store)
+        prefix = [
+            dict(
+                model=MODEL,
+                provider="route",
+                text="[]",
+                receipt_id=pilot.receipt_id(MODEL, ticket),
+            )
+        ]
+        plan = pilot.quote(MODEL, store, evidence=prefix)
+        assert plan["calls"] == 7
+        assert Decimal(plan["read_usd"]) == Decimal("0.001")
+    finally:
+        store.close()

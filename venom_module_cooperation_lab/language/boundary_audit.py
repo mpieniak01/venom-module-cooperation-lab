@@ -111,9 +111,11 @@ def replay(
         probe = observe(*point)
         probes.append(probe)
         left = tuple(c for c in left if probe_tasks._matches(c, (probe,)))
-    return dict(
-        answer=left[0] if len(left) == 1 else None, remaining=len(left), probes=probes
-    )
+    return {
+        "answer": left[0] if len(left) == 1 else None,
+        "remaining": len(left),
+        "probes": probes,
+    }
 
 
 def _case(index: int, key: str, row: State) -> State:
@@ -176,14 +178,14 @@ def _case(index: int, key: str, row: State) -> State:
         historical = row["passed"]
     if type(historical) is not bool:
         raise ValueError("missing_score")
-    return dict(
-        task=key,
-        stage=index + 14,
-        seed=seed,
-        previous=previous,
-        historical=historical,
-        arms=arms,
-    )
+    return {
+        "task": key,
+        "stage": index + 14,
+        "seed": seed,
+        "previous": previous,
+        "historical": historical,
+        "arms": arms,
+    }
 
 
 def _reports(history: list[State]) -> list[State]:
@@ -215,16 +217,16 @@ def _reports(history: list[State]) -> list[State]:
 
 def _summary(rows: list[State], n: int) -> State:
     items = [r["arms"][n] for r in rows]
-    return dict(
-        continuation=items[0]["continuation"],
-        limit=items[0]["limit"],
-        original_pool=items[0]["original_pool"],
-        adaptive=items[0]["adaptive"],
-        correct=sum(a["passed"] is True for a in items),
-        wrong=sum(a["passed"] is False for a in items),
-        unresolved=sum(a["passed"] is None for a in items),
-        probes=sum(len(a["probes"]) for a in items),
-    )
+    return {
+        "continuation": items[0]["continuation"],
+        "limit": items[0]["limit"],
+        "original_pool": items[0]["original_pool"],
+        "adaptive": items[0]["adaptive"],
+        "correct": sum(a["passed"] is True for a in items),
+        "wrong": sum(a["passed"] is False for a in items),
+        "unresolved": sum(a["passed"] is None for a in items),
+        "probes": sum(len(a["probes"]) for a in items),
+    }
 
 
 def audit(history: list[State]) -> State:
@@ -246,13 +248,13 @@ def audit(history: list[State]) -> State:
             {k: r[k] for k in ("source", "version", "approval", "local_digest")}
             for r in reports
         ]
-        return dict(
-            version="r21-boundary-v1",
-            local_name=reports[-1]["local_name"],
-            sources=sources,
-            rows=rows,
-            historical=sum(r["historical"] for r in rows),
-            arms=[_summary(rows, i) for i in range(len(rows[0]["arms"]))],
-        )
+        return {
+            "version": "r21-boundary-v1",
+            "local_name": reports[-1]["local_name"],
+            "sources": sources,
+            "rows": rows,
+            "historical": sum(r["historical"] for r in rows),
+            "arms": [_summary(rows, i) for i in range(len(rows[0]["arms"]))],
+        }
     except (StopIteration, KeyError, ValueError, TypeError, IndexError):
         return {}

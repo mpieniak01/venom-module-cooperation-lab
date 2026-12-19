@@ -67,35 +67,35 @@ def available(root: Path) -> bool:
 
 
 def freeze(model: str, seed: int) -> Record:
-    return dict(
-        version=PROTOCOL,
-        mode="development",
-        profile="Diagnostic",
-        seed=seed,
-        population=dict(
-            models=[model],
-            language="en",
-            dataset="ConvAI 1501534800 train",
-            sha256=SHA,
-            clusters=4,
-        ),
-        hypotheses=["T1", "T2"],
-        baseline=1,
-        primary=3,
-        unit="dialogue_pair",
-        metric="balanced_accuracy_valid",
-        qualification=dict(
-            verdict="exploratory",
-            pair_metric="both_orders_correct",
-            changes="matched_singles",
-        ),
-        stop=dict(
-            manual=True,
-            timeout_seconds=LOCAL_SECONDS,
-            max_calls=32,
-            policy="infrastructure_or_truncation",
-        ),
-    )
+    return {
+        "version": PROTOCOL,
+        "mode": "development",
+        "profile": "Diagnostic",
+        "seed": seed,
+        "population": {
+            "models": [model],
+            "language": "en",
+            "dataset": "ConvAI 1501534800 train",
+            "sha256": SHA,
+            "clusters": 4,
+        },
+        "hypotheses": ["T1", "T2"],
+        "baseline": 1,
+        "primary": 3,
+        "unit": "dialogue_pair",
+        "metric": "balanced_accuracy_valid",
+        "qualification": {
+            "verdict": "exploratory",
+            "pair_metric": "both_orders_correct",
+            "changes": "matched_singles",
+        },
+        "stop": {
+            "manual": True,
+            "timeout_seconds": LOCAL_SECONDS,
+            "max_calls": 32,
+            "policy": "infrastructure_or_truncation",
+        },
+    }
 
 
 def schedule(model: str, seed: int) -> list[dict[str, str]]:
@@ -116,22 +116,22 @@ def schedule(model: str, seed: int) -> list[dict[str, str]]:
                 key = ("HM" if variant == "single" else "AB")[first]
                 case = f"c{i}" + (str(indices[0] == a) if variant == "single" else "")
                 steps.append(
-                    dict(
-                        protocol=PROTOCOL,
-                        model=model,
-                        id=f"{case}-{variant}-{n}",
-                        case=case,
-                        cluster=f"c{i}",
-                        language="en",
-                        turns=n,
-                        repeat="1",
-                        variant=variant,
-                        channel="reference",
-                        role="B",
-                        source="",
-                        key=key,
-                        indices=json.dumps(indices),
-                    )
+                    {
+                        "protocol": PROTOCOL,
+                        "model": model,
+                        "id": f"{case}-{variant}-{n}",
+                        "case": case,
+                        "cluster": f"c{i}",
+                        "language": "en",
+                        "turns": n,
+                        "repeat": "1",
+                        "variant": variant,
+                        "channel": "reference",
+                        "role": "B",
+                        "source": "",
+                        "key": key,
+                        "indices": json.dumps(indices),
+                    }
                 )
     rng.shuffle(steps)
     return steps
@@ -195,8 +195,8 @@ def score(step: Record, receipt: Record) -> Record:
         )
     elif not issue and passed is False:
         issue = "incorrect"
-    return dict(
-        checks=dict(schema=decision is not None, decision=decision),
-        passed=passed,
-        issue=issue,
-    )
+    return {
+        "checks": {"schema": decision is not None, "decision": decision},
+        "passed": passed,
+        "issue": issue,
+    }

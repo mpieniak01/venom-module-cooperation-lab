@@ -77,30 +77,30 @@ def _trial(
         else ("text", "finish_reason", "usage", "cost_usd", "elapsed_ms", "receipt_id")
     )
     data = {k: receipt[k] for k in fields if k in receipt}
-    record = dict(
-        schema=SCHEMA,
-        position=position,
-        source=source,
-        run_id=rid,
-        plan_hash=plan["digest" if local else "plan_hash"],
-        versions=plan.get("versions"),
-        research=plan.get("research"),
-        parameters=plan["parameters"],
-        step=step,
-        model_name=plan.get("identities", {})
+    record = {
+        "schema": SCHEMA,
+        "position": position,
+        "source": source,
+        "run_id": rid,
+        "plan_hash": plan["digest" if local else "plan_hash"],
+        "versions": plan.get("versions"),
+        "research": plan.get("research"),
+        "parameters": plan["parameters"],
+        "step": step,
+        "model_name": plan.get("identities", {})
         .get(step["model"], {})
         .get("artifact", step["model"]),
-        sender_name=plan.get("identities", {})
+        "sender_name": plan.get("identities", {})
         .get(step.get("sender"), {})
         .get("artifact"),
-        planned=plan["calls" if local else "requests"],
-        provider="ollama" if local else step["provider"],
-        prompt_sha256=digest,
-        instruction=prompt,
-        response=data,
-        original=receipt.get("original"),
-        comparison=receipt.get("comparison"),
-    )
+        "planned": plan["calls" if local else "requests"],
+        "provider": "ollama" if local else step["provider"],
+        "prompt_sha256": digest,
+        "instruction": prompt,
+        "response": data,
+        "original": receipt.get("original"),
+        "comparison": receipt.get("comparison"),
+    }
     return {"trial_id": fingerprint(record), **record}
 
 
@@ -169,8 +169,6 @@ def trials(store: LabStore, source: str, rid: str) -> list[Record]:
             {**s, **saved[s["key"]], **saved[s["key"]]["original"]} for s in steps
         ]
         complete = remote._status(plan, scored, None, None)[0] == "completed"
-    else:
-        complete = False
     for position, step in enumerate(steps):
         key = step["id" if local else "key"]
         if key in saved:
@@ -191,14 +189,14 @@ def review(store: LabStore, source: str, rid: str, trial_id: str) -> Record:
     )
     if item is None:
         raise LabError("trial_not_found", 404)
-    result = dict(
-        id=uuid4().hex,
-        created=time.time(),
-        scorer=item["versions"]["scorer"]
+    result = {
+        "id": uuid4().hex,
+        "created": time.time(),
+        "scorer": item["versions"]["scorer"]
         if "channel" in item["step"]
         else versions()["scorer"],
-        score=replay_trial(item),
-    )
+        "score": replay_trial(item),
+    }
     encoded = _json(result, store.limits.run_bytes)
     with store._lock, store._transaction(operation, len(encoded.encode()) + 16384):
         db = store._connection()

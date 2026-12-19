@@ -10,7 +10,8 @@ DIGEST = "3a" * 32
 def test_empty_archive_and_invalid_checksum():
     empty = dict(profiles=[], skipped=2)
     report = render(empty, DIGEST)
-    assert "Brak pomiarów" in report and "**2**" in report
+    assert "Brak pomiarów" in report
+    assert "**2**" in report
     with pytest.raises(ValueError, match="invalid_dataset_digest"):
         render(empty, "unknown")
 
@@ -54,12 +55,16 @@ def test_report_aggregate_only_and_deterministic():
     data = dict(profiles=[p], skipped=0)
     report = render(data, DIGEST)
     assert report == render(data, DIGEST)
-    assert DIGEST in report and "SECRET" not in report
-    assert "<img>" not in report and "\n## Test" not in report
-    assert "adaptacja" in report and "ConvAI 2017" in report
+    assert DIGEST in report
+    assert "SECRET" not in report
+    assert "<img>" not in report
+    assert "\n## Test" not in report
+    assert "adaptacja" in report
+    assert "ConvAI 2017" in report
     assert "0/2 | 2/2 | 2 | 0.0% – 0.0%" in report
     assert "— | 0/2" in report
     assert "1/2 | 1/2" in report
     assert "niepełnym pokryciem **2**" in report
     assert report.count("run-1") == 1
-    assert report.count("0.00000012") == 2 and "0.00000024" not in report
+    assert report.count("0.00000012") == 2
+    assert "0.00000024" not in report

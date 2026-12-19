@@ -55,7 +55,8 @@ def test_routing_offline_compact_flags():
         text = f"{number:04b}"
         answer = replay_compact_flags(text)
         if text == "1010":
-            assert answer and passed("message_limit", answer)
+            assert answer
+            assert passed("message_limit", answer)
         else:
             assert answer is None
     for text in ("101", "01010", "1012", "1010 extra", "1010\n"):

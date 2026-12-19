@@ -51,6 +51,14 @@ def _archive(store: LabStore, model: str, entry: Record | None = None) -> list[R
 
 
 def _report(model: str, entries: list[Record]) -> Record:
+    steps = pilot_quote._steps(model, False)
+    if len(entries) > len(steps) or any(
+        entry["ticket"] != step.ticket
+        or entry["prompt"] != step.user
+        or entry["offer"]["ticket"] != step.ticket
+        for step, entry in zip(steps, entries, strict=False)
+    ):
+        raise RemoteError("invalid_pilot_evidence")
     result = pilot_quote.review(model, [e["receipt"] for e in entries])
     return dict(model=model, entries=entries, **result)
 
@@ -66,32 +74,31 @@ async def _run(
     if not report["next_ticket"]:
         return report
     async with remote_api._host().temporary_routes([model]):
-        plan = pilot_quote.quote(model, store)
+        plan = pilot_quote.quote(model, store, evidence=[e["receipt"] for e in entries])
         if not payload.approved_hash:
             return plan
-        if plan["digest"] != payload.approved_hash or any(
-            e["plan"] != plan["digest"] for e in entries
-        ):
+        if plan["digest"] != payload.approved_hash:
             raise LabError("language_plan_changed")
         steps = pilot_quote._steps(model, False)
+        offers = {o["ticket"]: o for o in plan["offers"]}
         while report["next_ticket"]:
             i = len(entries)
             step = steps[i]
-            offer = plan["offers"][i]
+            offer = offers[step.ticket]
             if step.ticket != report["next_ticket"]:
                 raise LabError("language_plan_changed")
             receipt = await remote_path.execute_step(
                 request, store, stop, step, offer["approved_hash"]
             )
-            entry = dict(
-                ticket=step.ticket,
-                plan=plan["digest"],
-                offer=offer,
-                prompt=step.user,
-                receipt=receipt,
-                created=time.time(),
-                seed=plan["seed"],
-            )
+            entry = {
+                "ticket": step.ticket,
+                "plan": plan["digest"],
+                "offer": offer,
+                "prompt": step.user,
+                "receipt": receipt,
+                "created": time.time(),
+                "seed": plan["seed"],
+            }
             entries = _archive(store, model, entry)
             report = _report(model, entries)
             if stop.is_set():

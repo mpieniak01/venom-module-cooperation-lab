@@ -39,7 +39,7 @@ from . import (
 from . import (
     coding_comparison as coding,
 )
-from .remote import RemoteError, _digest, _usd
+from .remote import RemoteError, _usd, receipt_id
 from .reports import original_score
 from .service import LanguageService, Matrix, fingerprint, instruction
 from .store import State
@@ -78,7 +78,7 @@ def latest(
     return next(
         (
             r
-            for r in comparison.history(store)
+            for r in comparison.history(store, retained=True)
             if r.get("version") == version and (local is None or r["local"] == local)
         ),
         {},
@@ -126,7 +126,7 @@ def _saved(store: LabStore, calls: list[remote_path.Step]) -> State:
                 data["prompt"] != call.user
                 or receipt["model"] != model
                 or receipt["provider"] != data["offer"]["provider"]
-                or receipt["receipt_id"] != _digest(["r2b-v1", model, call.ticket])[:32]
+                or receipt["receipt_id"] != receipt_id(model, call.ticket)
                 or data["receipt_digest"] != fingerprint(receipt)
             ):
                 raise LabError("language_plan_changed")
@@ -185,15 +185,15 @@ async def _fetch(
     comparison._archive(
         store,
         call.model,
-        dict(
-            ticket=call.ticket,
-            receipt=receipt,
-            receipt_digest=fingerprint(receipt),
-            prompt=call.user,
-            offer=offer,
-            approval=plan["digest"],
-            created=time.time(),
-        ),
+        {
+            "ticket": call.ticket,
+            "receipt": receipt,
+            "receipt_digest": fingerprint(receipt),
+            "prompt": call.user,
+            "offer": offer,
+            "approval": plan["digest"],
+            "created": time.time(),
+        },
     )
     counts["used"] += 1
     counts["spent"] += _usd(receipt["cost_usd"])
@@ -225,18 +225,18 @@ def _audit(step: State, attempts: list[State]) -> State:
             attempt[field] = (
                 tasks.passed(step["task"], text)
                 if "task" in step
-                else original_score(step, dict(text=text, error=None))["passed"]
+                else original_score(step, {"text": text, "error": None})["passed"]
             )
     last = attempts[-1]
-    return dict(
-        case=step["case"],
-        role=step["role"],
-        attempts=attempts,
-        raw=attempts[0]["raw"],
-        passed=last["action"] not in {"escalate", "reject"} and last["normalized"],
-        path=" → ".join(a["model"] + " · " + a["action"] for a in attempts),
-        seconds=round(sum(a["seconds"] for a in attempts), 4),
-    )
+    return {
+        "case": step["case"],
+        "role": step["role"],
+        "attempts": attempts,
+        "raw": attempts[0]["raw"],
+        "passed": last["action"] not in {"escalate", "reject"} and last["normalized"],
+        "path": " → ".join(a["model"] + " · " + a["action"] for a in attempts),
+        "seconds": round(sum(a["seconds"] for a in attempts), 4),
+    }
 
 
 def _attempt(step: State, prompt: str, text: str, **meta: object) -> State:
@@ -277,9 +277,12 @@ def _algorithm_rows(version: str) -> list[State]:
         elapsed = time.perf_counter() - start
         if answer is None:
             continue
-        step = dict(
-            task=key, case=channel.CASES[0], role="B", protocol=channel.PROTOCOL
-        )
+        step = {
+            "task": key,
+            "case": channel.CASES[0],
+            "role": "B",
+            "protocol": channel.PROTOCOL,
+        }
         attempt = _attempt(
             step,
             tasks.TASKS[key],
@@ -303,16 +306,16 @@ def _probe_result(key: str, limit: int, responses: dict[str, str]) -> State:
         raise LabError("language_plan_changed")
     answer = responses[key] if candidate is None else candidate
     normalized = probe_tasks.validate(key, answer, limit)
-    return dict(
-        limit=limit,
-        local=candidate is None,
-        method=trace["method"],
-        remaining=trace["remaining"],
-        probes=len(trace["probes"]),
-        trace=trace,
-        rejected=normalized is None,
-        passed=normalized is not None and probe_tasks.passed(key, normalized),
-    )
+    return {
+        "limit": limit,
+        "local": candidate is None,
+        "method": trace["method"],
+        "remaining": trace["remaining"],
+        "probes": len(trace["probes"]),
+        "trace": trace,
+        "rejected": normalized is None,
+        "passed": normalized is not None and probe_tasks.passed(key, normalized),
+    }
 
 
 def _compare_probes(report: State, state: State) -> None:
@@ -334,15 +337,15 @@ def _compare_probes(report: State, state: State) -> None:
         results = [r["comparison"][index] for r in rows]
         local = sum(r["local"] for r in results)
         arms.append(
-            dict(
-                limit=index + 1,
-                final=sum(r["passed"] for r in results),
-                algorithm=len(rows) - local,
-                local_calls=local,
-                extra_probes=sum(r["probes"] for r in results),
-                missed=sum(not r["passed"] and not r["rejected"] for r in results),
-                rejected=sum(r["rejected"] for r in results),
-            )
+            {
+                "limit": index + 1,
+                "final": sum(r["passed"] for r in results),
+                "algorithm": len(rows) - local,
+                "local_calls": local,
+                "extra_probes": sum(r["probes"] for r in results),
+                "missed": sum(not r["passed"] and not r["rejected"] for r in results),
+                "rejected": sum(r["rejected"] for r in results),
+            }
         )
     report.update(arms=arms, extra_probes=arms[0]["extra_probes"])
 
@@ -381,11 +384,11 @@ def _pool_baseline(service: LanguageService, local: str) -> tuple[State, State]:
         baseline[task] = receipt
     if set(baseline) != set(order_tasks.CASES):
         raise LabError("pool_evidence_required", 409)
-    return dict(
-        source=prior["source"],
-        approval=prior["approval"],
-        receipts_digest=fingerprint(baseline),
-    ), baseline
+    return {
+        "source": prior["source"],
+        "approval": prior["approval"],
+        "receipts_digest": fingerprint(baseline),
+    }, baseline
 
 
 async def _dispatch(
@@ -402,7 +405,9 @@ async def _dispatch(
             service,
             matrix,
             plan["local_digest"],
-            fingerprint([plan["version"], plan["local_digest"]]),
+            fingerprint([plan["version"], plan["local_digest"], plan.get("supersedes")])
+            if plan.get("supersedes")
+            else fingerprint([plan["version"], plan["local_digest"]]),
             stop,
             request,
         )
@@ -454,7 +459,7 @@ async def _dispatch(
     rows = (
         _algorithm_rows(plan["version"]) if plan["version"] in (ROUTING, *LOCAL) else []
     )
-    counts: State = dict(used=0, spent=Decimal(0))
+    counts: State = {"used": 0, "spent": Decimal(0)}
     for step in state["steps"]:
         result = state["results"][step["id"]]
         prompt = state["instructions"][result["prompt_sha256"]]
@@ -502,30 +507,30 @@ async def _dispatch(
             row.update(task=step["task"], baseline=coding.measure(step["task"]))
         rows.append(row)
     attempts = [a for r in rows for a in r["attempts"]]
-    report = dict(
-        version=plan["version"],
-        approval=plan["digest"],
-        created=time.time(),
-        local=matrix.models[0],
-        local_name=state["identities"][matrix.models[0]]["artifact"],
-        source=state["id"],
-        local_digest=state["digest"],
-        rows=rows,
-        raw=sum(r["raw"] for r in rows),
-        final=sum(r["passed"] for r in rows),
-        repairs=sum(a["action"] == "repair" and a["normalized"] for a in attempts),
-        missed=sum(
+    report = {
+        "version": plan["version"],
+        "approval": plan["digest"],
+        "created": time.time(),
+        "local": matrix.models[0],
+        "local_name": state["identities"][matrix.models[0]]["artifact"],
+        "source": state["id"],
+        "local_digest": state["digest"],
+        "rows": rows,
+        "raw": sum(r["raw"] for r in rows),
+        "final": sum(r["passed"] for r in rows),
+        "repairs": sum(a["action"] == "repair" and a["normalized"] for a in attempts),
+        "missed": sum(
             a["action"] not in {"escalate", "reject"} and not a["normalized"]
             for a in attempts
         ),
-        unnecessary=sum(
+        "unnecessary": sum(
             a["action"] in {"escalate", "reject"} and a["raw"] for a in attempts
         ),
-        used=counts["used"],
-        spent_usd=str(counts["spent"]),
-        held_usd=plan["held_usd"],
-        maximum_usd=plan["maximum_usd"],
-    )
+        "used": counts["used"],
+        "spent_usd": str(counts["spent"]),
+        "held_usd": plan["held_usd"],
+        "maximum_usd": plan["maximum_usd"],
+    }
     if plan["version"] == coding.VERSION:
         report["strategies"] = coding.strategies(rows)
     if plan["version"] in (ROUTING, *LOCAL):
@@ -572,17 +577,17 @@ async def run(
     if getattr(state, "sal_remote_active", None) or service.active:
         raise LabError("campaign_busy")
     prior = latest(store, p.local, version=version)
-    if prior:
+    if prior and version != POOL:
         if isinstance(p, Approval):
             raise LabError("language_plan_changed")
-        return dict(
-            local_calls=0,
-            calls=0,
-            maximum_usd="0",
-            digest=prior["approval"],
-            complete=True,
-            report=prior,
-        )
+        return {
+            "local_calls": 0,
+            "calls": 0,
+            "maximum_usd": "0",
+            "digest": prior["approval"],
+            "complete": True,
+            "report": prior,
+        }
     stop = asyncio.Event()
     state.sal_remote_active = (version.split("-")[0], stop)
     try:
@@ -619,14 +624,32 @@ async def run(
         )
         preview = service.preview(matrix)
         sources = campaign.evidence(service, matrix, exact=True)
+        if (
+            prior
+            and sources
+            and sources[0]["id"] == prior["source"]
+            and sources[0]["digest"] == prior["local_digest"]
+        ):
+            if isinstance(p, Approval):
+                raise LabError("language_plan_changed")
+            return dict(
+                local_calls=0,
+                calls=0,
+                maximum_usd="0",
+                digest=prior["approval"],
+                complete=True,
+                report=prior,
+            )
         if not sources and preview.get("blocked"):
             raise LabError("pilot_budget_exhausted")
-        basis = dict(
-            version=version,
-            local_digest=preview["digest"],
-            local_calls=0 if sources else preview["calls"],
-            source=sources[0]["id"] if sources else None,
-        )
+        basis = {
+            "version": version,
+            "local_digest": preview["digest"],
+            "local_calls": 0 if sources else preview["calls"],
+            "source": sources[0]["id"] if sources else None,
+        }
+        if prior:
+            basis["supersedes"] = prior["approval"]
         if version in LOCAL:
             plan = dict(**basis, routes={}, calls=0, maximum_usd="0", held_usd="0")
             baseline: State = {}

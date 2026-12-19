@@ -47,20 +47,20 @@ class TaskChannel:
             raise ValueError(f"invalid_{self.profile}_seed")
         accepted = self.solutions()
         return [
-            dict(
-                protocol=self.protocol,
-                model=model,
-                id=f"{self.cases[0]}-{task}",
-                case=self.cases[0],
-                cluster=task,
-                repeat="1",
-                variant=FORMATS[0],
-                task=task,
-                stage=self.tasks.STAGES[task],
-                channel="reference",
-                role="B",
-                source="",
-            )
+            {
+                "protocol": self.protocol,
+                "model": model,
+                "id": f"{self.cases[0]}-{task}",
+                "case": self.cases[0],
+                "cluster": task,
+                "repeat": "1",
+                "variant": FORMATS[0],
+                "task": task,
+                "stage": self.tasks.STAGES[task],
+                "channel": "reference",
+                "role": "B",
+                "source": "",
+            }
             for task in self.tasks.TASKS
             if task not in accepted
         ]
@@ -74,31 +74,33 @@ class TaskChannel:
         plan = coding_channel.freeze(model, seed)
         plan.update(
             version=self.protocol,
-            population=dict(models=[model], cases=self.cases.copy()),
+            population={"models": [model], "cases": self.cases.copy()},
             hypothesis=f"R{self.seed}",
             baseline="algorithm",
             exploratory=["local", self.action],
-            qualification=dict(
-                tasks=list(self.tasks.TASKS),
-                exact=True,
-                algorithm=list(accepted),
-                inputs_sha256=hashlib.sha256(json.dumps(inputs).encode()).hexdigest(),
-            ),
+            qualification={
+                "tasks": list(self.tasks.TASKS),
+                "exact": True,
+                "algorithm": list(accepted),
+                "inputs_sha256": hashlib.sha256(
+                    json.dumps(inputs).encode()
+                ).hexdigest(),
+            },
         )
         plan["stop"]["max_calls"] = len(inputs) - len(accepted)
         return plan
 
-    def render(self, step: Record, message: str) -> str:
+    def render(self, step: Record, _message: str) -> str:
         return self.tasks.TASKS[step["task"]]
 
     def score(self, step: Record, receipt: Record) -> Record:
         issue = receipt.get("error")
         ok = not issue and self.tasks.passed(step["task"], receipt["text"])
-        return dict(
-            checks=dict(functional=ok),
-            passed=ok,
-            issue=issue or (None if ok else "incorrect"),
-        )
+        return {
+            "checks": {"functional": ok},
+            "passed": ok,
+            "issue": issue or (None if ok else "incorrect"),
+        }
 
 
 _channel = TaskChannel("routing", 15, PROTOCOL, CASES, routing_tasks, "escalate")

@@ -89,7 +89,8 @@ async def test_remote_resumes_without_repeating_dispatch(goal, rig, monkeypatch)
     assert remote.plan(store, matrix, MODEL, 3, "0.1")["reason"] == "calls"
     assert remote.plan(store, matrix, MODEL, 4, "0.001")["reason"] == "usd"
     quote = remote.plan(store, matrix, MODEL, 4, "0.01")
-    assert quote["calls"] == 4 and quote["maximum_usd"] == "0.008"
+    assert quote["calls"] == 4
+    assert quote["maximum_usd"] == "0.008"
 
     async def execute(plan):
         await remote.execute(request, store, matrix, MODEL, plan, plan["digest"], stop)
@@ -102,7 +103,8 @@ async def test_remote_resumes_without_repeating_dispatch(goal, rig, monkeypatch)
     with pytest.raises(LabError, match="language_evidence_incomplete"):
         remote.metrics(store, matrix, MODEL, local)
     remaining = remote.plan(store, matrix, MODEL, 3, "0.01")
-    assert remaining["calls"] == 3 and remaining["reused"] == 1
+    assert remaining["calls"] == 3
+    assert remaining["reused"] == 1
     assert remaining["reused_cost"] == "0.001"
     await execute(remaining)
     assert len(set(sent)) == len(sent) == 4
@@ -114,7 +116,8 @@ async def test_remote_resumes_without_repeating_dispatch(goal, rig, monkeypatch)
     assert result["total"] == result["local_passed"] == 4
     assert result["remote_passed"] == 3
     assert result["cost"] == "0.004"
-    assert result["remote_tokens"] == 28 and result["local_tokens"] == 20
+    assert result["remote_tokens"] == 28
+    assert result["local_tokens"] == 20
     first = local[rows[0]["id"]]
     first["input_tokens"] = None
     assert remote.metrics(store, matrix, MODEL, local)["local_tokens"] is None
@@ -130,8 +133,9 @@ async def test_remote_resumes_without_repeating_dispatch(goal, rig, monkeypatch)
 
 async def test_remote_rejects_transcripts_and_reserved_budget(rig, monkeypatch):
     store = rig[0].store
+    matrix = _matrix("turing")
     with pytest.raises(LabError, match="invalid_path_step"):
-        remote.plan(store, _matrix("turing"), MODEL, 4, "0.1")
+        remote.plan(store, matrix, MODEL, 4, "0.1")
     path_budget.reserve(store, "openrouter", MODEL, "B", "previous", 30, "0.01")
     host = SimpleNamespace(
         quote_isolated=lambda **kw: dict(
@@ -140,7 +144,8 @@ async def test_remote_rejects_transcripts_and_reserved_budget(rig, monkeypatch):
     )
     monkeypatch.setattr(remote_api, "_host", lambda: host)
     plan = remote.plan(store, _matrix("channel"), MODEL, 4, "0.1")
-    assert plan["reason"] == "route_or_limit" and not plan["offers"]
+    assert plan["reason"] == "route_or_limit"
+    assert not plan["offers"]
 
 
 def test_reject_incomplete_sample(monkeypatch):

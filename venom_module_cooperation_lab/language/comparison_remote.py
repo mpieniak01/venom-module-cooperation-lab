@@ -9,7 +9,7 @@ from fastapi import Request
 from ..errors import LabError
 from ..storage import LabStore
 from . import channel, laws, path_budget, remote_path
-from .remote import _digest, _usd
+from .remote import _usd, receipt_id
 from .service import Matrix, fingerprint
 from .store import State
 
@@ -63,7 +63,7 @@ def _records(store: LabStore, matrix: Matrix, remote: str) -> State:
             or receipt["model"] != remote
             or saved["versions"] != channel.versions(step["protocol"])
             or receipt["provider"] != saved["offer"]["provider"]
-            or receipt["receipt_id"] != _digest(["r2b-v1", remote, call.ticket])[:32]
+            or receipt["receipt_id"] != receipt_id(remote, call.ticket)
             or saved["receipt_digest"] != fingerprint(receipt)
         ):
             raise LabError(_CHANGED)
@@ -102,6 +102,7 @@ def plan(store: LabStore, matrix: Matrix, remote: str, calls: int, usd: str) -> 
             len(providers) != 1
             or ledger["pending"]
             or ledger["blocked"]
+            or ledger["usd"] >= ledger["max_usd"]
             or len(missing) + ledger["stages"][stage] > ledger["stage_limits"][stage]
             or sum(o["tokens"] for o in offers) + ledger["tokens"]
             > ledger["max_tokens"]
@@ -112,20 +113,20 @@ def plan(store: LabStore, matrix: Matrix, remote: str, calls: int, usd: str) -> 
             reason = "usd"
         else:
             reason = "ready"
-    data = dict(
-        calls=len(missing) if reason == "ready" else 0,
-        maximum_usd=str(cost),
-        offers=offers if reason == "ready" else [],
-        reason=reason,
-        reused=len(records),
-        reused_cost=str(
+    data = {
+        "calls": len(missing) if reason == "ready" else 0,
+        "maximum_usd": str(cost),
+        "offers": offers if reason == "ready" else [],
+        "reason": reason,
+        "reused": len(records),
+        "reused_cost": str(
             sum((_usd(r["cost_usd"]) for r in records.values()), Decimal(0))
         ),
-        total=len(steps),
-        ids=[r["receipt_id"] for r in records.values()],
-        sample=[s["id"] for s in steps],
-        providers=sorted(providers),
-    )
+        "total": len(steps),
+        "ids": [r["receipt_id"] for r in records.values()],
+        "sample": [s["id"] for s in steps],
+        "providers": sorted(providers),
+    }
     return dict(
         **data, digest=fingerprint([matrix.config(), remote, calls, usd, data, records])
     )
@@ -156,16 +157,16 @@ async def execute(
         _archive(
             store,
             remote,
-            dict(
-                ticket=call.ticket,
-                receipt=receipt,
-                receipt_digest=fingerprint(receipt),
-                prompt=call.user,
-                versions=channel.versions(step["protocol"]),
-                offer=offer,
-                approval=approval,
-                created=time.time(),
-            ),
+            {
+                "ticket": call.ticket,
+                "receipt": receipt,
+                "receipt_digest": fingerprint(receipt),
+                "prompt": call.user,
+                "versions": channel.versions(step["protocol"]),
+                "offer": offer,
+                "approval": approval,
+                "created": time.time(),
+            },
         )
 
 
@@ -193,21 +194,21 @@ def metrics(
         remote_tokens += usage["prompt_tokens"] + usage["completion_tokens"]
         cost += _usd(receipt["cost_usd"])
         rows.append(
-            dict(
-                case=step["case"],
-                variant=step["variant"],
-                local=channel.score(step, local)["passed"],
-                remote=channel.score(step, receipt)["passed"],
-            )
+            {
+                "case": step["case"],
+                "variant": step["variant"],
+                "local": channel.score(step, local)["passed"],
+                "remote": channel.score(step, receipt)["passed"],
+            }
         )
-    return dict(
-        rows=rows,
-        local_passed=sum(r["local"] for r in rows),
-        remote_passed=sum(r["remote"] for r in rows),
-        total=len(rows),
-        local_tokens=local_tokens,
-        remote_tokens=remote_tokens,
-        cost=str(cost),
-        providers=sorted({r["provider"] for r in records.values()}),
-        ids=[r["receipt_id"] for r in records.values()],
-    )
+    return {
+        "rows": rows,
+        "local_passed": sum(r["local"] for r in rows),
+        "remote_passed": sum(r["remote"] for r in rows),
+        "total": len(rows),
+        "local_tokens": local_tokens,
+        "remote_tokens": remote_tokens,
+        "cost": str(cost),
+        "providers": sorted({r["provider"] for r in records.values()}),
+        "ids": [r["receipt_id"] for r in records.values()],
+    }

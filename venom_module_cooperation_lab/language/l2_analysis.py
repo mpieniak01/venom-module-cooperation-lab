@@ -123,13 +123,13 @@ def compare(blocks: list[list[Record]]) -> Record:
             saving_pct=saving,
             interval_pct=_interval([s for _, s in draws]),
         )
-    return dict(
-        cases=len(l2.CASES),
-        formats=result,
-        resamples=10000,
-        seed=42,
-        descriptive_only=True,
-    )
+    return {
+        "cases": len(l2.CASES),
+        "formats": result,
+        "resamples": 10000,
+        "seed": 42,
+        "descriptive_only": True,
+    }
 
 
 def _sender_pattern(row: Record) -> str:
@@ -179,11 +179,11 @@ def audit(blocks: list[list[Record]]) -> Record:
             outcomes[prompt].add(r["original"][key])
     for name in ("sender", *l2.CHANNELS):
         group = [r for r in rows if r["step"]["channel"] == name]
-        channels[name] = dict(
-            calls=len(group),
-            tokens=_tokens(group),
-            distinct=len({r["instruction"] for r in group}),
-        )
+        channels[name] = {
+            "calls": len(group),
+            "tokens": _tokens(group),
+            "distinct": len({r["instruction"] for r in group}),
+        }
     formats = {}
     for fmt in l2.FORMATS:
         group = [r for r in rows if r["step"]["variant"] == fmt]
@@ -194,15 +194,15 @@ def audit(blocks: list[list[Record]]) -> Record:
             for r in group
             if r["step"]["channel"] == "reference"
         }
-        formats[fmt] = dict(
-            sender=Counter(map(_sender_pattern, senders)),
-            receiver=Counter(map(_pair_pattern, pairs)),
-            reference_overlap=sum(
+        formats[fmt] = {
+            "sender": Counter(map(_sender_pattern, senders)),
+            "receiver": Counter(map(_pair_pattern, pairs)),
+            "reference_overlap": sum(
                 r["instruction"]
                 == refs[r["step"]["case"], r["step"]["repeat"]]["instruction"]
                 for r in pairs
             ),
-            stable_cases=sum(
+            "stable_cases": sum(
                 len(
                     {
                         r["original"]["passed"]
@@ -213,17 +213,17 @@ def audit(blocks: list[list[Record]]) -> Record:
                 == 1
                 for case in l2.CASES
             ),
-        )
-    return dict(
-        calls=len(rows),
-        tokens=_tokens(rows),
-        distinct=len(answers),
-        varying_text=sum(len(v) > 1 for v in answers.values()),
-        delivered_prompts=len(outcomes),
-        varying_success=sum(len(v) > 1 for v in outcomes.values()),
-        channels=channels,
-        formats=formats,
-    )
+        }
+    return {
+        "calls": len(rows),
+        "tokens": _tokens(rows),
+        "distinct": len(answers),
+        "varying_text": sum(len(v) > 1 for v in answers.values()),
+        "delivered_prompts": len(outcomes),
+        "varying_success": sum(len(v) > 1 for v in outcomes.values()),
+        "channels": channels,
+        "formats": formats,
+    }
 
 
 if __name__ == "__main__":

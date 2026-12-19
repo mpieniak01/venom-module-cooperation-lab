@@ -183,7 +183,9 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
     @router.get("/language/boundary", name="w1_boundary")
     def boundary(request: Request, response: Response) -> State:
         response.headers["Cache-Control"] = "no-store"
-        return boundary_audit.audit(comparison.history(archive_store(request, "local")))
+        return boundary_audit.audit(
+            comparison.history(archive_store(request, "local"), retained=True)
+        )
 
     @router.get("/language/order", name="w1_order")
     def order_latest(request: Request, response: Response) -> State:

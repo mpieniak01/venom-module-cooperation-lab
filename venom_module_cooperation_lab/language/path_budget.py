@@ -73,19 +73,19 @@ def _totals(base: LabStore, provider: str, model: str) -> dict[str, Any]:
             blocked |= row["status"] == "overrun"
             tokens += row["tokens"]
             cost += row["cost"]
-    return dict(
-        calls=sum(stages.values()),
-        max_calls=calls,
-        stages=stages,
-        stage_limits=limits.copy(),
-        pending=pending,
-        blocked=blocked,
-        tokens=tokens,
-        max_tokens=calls * _CONTEXT,
-        usd=cost / _SCALE,
-        max_usd=0.1 if provider == "openrouter" else 0,
-        cost_units=cost,
-    )
+    return {
+        "calls": sum(stages.values()),
+        "max_calls": calls,
+        "stages": stages,
+        "stage_limits": limits.copy(),
+        "pending": pending,
+        "blocked": blocked,
+        "tokens": tokens,
+        "max_tokens": calls * _CONTEXT,
+        "usd": cost / _SCALE,
+        "max_usd": 0.1 if provider == "openrouter" else 0,
+        "cost_units": cost,
+    }
 
 
 def summary(base: LabStore, provider: str, model: str) -> dict[str, Any]:
@@ -153,6 +153,8 @@ def settle(
     ticket: str,
     tokens: int,
     usd: _Money = None,
+    *,
+    rejected_evidence: str | None = None,
 ) -> None:
     """Replace a reservation with measured usage. Unknown usage stays pending."""
     scope = _scope(provider, model)
@@ -161,7 +163,7 @@ def settle(
         raise LabError("invalid_path_usage", 422)
     amount = _cost(provider, usd)
     base._access(OWNER, _WRITE)
-    with base._lock, base._transaction(_WRITE):
+    with base._lock, base._transaction(_WRITE, reclaim=True):
         if not _totals(base, provider, model)["pending"]:
             raise LabError("path_ticket_missing")
         db = base._connection()
@@ -174,6 +176,16 @@ def settle(
         ).fetchone()
         if row is None:
             raise LabError("path_ticket_missing")
+        if rejected_evidence is not None:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS language_rejected_v1 "
+                "(owner TEXT,provider TEXT,model TEXT,ticket TEXT,evidence TEXT,"
+                "PRIMARY KEY(owner,provider,model,ticket))"
+            )
+            db.execute(
+                "INSERT INTO language_rejected_v1 VALUES (?,?,?,?,?)",
+                (*key, rejected_evidence),
+            )
         overrun = tokens > row["tokens"] or amount > row["cost"]
         db.execute(
             "UPDATE language_budget_v1 SET tokens=?,cost=?,status=? "
@@ -184,11 +196,13 @@ def settle(
         raise LabError("path_budget_overrun")
 
 
-def used_tickets(base: LabStore, model: str, tickets: list[str]) -> bool:
+def used_tickets(
+    base: LabStore, model: str, tickets: list[str], *, provider: str = "openrouter"
+) -> bool:
     """Reject plans that would resend a reserved call without a reusable receipt."""
     if not tickets:
         return False
-    scope = _scope("openrouter", model)
+    scope = _scope(provider, model)
     with base._lock:
         base._access(OWNER, "language.read")
         db = base._connection()
@@ -226,7 +240,7 @@ def reservation(base: LabStore, model: str, ticket: str) -> tuple[str, str] | No
 def retain_rejection(base: LabStore, model: str, ticket: str, amount: str) -> None:
     """Keep the entire verified hold and single-use ticket in all totals."""
     base._access(OWNER, _WRITE)
-    with base._lock, base._transaction(_WRITE):
+    with base._lock, base._transaction(_WRITE, reclaim=True):
         changed = base._connection().execute(
             "UPDATE language_budget_v1 SET status='rejected' "
             "WHERE owner=? AND provider=? AND model=? AND ticket=? "

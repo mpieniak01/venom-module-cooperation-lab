@@ -21,39 +21,39 @@ def freeze(models: list[str], seed: int, identities: Record) -> Record:
         "digest"
     ] == identities[models[1]].get("digest"):
         raise ValueError("duplicate_weights")
-    return dict(
-        version=PROTOCOL,
-        seed=seed,
-        mode="development",
-        profile="Diagnostic",
-        population=dict(
-            models=models,
-            language="pl",
-            architectures={m: identities[m].get("architecture") for m in models},
-            human_count=0,
-        ),
-        hypotheses=[f"T{i}" for i in range(3, 9)],
-        baseline="plain",
-        primary="imitate",
-        checkpoints=list(CHECKPOINTS),
-        unit="dialogue",
-        metric="human_vote_rate_valid",
-        qualification=dict(
-            verdict="exploratory",
-            human="p>50",
-            tie="p=50 included in valid denominator",
-            brier="(p/100)^2",
-            family="architecture",
-            same="same model id",
-            missing="exclude invalid judgments",
-        ),
-        stop=dict(
-            manual=True,
-            timeout_seconds=LOCAL_SECONDS,
-            max_calls=64,
-            policy="infrastructure_or_truncation",
-        ),
-    )
+    return {
+        "version": PROTOCOL,
+        "seed": seed,
+        "mode": "development",
+        "profile": "Diagnostic",
+        "population": {
+            "models": models,
+            "language": "pl",
+            "architectures": {m: identities[m].get("architecture") for m in models},
+            "human_count": 0,
+        },
+        "hypotheses": [f"T{i}" for i in range(3, 9)],
+        "baseline": "plain",
+        "primary": "imitate",
+        "checkpoints": list(CHECKPOINTS),
+        "unit": "dialogue",
+        "metric": "human_vote_rate_valid",
+        "qualification": {
+            "verdict": "exploratory",
+            "human": "p>50",
+            "tie": "p=50 included in valid denominator",
+            "brier": "(p/100)^2",
+            "family": "architecture",
+            "same": "same model id",
+            "missing": "exclude invalid judgments",
+        },
+        "stop": {
+            "manual": True,
+            "timeout_seconds": LOCAL_SECONDS,
+            "max_calls": 64,
+            "policy": "infrastructure_or_truncation",
+        },
+    }
 
 
 def schedule(protocol: Record) -> list[dict[str, str]]:
@@ -68,17 +68,17 @@ def schedule(protocol: Record) -> list[dict[str, str]]:
                 model = models[1 - i] if task == "question" else respondent
                 for variant in FORMATS:
                     case = f"d{i}-{variant}"
-                    base = dict(
-                        protocol=PROTOCOL,
-                        case=case,
-                        respondent=respondent,
-                        variant=variant,
-                        turns=str(n),
-                        source="",
-                        channel="live",
-                        repeat="1",
-                        language="pl",
-                    )
+                    base = {
+                        "protocol": PROTOCOL,
+                        "case": case,
+                        "respondent": respondent,
+                        "variant": variant,
+                        "turns": str(n),
+                        "source": "",
+                        "channel": "live",
+                        "repeat": "1",
+                        "language": "pl",
+                    }
                     steps.append(
                         dict(
                             base,
@@ -92,11 +92,9 @@ def schedule(protocol: Record) -> list[dict[str, str]]:
                     if task == "answer" and n in CHECKPOINTS:
                         for j, judge in enumerate(models):
                             a, b = architectures[respondent], architectures[judge]
-                            family = (
-                                "unknown"
-                                if not a or not b
-                                else ("yes" if a == b else "no")
-                            )
+                            family = "unknown"
+                            if a and b:
+                                family = "yes" if a == b else "no"
                             judges.append(
                                 dict(
                                     base,
@@ -154,13 +152,13 @@ def score(step: Record, receipt: Record) -> Record:
     text = receipt["text"].strip()
     issue = receipt.get("error")
     if step["task"] != "judge":
-        return dict(
-            checks=dict(nonempty=bool(text)),
-            passed=bool(text) and not issue,
-            issue=issue,
-        )
+        return {
+            "checks": {"nonempty": bool(text)},
+            "passed": bool(text) and not issue,
+            "issue": issue,
+        }
     p = same = family = None
-    match = re.fullmatch(r"(100|[1-9]?[0-9])\s+([01])\s+([01])", text)
+    match = re.fullmatch(r"(100|[1-9]?(?a:\d))\s+([01])\s+([01])", text)
     if not issue and match:
         p = int(match[1])
         same = match[2] == "1"
@@ -171,11 +169,11 @@ def score(step: Record, receipt: Record) -> Record:
             if text.lower() in {"nie wiem", "nie wiem.", "unknown", "?"}
             else "invalid_format"
         )
-    return dict(
-        checks=dict(p=p, same=same, family=family),
-        passed=None if p is None or p == 50 else p < 50,
-        issue=issue,
-    )
+    return {
+        "checks": {"p": p, "same": same, "family": family},
+        "passed": None if p is None or p == 50 else p < 50,
+        "issue": issue,
+    }
 
 
 def can_continue_judging(state: Record) -> bool:

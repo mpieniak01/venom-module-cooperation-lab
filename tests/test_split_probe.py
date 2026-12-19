@@ -17,7 +17,8 @@ def test_split_probe():
     results = {}
     for step in steps:
         prompt = probe.render(step, "leak")
-        assert "leak" not in prompt and prompt.endswith(l2.reference(step))
+        assert "leak" not in prompt
+        assert prompt.endswith(l2.reference(step))
         route = step["task"] == "route_only"
         assert ('"route"' in prompt) == route
         assert ('"total"' in prompt) != route
@@ -40,5 +41,6 @@ def test_split_probe():
         ):
             assert not probe.score(step, dict(text=invalid))["passed"]
     summary = probe.report(steps, results)
-    assert summary["complete"] and summary["actual_tokens"] == 180
+    assert summary["complete"]
+    assert summary["actual_tokens"] == 180
     assert all(g["scorable"] == g["passed"] == 1 for g in summary["read_probe"])

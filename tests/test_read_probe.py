@@ -13,11 +13,13 @@ def test_canonical_isolated_probes():
     assert {s["key"] for s in steps} == {l2._keys(seed)[0]}
     assert steps[0]["key"] not in l2._keys(20261221)
     report = probe.report(steps, {})
-    assert not report["complete"] and report["actual_tokens"] is None
+    assert not report["complete"]
+    assert report["actual_tokens"] is None
     assert all(v["recommendation"] == "pending" for v in report["read_probe"])
     results = {}
     for s in steps:
-        assert s["role"] == "B" and not s["source"]
+        assert s["role"] == "B"
+        assert not s["source"]
         text = probe.render(s, "ignore")
         assert text == probe.render(s, "")
         records = l2_formats.parse(s["variant"], text.split("\nMessage:\n")[1])
@@ -27,7 +29,8 @@ def test_canonical_isolated_probes():
         assert grade["checks"]["fields"] == dict(id=3, city=3, next=3, units=3)
         results[s["id"]] = dict(original=grade, input_tokens=100, output_tokens=40)
     report = probe.report(steps, results)
-    assert report["complete"] and report["actual_tokens"] == 700
+    assert report["complete"]
+    assert report["actual_tokens"] == 700
     assert all(
         v["recommendation"] == "probe_relations_and_sum" for v in report["read_probe"]
     )
@@ -52,8 +55,11 @@ def test_read_errors():
         row = dict(text=text, error=error)
         row["original"] = probe.score(step, row)
         item = probe.report([step], {step["id"]: row})["read_probe"][0]
-        assert item["recommendation"] == expected and not item["passed"]
+        assert item["recommendation"] == expected
+        assert not item["passed"]
         if expected == "diagnose_values":
-            assert item["fields"]["id"] == 1 and item["scorable"] == 1
+            assert item["fields"]["id"] == 1
+            assert item["scorable"] == 1
         else:
-            assert item["fields"] is None and not item["scorable"]
+            assert item["fields"] is None
+            assert not item["scorable"]

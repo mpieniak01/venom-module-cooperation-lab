@@ -47,7 +47,8 @@ def test_pool_last_probe_singleton_must_be_checked(monkeypatch):
     )
     assert tasks.solve("judge_score", "base") == "and <"
     result = tasks.trace("judge_score")
-    assert len(result["probes"]) == 2 and result["expanded"]
+    assert len(result["probes"]) == 2
+    assert result["expanded"]
     assert tasks.solve("judge_score") is None
 
 

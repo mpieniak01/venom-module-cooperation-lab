@@ -19,19 +19,19 @@ def schedule(model: str, seed: int) -> list[dict[str, str]]:
     key = l2._keys(seed)[0]
     case = CASES[0]
     steps = [
-        dict(
-            protocol=PROTOCOL,
-            model=model,
-            id=f"{case}-{fmt}-reference",
-            case=case,
-            cluster=case,
-            repeat="1",
-            variant=fmt,
-            channel="reference",
-            role="B",
-            source="",
-            key=key,
-        )
+        {
+            "protocol": PROTOCOL,
+            "model": model,
+            "id": f"{case}-{fmt}-reference",
+            "case": case,
+            "cluster": case,
+            "repeat": "1",
+            "variant": fmt,
+            "channel": "reference",
+            "role": "B",
+            "source": "",
+            "key": key,
+        }
         for fmt in FORMATS
     ]
     random.Random(seed).shuffle(steps)
@@ -39,31 +39,31 @@ def schedule(model: str, seed: int) -> list[dict[str, str]]:
 
 
 def freeze(model: str, seed: int) -> Record:
-    return dict(
-        version=PROTOCOL,
-        mode="development",
-        profile="Diagnostic",
-        seed=seed,
-        population=dict(models=[model], cases=CASES.copy()),
-        hypothesis="W2.L2",
-        difficulty=2,
-        repeats=1,
-        baseline="en",
-        exploratory=FORMATS[1:],
-        metric="strict_ordered_read",
-        unit="case",
-        controls=["reference"],
-        qualification=dict(required_rows=3, fields=list(_FIELDS), exact=True),
-        stop=dict(
-            manual=True,
-            timeout_seconds=LOCAL_SECONDS,
-            max_calls=len(FORMATS),
-            policy="infrastructure_or_truncation",
-        ),
-    )
+    return {
+        "version": PROTOCOL,
+        "mode": "development",
+        "profile": "Diagnostic",
+        "seed": seed,
+        "population": {"models": [model], "cases": CASES.copy()},
+        "hypothesis": "W2.L2",
+        "difficulty": 2,
+        "repeats": 1,
+        "baseline": "en",
+        "exploratory": FORMATS[1:],
+        "metric": "strict_ordered_read",
+        "unit": "case",
+        "controls": ["reference"],
+        "qualification": {"required_rows": 3, "fields": list(_FIELDS), "exact": True},
+        "stop": {
+            "manual": True,
+            "timeout_seconds": LOCAL_SECONDS,
+            "max_calls": len(FORMATS),
+            "policy": "infrastructure_or_truncation",
+        },
+    }
 
 
-def render(step: Record, message: str) -> str:
+def render(step: Record, _message: str) -> str:
     # The source is always the canonical encoder, never a previous model reply.
     return (
         "Return only a raw JSON array of three arrays, "
@@ -115,11 +115,16 @@ def score(step: Record, receipt: Record) -> Record:
     issue = receipt.get("error")
     if not issue and not exact:
         issue = "incorrect" if schema else "invalid_format"
-    return dict(
-        checks=dict(syntax=syntax, schema=schema, exact=exact, fields=fields),
-        passed=exact,
-        issue=issue,
-    )
+    return {
+        "checks": {
+            "syntax": syntax,
+            "schema": schema,
+            "exact": exact,
+            "fields": fields,
+        },
+        "passed": exact,
+        "issue": issue,
+    }
 
 
 def _recommend(row: Record | None) -> str:
@@ -139,25 +144,25 @@ def report(steps: list[Record], results: Record) -> Record:
         grade = row["original"] if row is not None else {}
         fields = grade.get("checks", {}).get("fields")
         groups.append(
-            dict(
-                variant=step["variant"],
-                channel=step["channel"],
-                planned=1,
-                attempted=int(row is not None),
-                passed=int(grade.get("passed", False)),
-                scorable=int(fields is not None),
-                fields=fields,
-                issue=grade.get("issue"),
-                recommendation=_recommend(row),
-                tokens=hex_diag._tokens([row]) if row is not None else None,
-            )
+            {
+                "variant": step["variant"],
+                "channel": step["channel"],
+                "planned": 1,
+                "attempted": int(row is not None),
+                "passed": int(grade.get("passed", False)),
+                "scorable": int(fields is not None),
+                "fields": fields,
+                "issue": grade.get("issue"),
+                "recommendation": _recommend(row),
+                "tokens": hex_diag._tokens([row]) if row is not None else None,
+            }
         )
-    return dict(
-        read_probe=groups,
-        actual_tokens=hex_diag._tokens(list(results.values())),
-        complete=results.keys() == {s["id"] for s in steps},
-        descriptive_only=True,
-        rows=[],
-        groups=[],
-        recognition=[],
-    )
+    return {
+        "read_probe": groups,
+        "actual_tokens": hex_diag._tokens(list(results.values())),
+        "complete": results.keys() == {s["id"] for s in steps},
+        "descriptive_only": True,
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }

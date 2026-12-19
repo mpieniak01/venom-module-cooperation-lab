@@ -1,6 +1,7 @@
 """One explicitly approved R2b step. No endpoint, implicit retry or W1 changes."""
 
 import asyncio
+import json
 from dataclasses import asdict, dataclass
 
 from fastapi import Request
@@ -21,12 +22,12 @@ class Step:
     max_tokens: int = 768
 
     def request(self) -> Record:
-        return dict(
-            model=self.model,
-            user=self.user,
-            max_tokens=self.max_tokens,
-            temperature=0.0,
-        )
+        return {
+            "model": self.model,
+            "user": self.user,
+            "max_tokens": self.max_tokens,
+            "temperature": 0.0,
+        }
 
 
 def quote_step(step: Step) -> Record:
@@ -42,12 +43,12 @@ def quote_step(step: Step) -> Record:
     route = remote_api._host().quote_isolated(**step.request())
     if not route.get("provider") or not route.get("quote_hash"):
         raise RemoteError("unstable_route")
-    offer = dict(
-        provider=route["provider"],
-        quote_hash=route["quote_hash"],
-        tokens=len(step.user.encode()) + 384 + step.max_tokens,
-        estimated_usd=str(_usd(route.get("estimated_usd"))),
-    )
+    offer = {
+        "provider": route["provider"],
+        "quote_hash": route["quote_hash"],
+        "tokens": len(step.user.encode()) + 384 + step.max_tokens,
+        "estimated_usd": str(_usd(route.get("estimated_usd"))),
+    }
     return dict(**offer, approved_hash=_digest(["r2b-v1", asdict(step), offer]))
 
 
@@ -70,15 +71,25 @@ def _settle(
     ):
         raise RemoteError("invalid_execution_receipt")
     cost = _usd(receipt.get("cost_usd", ""))
-    path_budget.settle(
-        store, "openrouter", step.model, step.ticket, inputs + outputs, cost
-    )
     issue = response_issue(
         receipt.get("text") or "",
         receipt.get("finish_reason"),
         outputs,
         step.max_tokens,
         inputs,
+    )
+    path_budget.settle(
+        store,
+        "openrouter",
+        step.model,
+        step.ticket,
+        inputs + outputs,
+        cost,
+        rejected_evidence=json.dumps(
+            dict(issue=issue, receipt=receipt, prompt=step.user), ensure_ascii=False
+        )
+        if issue
+        else None,
     )
     if issue:
         raise RemoteError(issue)

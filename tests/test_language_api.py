@@ -667,7 +667,8 @@ async def test_trial_exports_and_regrade(api, rig, monkeypatch):
     assert len(rows) == len({r["trial_id"] for r in rows}) == 3
     assert [r["step"]["role"] for r in rows] == ["A", "B1", "B2"]
     for row in rows:
-        assert row["instruction"] and trials.replay_trial(row) == row["original"]
+        assert row["instruction"]
+        assert trials.replay_trial(row) == row["original"]
     target = rows[-1]
     action = path + "/" + target["trial_id"] + "/regrade"
     assert (await client.post(path + "/" + "0" * 64 + "/regrade")).status_code == 404
@@ -680,8 +681,10 @@ async def test_trial_exports_and_regrade(api, rig, monkeypatch):
     monkeypatch.setattr(trials, "versions", lambda: {"scorer": "test-v2"})
     monkeypatch.setattr(trials, "original_score", lambda *_: {"passed": False})
     second = (await client.post(action)).json()
-    assert second["scorer"] == "test-v2" and second["id"] != first.json()["id"]
-    assert service.store.get(rid) == saved and len(rig[1]) == 1
+    assert second["scorer"] == "test-v2"
+    assert second["id"] != first.json()["id"]
+    assert service.store.get(rid) == saved
+    assert len(rig[1]) == 1
     exported = await client.get(path + "?fmt=json")
     assert "attachment" in exported.headers["content-disposition"]
     assert exported.headers["cache-control"] == "no-store"
@@ -726,7 +729,21 @@ async def test_replay_file(api, fmt, tmp_path, monkeypatch, capsys):
     main()
     outcome = json.loads(capsys.readouterr().out)
     assert outcome["originals"] == outcome["receipts"] == 3
-    assert outcome["differences"] == 0 and outcome["b2"] == 1
+    assert outcome["differences"] == 0
+    pair = rows[-1]["comparison"]
+    pair["passed"] = not pair["passed"]
+    from venom_module_cooperation_lab.language.service import fingerprint
+
+    rows[-1]["trial_id"] = fingerprint(
+        {
+            k: v
+            for k, v in rows[-1].items()
+            if k not in ("trial_id", "reviews", "snapshot")
+        }
+    )
+    assert replay(rows)["differences"] == 1
+    pair["passed"] = not pair["passed"]
+    assert outcome["b2"] == 1
     assert outcome["passed_b2"] == int(rows[-1]["comparison"]["passed"])
     assert outcome["outcome"]["criterion_met"] is True
     with pytest.raises(ValueError, match="incomplete_export"):
@@ -762,9 +779,9 @@ async def test_channel_smoke(api, monkeypatch):
     ):
         assert (await client.post("plans", json={**W2, **changes})).status_code == 422
     plan = (await client.post("plans", json=W2)).json()
-    assert (
-        plan["calls"] == 45 and plan["comparisons"] == 36 and plan["api_cost_usd"] == 0
-    )
+    assert plan["calls"] == 45
+    assert plan["comparisons"] == 36
+    assert plan["api_cost_usd"] == 0
     body = {**W2, "digest": plan["digest"]}
     assert (
         await client.post("runs", headers=KEY, json={**body, "w2_seed": 1})
@@ -781,11 +798,9 @@ async def test_channel_smoke(api, monkeypatch):
 
     def respond(adapter, role, messages, params, deadline):
         step = steps[len(calls)]
-        assert (
-            len(messages) == 1
-            and role == step["role"]
-            and len(resets) == len(calls) + 1
-        )
+        assert len(messages) == 1
+        assert role == step["role"]
+        assert len(resets) == len(calls) + 1
         prompt = messages[0].content
         result = generate(adapter, role, messages, params, deadline)
         calls.append(prompt)
@@ -822,7 +837,8 @@ async def test_channel_smoke(api, monkeypatch):
     assert final["report"]["actual_tokens"] == 1260
     for variant in final["report"]["channel"]:
         assert variant["tokens_per_success"] == 140
-        assert variant["message_tokens"] == 24 and variant["exchange_tokens"] == 168
+        assert variant["message_tokens"] == 24
+        assert variant["exchange_tokens"] == 168
         for key, metric in variant["channels"].items():
             assert metric["passed"] == (0 if key in {"empty", "swapped"} else 3)
             assert metric["semantic_passed"] == metric["passed"]
@@ -838,7 +854,8 @@ async def test_channel_smoke(api, monkeypatch):
         response = await client.get(archive + "?fmt=" + fmt)
         rows = decode(response.text, fmt)
         summary = replay(rows)
-        assert summary["differences"] == 0 and summary["report"] == final["report"]
+        assert summary["differences"] == 0
+        assert summary["report"] == final["report"]
     review = await client.post(archive + "/" + rows[0]["trial_id"] + "/regrade")
     assert review.json()["scorer"] == channel.SCORER
     final["instructions"][rows[-1]["prompt_sha256"]] += "leak"
@@ -877,7 +894,8 @@ async def test_w2_truncated_stops_before_receiver(api, monkeypatch):
     ).json()
     await service.task
     saved = service.snapshot(run["id"])
-    assert saved["done"] == 1 and saved["error"] == "token_limit"
+    assert saved["done"] == 1
+    assert saved["error"] == "token_limit"
     assert (await client.post("runs/" + run["id"] + "/resume")).status_code == 409
     saved["steps"][0]["key"] = "modified"
     service.store.save(saved)
@@ -903,8 +921,10 @@ def test_w2_versions_and_diagnostics():
     assert "First character" not in channel.render(old[i], "")
     assert "source_passed" not in channel.score(old[i], wrapped)
     grade = channel.score(step, wrapped)
-    assert not grade["passed"] and not grade["semantic_passed"]
-    assert grade["fenced"] and grade["source_semantic_passed"]
+    assert not grade["passed"]
+    assert not grade["semantic_passed"]
+    assert grade["fenced"]
+    assert grade["source_semantic_passed"]
     assert not grade["source_passed"]
     assert channel.score(step, {"text": text})["source_passed"]
     for bad in (
@@ -957,7 +977,8 @@ async def test_w2_profiles(api, profile):
     rows = (await client.get("trials/local/" + run["id"])).json()
     assert len(rows) == plan["calls"]
     summary = replay(rows)
-    assert summary["differences"] == 0 and summary["report"] == saved["report"]
+    assert summary["differences"] == 0
+    assert summary["report"] == saved["report"]
     if pilot:
         from venom_module_cooperation_lab.language.pilot_analysis import paired
 
@@ -988,7 +1009,8 @@ async def test_w2_relations(api):
     for change in (dict(w2_repeat=0), dict(max_new_tokens=192), dict(variants=["en"])):
         assert (await client.post("plans", json=dict(cfg, **change))).status_code == 422
     plan = (await client.post("plans", json=cfg)).json()
-    assert plan["calls"] == 500 and plan["comparisons"] == 400
+    assert plan["calls"] == 500
+    assert plan["comparisons"] == 400
     run = (
         await client.post("runs", headers=KEY, json=dict(cfg, digest=plan["digest"]))
     ).json()
@@ -998,7 +1020,8 @@ async def test_w2_relations(api):
     rows = (await client.get("trials/local/" + run["id"])).json()
     assert len(rows) == 500
     summary = replay(rows)
-    assert summary["differences"] == 0 and summary["report"] == saved["report"]
+    assert summary["differences"] == 0
+    assert summary["report"] == saved["report"]
 
     probe = (await client.post("plans", json=READ)).json()
     assert [b["run_id"] for b in probe["basis"]] == [run["id"]]
@@ -1021,29 +1044,31 @@ async def test_w2_read_budget_and_reuse(api, rig):
     client, service, _ = api
     _, adapters = rig
     plan = (await client.post("plans", json=READ)).json()
-    assert plan["calls"] == 5 and not plan["basis"]
-    assert plan["budget"]["calls"] == 0 and not plan["blocked"]
+    assert plan["calls"] == 5
+    assert not plan["basis"]
+    assert plan["budget"]["calls"] == 0
+    assert not plan["blocked"]
     body = dict(READ, digest=plan["digest"])
     run = (await client.post("runs", headers=KEY, json=body)).json()
     await service.task
     saved = (await client.get("runs/" + run["id"])).json()
     assert saved["status"] == "completed", saved.get("error")
-    assert (
-        saved["budget"]["calls"] == 5
-        and saved["budget"]["tokens"] == saved["report"]["actual_tokens"]
-    )
+    assert saved["budget"]["calls"] == 5
+    assert saved["budget"]["tokens"] == saved["report"]["actual_tokens"]
     assert saved["decision"]["stage"] == "D"
     rows = (await client.get("trials/local/" + run["id"])).json()
     assert replay(rows)["report"] == saved["report"]
     again = (await client.post("plans", json=READ)).json()
-    assert again["calls"] == 0 and again["reuse"] == run["id"]
+    assert again["calls"] == 0
+    assert again["reuse"] == run["id"]
     assert (
         await client.post("runs", headers={"Idempotency-Key": "newkey"}, json=body)
     ).json()["id"] == run["id"]
     assert sum(len(a.recorded) for a in adapters) == 5
     other = dict(READ, w2_seed=100)
     fresh = (await client.post("plans", json=other)).json()
-    assert fresh["calls"] == 5 and not fresh["blocked"]
+    assert fresh["calls"] == 5
+    assert not fresh["blocked"]
     path_budget.reserve(
         service.store.base, "ollama", SPEC.model_id, "C", "unknown", 8192
     )
@@ -1112,7 +1137,8 @@ async def test_w2_split_budget_and_reuse(api, monkeypatch):
         ),
     )
     plan = (await client.post("plans", json=cfg)).json()
-    assert plan["calls"] == 6 and plan["budget"]["calls"] == 5
+    assert plan["calls"] == 6
+    assert plan["budget"]["calls"] == 5
     run = (
         await client.post(
             "runs",
@@ -1128,7 +1154,8 @@ async def test_w2_split_budget_and_reuse(api, monkeypatch):
     rows = (await client.get("trials/local/" + run["id"])).json()
     assert replay(rows)["report"] == saved["report"]
     again = (await client.post("plans", json=cfg)).json()
-    assert again["calls"] == 0 and again["reuse"] == run["id"]
+    assert again["calls"] == 0
+    assert again["reuse"] == run["id"]
 
     close = dict(
         READ, w2_profile="close", cases=["close01"], variants=["en", "kv", "csv"]
@@ -1156,7 +1183,8 @@ async def test_w2_split_budget_and_reuse(api, monkeypatch):
     rows = (await client.get("trials/local/" + run["id"])).json()
     assert replay(rows)["report"] == saved["report"]
     again = (await client.post("plans", json=close)).json()
-    assert again["calls"] == 0 and again["reuse"] == run["id"]
+    assert again["calls"] == 0
+    assert again["reuse"] == run["id"]
 
 
 async def test_r3_laws(api):
@@ -1173,7 +1201,8 @@ async def test_r3_laws(api):
     for change in ({"variants": ["full"]}, {"w2_seed": None}, {"max_new_tokens": 768}):
         assert (await client.post("plans", json={**cfg, **change})).status_code == 422
     plan = (await client.post("plans", json=cfg)).json()
-    assert plan["calls"] == 34 and plan["api_cost_usd"] == 0
+    assert plan["calls"] == 34
+    assert plan["api_cost_usd"] == 0
     assert plan["research"]["qualification"]["verdict"] == "exploratory"
     body = dict(cfg, digest=plan["digest"])
     assert (
@@ -1292,7 +1321,8 @@ async def test_r5_live(api, monkeypatch, cut):
     ):
         assert (await client.post("plans", json={**cfg, **change})).status_code == 422
     plan = (await client.post("plans", json=cfg)).json()
-    assert plan["calls"] == 64 and plan["comparisons"] == 24
+    assert plan["calls"] == 64
+    assert plan["comparisons"] == 24
     steps = live.schedule(plan["research"])
     generate = FakeAdapter.generate
     calls = []
@@ -1324,7 +1354,8 @@ async def test_r5_live(api, monkeypatch, cut):
     await service.task
     saved = (await client.get("runs/" + rid)).json()
     if cut:
-        assert saved["can_continue_judging"] and saved["done"] == 44
+        assert saved["can_continue_judging"]
+        assert saved["done"] == 44
         assert (await client.post(f"runs/{rid}/resume")).status_code == 202
         await service.task
         saved = (await client.get("runs/" + rid)).json()
@@ -1427,7 +1458,9 @@ async def test_campaign_budget_and_reuse(api, rig):
         await client.post("campaigns/plan", json=dict(request, budget=121))
     ).status_code == 422
     small = await preview(budget=7)
-    assert small["calls"] == 0 and small["minimum"] == 8 and small["config"] is None
+    assert small["calls"] == 0
+    assert small["minimum"] == 8
+    assert small["config"] is None
 
     async def start(plan, headers=KEY):
         return await client.post(
@@ -1438,7 +1471,9 @@ async def test_campaign_budget_and_reuse(api, rig):
 
     assert (await start(small)).status_code == 409
     first = await preview()
-    assert first["calls"] == 8 and first["reused"] == 0 and not rig[1]
+    assert first["calls"] == 8
+    assert first["reused"] == 0
+    assert not rig[1]
     result = await start(first)
     assert result.status_code == 202, result.text
     rid = result.json()["id"]
@@ -1454,7 +1489,8 @@ async def test_campaign_budget_and_reuse(api, rig):
     assert (await start(first, {"Idempotency-Key": "other"})).status_code == 409
     second = await preview()
     assert second["baseline"] == saved["campaign_report"]
-    assert second["reused"] == 8 and second["sources"][0]["id"] == rid
+    assert second["reused"] == 8
+    assert second["sources"][0]["id"] == rid
     assert second["config"]["cases"] == first["remaining"][:1]
     assert (await preview(budget=120))["remaining"] == []
     saved["digest"] = "changed"
@@ -1473,7 +1509,8 @@ async def test_campaign_complete_offline(api):
     saved = service.snapshot(result.json()["id"])
     assert saved["campaign_report"]["complete"]
     next_plan = (await client.post("campaigns/plan", json=request)).json()
-    assert next_plan["reused"] == 34 and not next_plan["calls"]
+    assert next_plan["reused"] == 34
+    assert not next_plan["calls"]
     assert next_plan["sources"][0]["report"]["laws"] == saved["report"]["laws"]
     assert (
         await client.post(
@@ -1569,12 +1606,14 @@ async def test_comparison_adaptive(api, rig, monkeypatch, poor):
     assert (
         await client.post("comparisons/start", json=dict(body, digest="0" * 64))
     ).status_code == 409
-    assert not sent and not adapters
+    assert not sent
+    assert not adapters
     if poor is None:
         interrupted = await client.post(
             "comparisons/start", json=dict(body, digest=preview["digest"])
         )
-        assert interrupted.status_code == 409 and len(sent) == 1
+        assert interrupted.status_code == 409
+        assert len(sent) == 1
         preview = await plan()
         assert preview["calls"] == 23
     result = await client.post(
@@ -1595,7 +1634,8 @@ async def test_comparison_adaptive(api, rig, monkeypatch, poor):
     assert analysis == (await client.get("escalation")).json()
     assert "labels:" not in str(analysis)
     replay = await plan()
-    assert replay["calls"] == 0 and replay["decision"] == data["decision"]
+    assert replay["calls"] == 0
+    assert replay["decision"] == data["decision"]
     assert (
         await client.post("comparisons/start", json=dict(body, digest=replay["digest"]))
     ).status_code == 409
@@ -1679,7 +1719,8 @@ async def test_studies(api, rig, monkeypatch, backend):
     assert (await client.get("comparisons")).json() == [data]
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("offline"))
     replay = await plan()
-    assert replay["calls"] == 0 and replay["decision"] == data["decision"]
+    assert replay["calls"] == 0
+    assert replay["decision"] == data["decision"]
     assert (
         await client.post("studies/start", json=dict(body, digest=replay["digest"]))
     ).status_code == 409
@@ -1748,7 +1789,8 @@ async def test_cross_pilot(api, monkeypatch, fail, hold):
         assert (await client.post("cross/plan")).status_code == 409
         host.verify_isolated_rate_limit = lambda **kw: "0.0001"
     plan = (await client.post("cross/plan")).json()
-    assert plan["calls"] == 16 - int(hold) and not sent
+    assert plan["calls"] == 16 - int(hold)
+    assert not sent
     assert (
         await client.post("cross/start", json={"digest": "0" * 64})
     ).status_code == 409
@@ -1772,7 +1814,8 @@ async def test_cross_pilot(api, monkeypatch, fail, hold):
     assert (await client.get("comparisons")).json() == [result]
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("offline"))
     replay = (await client.post("cross/plan")).json()
-    assert replay["calls"] == 0 and replay["decision"] == result["decision"]
+    assert replay["calls"] == 0
+    assert replay["decision"] == result["decision"]
     assert (
         await client.post("cross/start", json=dict(digest=replay["digest"]))
     ).status_code == 409
@@ -1882,7 +1925,8 @@ async def test_validation_pilot(api, rig, monkeypatch, fallback):
         "validation/start", json=dict(body, digest=plan["digest"])
     )
     if fallback == "interrupt":
-        assert response.status_code >= 400 and "campaign_stopped" in response.text
+        assert response.status_code >= 400
+        assert "campaign_stopped" in response.text
         plan = (await client.post("validation/plan", json=body)).json()
         assert (plan["local_calls"], plan["calls"]) == (0, 5)
         response = await client.post(
@@ -1890,8 +1934,10 @@ async def test_validation_pilot(api, rig, monkeypatch, fallback):
         )
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["final"] == 4 and report["raw"] == (1 if fallback else 3), report
-    assert report["missed"] == report["unnecessary"] == 0 and report["repairs"] == 1
+    assert report["final"] == 4, report
+    assert report["raw"] == (1 if fallback else 3), report
+    assert report["missed"] == report["unnecessary"] == 0
+    assert report["repairs"] == 1
     assert sent == ([*cross.MODELS, cross.MODELS[1]] if fallback else [])
     assert report["used"] == len(sent) - int(fallback == "interrupt")
     assert (await client.get("validation")).json() == report
@@ -1949,7 +1995,8 @@ async def test_coding_paired_strategies(api, rig, monkeypatch, fallback):
     body = dict(local=SPEC.model_id)
     plan = (await client.post("coding/plan", json=body)).json()
     assert plan.get("calls") == plan.get("local_calls") == 4, plan
-    assert not sent and not adapters
+    assert not sent
+    assert not adapters
     response = await client.post("coding/start", json=dict(body, digest=plan["digest"]))
     assert response.status_code == 200, response.text
     report = response.json()
@@ -1960,7 +2007,8 @@ async def test_coding_paired_strategies(api, rig, monkeypatch, fallback):
         3,
     ]
     assert [s["calls"] for s in report["strategies"]] == [0, 4, 4, 4 + int(fallback)]
-    assert report["missed"] == 1 and report["repairs"] == 1
+    assert report["missed"] == 1
+    assert report["repairs"] == 1
     assert sent == ([coding_tasks.TASKS["poll_clamp"]] if fallback else [])
     assert (await client.get("coding")).json() == report
     assert (await client.get("validation")).json() == {}
@@ -2018,18 +2066,18 @@ async def test_routing_boundary_pilot(api, rig, monkeypatch, fallback):
     body = dict(local=SPEC.model_id)
     plan = (await client.post("routing/plan", json=body)).json()
     assert plan.get("calls") == plan.get("local_calls") == 3, plan
-    assert not sent and not adapters
+    assert not sent
+    assert not adapters
     response = await client.post(
         "routing/start", json=dict(body, digest=plan["digest"])
     )
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["algorithm"] == 2 and report["local_calls"] == 3
-    assert (
-        report["final"] == 5 - int(fallback)
-        and report["missed"] == 0
-        and report["repairs"] == 1
-    )
+    assert report["algorithm"] == 2
+    assert report["local_calls"] == 3
+    assert report["final"] == 5 - int(fallback)
+    assert report["missed"] == 0
+    assert report["repairs"] == 1
     assert report["used"] == 2 * int(fallback)
     assert sent == (
         [
@@ -2071,15 +2119,20 @@ async def test_direct_local_audit(
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("Remote access"))
     body = dict(local=SPEC.model_id)
     plan = (await client.post("direct/plan", json=body)).json()
-    assert plan["local_calls"] == 3 and plan["calls"] == 0 and not adapters
+    assert plan["local_calls"] == 3
+    assert plan["calls"] == 0
+    assert not adapters
     stale = await client.post("direct/start", json=dict(body, digest="0" * 64))
-    assert stale.is_error and not adapters
+    assert stale.is_error
+    assert not adapters
     response = await client.post("direct/start", json=dict(body, digest=plan["digest"]))
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["algorithm"] == 2 and report["local_calls"] == 3
+    assert report["algorithm"] == 2
+    assert report["local_calls"] == 3
     assert report["used"] == report["escalations"] == 0
-    assert report["final"] == final and report["missed"] == missed
+    assert report["final"] == final
+    assert report["missed"] == missed
     assert report["rejected"] == rejected
     assert report["repairs"] == 1 - missed
     assert [r["task"] for r in report["rows"]] == list(direct_tasks.TASKS)
@@ -2087,7 +2140,8 @@ async def test_direct_local_audit(
     assert (await client.get("direct")).json() == report
     assert (await client.get("routing")).json() == {}
     replay = (await client.post("direct/plan", json=body)).json()
-    assert replay["report"] == report and replay["local_calls"] == 0
+    assert replay["report"] == report
+    assert replay["local_calls"] == 0
     assert sum(len(a.recorded) for a in adapters) == 3
 
 
@@ -2111,21 +2165,23 @@ async def test_search_pilot(api, rig, monkeypatch, answer, final, missed, reject
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("remote access"))
     body = dict(local=SPEC.model_id)
     plan = (await client.post("search/plan", json=body)).json()
-    assert plan["local_calls"] == 1 and plan["calls"] == 0 and not adapters
+    assert plan["local_calls"] == 1
+    assert plan["calls"] == 0
+    assert not adapters
     response = await client.post("search/start", json=dict(body, digest=plan["digest"]))
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["extra_probes"] == 3 and report["algorithm"] == 4
-    assert (
-        report["final"] == final
-        and report["missed"] == missed
-        and report["rejected"] == rejected
-    )
+    assert report["extra_probes"] == 3
+    assert report["algorithm"] == 4
+    assert report["final"] == final
+    assert report["missed"] == missed
+    assert report["rejected"] == rejected
     assert report["rows"][-1]["search"]["remaining"] == 5
     assert (await client.get("search")).json() == report
     assert (await client.get("direct")).json() == {}
     replay = (await client.post("search/plan", json=body)).json()
-    assert replay["report"] == report and replay["local_calls"] == 0
+    assert replay["report"] == report
+    assert replay["local_calls"] == 0
     assert sum(len(a.recorded) for a in adapters) == 1
 
 
@@ -2148,9 +2204,12 @@ async def test_probe_paired_pilot(api, rig, monkeypatch, answer, final, rejected
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("remote access"))
     body = dict(local=SPEC.model_id)
     plan = (await client.post("probe/plan", json=body)).json()
-    assert plan["local_calls"] == 3 and plan["calls"] == 0 and not adapters
+    assert plan["local_calls"] == 3
+    assert plan["calls"] == 0
+    assert not adapters
     stale = await client.post("probe/start", json=dict(body, digest="0" * 64))
-    assert stale.is_error and not adapters
+    assert stale.is_error
+    assert not adapters
     response = await client.post("probe/start", json=dict(body, digest=plan["digest"]))
     assert response.status_code == 200, response.text
     report = response.json()
@@ -2160,8 +2219,10 @@ async def test_probe_paired_pilot(api, rig, monkeypatch, answer, final, rejected
     assert first["final"] == report["final"] == final
     assert first["rejected"] == rejected
     assert first["missed"] == report["missed"] == int(answer == "or !=")
-    assert second["final"] == 5 and second["local_calls"] == 2
-    assert second["algorithm"] == 3 and second["missed"] == 0
+    assert second["final"] == 5
+    assert second["local_calls"] == 2
+    assert second["algorithm"] == 3
+    assert second["missed"] == 0
     assert second["extra_probes"] > first["extra_probes"]
     pairs = {r["task"]: r["comparison"] for r in report["rows"]}
     assert [r["local"] for r in pairs["message_size"]] == [True, False]
@@ -2169,7 +2230,8 @@ async def test_probe_paired_pilot(api, rig, monkeypatch, answer, final, rejected
     assert (await client.get("probe")).json() == report
     assert (await client.get("search")).json() == {}
     replay = (await client.post("probe/plan", json=body)).json()
-    assert replay["report"] == report and replay["local_calls"] == 0
+    assert replay["report"] == report
+    assert replay["local_calls"] == 0
     assert sum(len(a.recorded) for a in adapters) == 3
 
 
@@ -2196,28 +2258,50 @@ async def test_pool_paired_pilot(api, rig, monkeypatch, outputs, ops, ids):
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("remote access"))
     body = dict(local=SPEC.model_id)
     plan = (await client.post("pool/plan", json=body)).json()
-    assert plan["local_calls"] == 4 and plan["calls"] == 0 and not adapters
+    assert plan["local_calls"] == 4
+    assert plan["calls"] == 0
+    assert not adapters
     stale = await client.post("pool/start", json=dict(body, digest="0" * 64))
-    assert stale.is_error and not adapters
+    assert stale.is_error
+    assert not adapters
     response = await client.post("pool/start", json=dict(body, digest=plan["digest"]))
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["used"] == 0 and report["local_calls"] == 4
-    assert report["algorithm"] == 3 and len(report["rows"]) == 5
+    assert report["used"] == 0
+    assert report["local_calls"] == 4
+    assert report["algorithm"] == 3
+    assert len(report["rows"]) == 5
     base, empty, checked = report["pools"]
     assert base["wrong"] == empty["wrong"] == 1
     assert empty["correct"] > base["correct"]
-    assert checked["wrong"] == 0 and checked["correct"] == 3
+    assert checked["wrong"] == 0
+    assert checked["correct"] == 3
     for fmt, expected in zip(report["formats"], (ops, ids), strict=True):
-        assert (fmt["valid"], fmt["passed"]) == expected
-        assert fmt["calls"] == 2 and fmt["final"] == 3 + expected[1]
-        assert fmt["input_tokens"] == 40 and fmt["output_tokens"] == 16
+        assert expected == (fmt["valid"], fmt["passed"])
+        assert fmt["calls"] == 2
+        assert fmt["final"] == 3 + expected[1]
+        assert fmt["input_tokens"] == 40
+        assert fmt["output_tokens"] == 16
     assert report["codes"] == pool_formats.CODES
     assert (await client.get("pool")).json() == report
     assert (await client.get("probe")).json() == {}
     replay = (await client.post("pool/plan", json=body)).json()
-    assert replay["report"] == report and replay["local_calls"] == 0
+    assert replay["report"] == report
+    assert replay["local_calls"] == 0
     assert sum(len(a.recorded) for a in adapters) == 4
+
+    assert (await client.delete("runs/" + report["source"])).is_success
+    replacement = (await client.post("pool/plan", json=body)).json()
+    assert replacement["local_calls"] == 4
+    assert replacement["digest"] != plan["digest"]
+    fresh = await client.post(
+        "pool/start", json=dict(body, digest=replacement["digest"])
+    )
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["source"] != report["source"]
+    assert (await client.post("order/plan", json=body)).json()["baseline"][
+        "source"
+    ] == fresh.json()["source"]
 
 
 def test_pool_formats_are_disjoint():
@@ -2291,7 +2375,8 @@ async def test_order_reuses_pool(
     monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("remote access"))
     body = dict(local=SPEC.model_id)
     missing = await client.post("order/plan", json=body)
-    assert missing.status_code == 409 and not adapters
+    assert missing.status_code == 409
+    assert not adapters
     pool = (await client.post("pool/plan", json=body)).json()
     prior = (
         await client.post("pool/start", json=dict(body, digest=pool["digest"]))
@@ -2300,13 +2385,17 @@ async def test_order_reuses_pool(
     assert preview.status_code == 200, preview.text
     plan = preview.json()
     assert plan["baseline"]["source"] == prior["source"]
-    assert plan["calls"] == 0 and plan["local_calls"] == 4
+    assert plan["calls"] == 0
+    assert plan["local_calls"] == 4
     stale = await client.post("order/start", json=dict(body, digest=pool["digest"]))
-    assert stale.is_error and len(adapters) == 1
+    assert stale.is_error
+    assert len(adapters) == 1
     response = await client.post("order/start", json=dict(body, digest=plan["digest"]))
     assert response.status_code == 200, response.text
     report = response.json()
-    assert report["reused"] == 2 and report["local_calls"] == 4 and not report["used"]
+    assert report["reused"] == 2
+    assert report["local_calls"] == 4
+    assert not report["used"]
     for field, values in (
         ("passed", passes),
         ("first", first),
@@ -2319,7 +2408,8 @@ async def test_order_reuses_pool(
     assert (await client.get("order")).json() == report
     assert (await client.get("pool")).json() == prior
     replay = (await client.post("order/plan", json=body)).json()
-    assert replay["report"] == report and replay["local_calls"] == 0
+    assert replay["report"] == report
+    assert replay["local_calls"] == 0
     assert [len(a.recorded) for a in adapters] == [4, 4]
 
 
@@ -2362,7 +2452,9 @@ async def test_boundary_archive_read_only(api, monkeypatch):
                 baseline=dict(source="5", approval="5"),
             )
         )
-    monkeypatch.setattr(comparison, "history", lambda store: history)
+    monkeypatch.setattr(
+        comparison, "history", lambda store, *, retained: history if retained else []
+    )
     response = await client.get("boundary")
     assert response.headers["cache-control"] == "no-store"
     report = response.json()

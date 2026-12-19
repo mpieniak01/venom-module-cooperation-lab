@@ -37,15 +37,15 @@ STAGES = dict.fromkeys(TASKS, "C")
 
 def qualification() -> State:
     # Preserve order even when the archive sorts dictionary keys.
-    return dict(
-        baseline="r19-pool-v1",
-        menus={v: [[k, p] for k, p in m.items()] for v, m in MENUS.items()},
-        controls=["always_a", "always_first"],
-        cases=list(CASES),
-    )
+    return {
+        "baseline": "r19-pool-v1",
+        "menus": {v: [[k, p] for k, p in m.items()] for v, m in MENUS.items()},
+        "controls": ["always_a", "always_first"],
+        "cases": list(CASES),
+    }
 
 
-def solve(key: str) -> None:
+def solve(_key: str) -> None:
     return None
 
 
@@ -71,19 +71,19 @@ def _answer(task: str, variant: str, receipt: State) -> State:
     pair = _decode(variant, text)
     code = text.strip() if pair else None
     menu = MENUS[variant]
-    return dict(
-        variant=variant,
-        code=code,
-        pair=pair,
-        position=list(menu).index(code) + 1 if code else None,
-        accepted=validate(key, text) is not None,
-        passed=passed(key, text),
-        always_a=pool_tasks.passed(task, menu["A"]),
-        always_first=pool_tasks.passed(task, next(iter(menu.values()))),
-        input_tokens=receipt["input_tokens"],
-        output_tokens=receipt["output_tokens"],
-        seconds=receipt["seconds"],
-    )
+    return {
+        "variant": variant,
+        "code": code,
+        "pair": pair,
+        "position": list(menu).index(code) + 1 if code else None,
+        "accepted": validate(key, text) is not None,
+        "passed": passed(key, text),
+        "always_a": pool_tasks.passed(task, menu["A"]),
+        "always_first": pool_tasks.passed(task, next(iter(menu.values()))),
+        "input_tokens": receipt["input_tokens"],
+        "output_tokens": receipt["output_tokens"],
+        "seconds": receipt["seconds"],
+    }
 
 
 def metrics(receipts: State, baseline: State) -> State:
@@ -95,30 +95,30 @@ def metrics(receipts: State, baseline: State) -> State:
             )
             for v in MENUS
         ]
-        rows.append(dict(task=task, answers=answers))
+        rows.append({"task": task, "answers": answers})
     conditions = []
     for i, variant in enumerate(MENUS):
         results = [row["answers"][i] for row in rows]
         conditions.append(
-            dict(
-                variant=variant,
-                total=len(results),
-                valid=sum(a["code"] is not None for a in results),
-                passed=sum(a["passed"] for a in results),
-                first=sum(a["position"] == 1 for a in results),
-                letter_a=sum(a["code"] == "A" for a in results),
-                always_a=sum(a["always_a"] for a in results),
-                always_first=sum(a["always_first"] for a in results),
-                same_pair=sum(
+            {
+                "variant": variant,
+                "total": len(results),
+                "valid": sum(a["code"] is not None for a in results),
+                "passed": sum(a["passed"] for a in results),
+                "first": sum(a["position"] == 1 for a in results),
+                "letter_a": sum(a["code"] == "A" for a in results),
+                "always_a": sum(a["always_a"] for a in results),
+                "always_first": sum(a["always_first"] for a in results),
+                "same_pair": sum(
                     a["pair"] is not None and a["pair"] == r["answers"][0]["pair"]
                     for a, r in zip(results, rows, strict=True)
                 ),
-            )
+            }
         )
-    return dict(
-        rows=rows,
-        conditions=conditions,
-        local_calls=len(receipts),
-        reused=len(baseline),
-        menus=qualification()["menus"],
-    )
+    return {
+        "rows": rows,
+        "conditions": conditions,
+        "local_calls": len(receipts),
+        "reused": len(baseline),
+        "menus": qualification()["menus"],
+    }

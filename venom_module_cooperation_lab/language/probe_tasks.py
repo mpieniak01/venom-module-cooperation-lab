@@ -35,9 +35,13 @@ for _key in TASKS:
         "Return only the two operators separated by a space."
     )
 STAGES = dict.fromkeys(TASKS, "C")
-_THRESHOLDS = dict(
-    memory_pair=2, cache_ttl=30, message_size=16384, context_size=16384, token_length=4
-)
+_THRESHOLDS = {
+    "memory_pair": 2,
+    "cache_ttl": 30,
+    "message_size": 16384,
+    "context_size": 16384,
+    "token_length": 4,
+}
 # Seed inputs (first predicate, distance from threshold). Both arms see these.
 _SEEDS = {
     "memory_pair": ((True, -1), (True, 0), (True, 1)),
@@ -123,15 +127,15 @@ def trace(key: str, limit: int = 1) -> dict[str, object]:
         method = "ambiguous"
     else:
         method = "adaptive" if result.probes else "unique"
-    return dict(
-        method=method,
-        total=len(CANDIDATES),
-        initial=result.initial,
-        remaining=len(result.left),
-        probes=[list(p) for p in result.probes],
-        seed=[list(p) for p in result.seed],
-        candidates=list(result.left),
-    )
+    return {
+        "method": method,
+        "total": len(CANDIDATES),
+        "initial": result.initial,
+        "remaining": len(result.left),
+        "probes": [list(p) for p in result.probes],
+        "seed": [list(p) for p in result.seed],
+        "candidates": list(result.left),
+    }
 
 
 def _matches(answer: str, rows: tuple[Probe, ...]) -> bool:

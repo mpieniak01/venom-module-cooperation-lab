@@ -54,30 +54,30 @@ def _group(
     complete = [p for p in pairs.values() if "ab" in p and "ba" in p]
     common = singles.keys() & baseline.keys()
     changes = [int(singles[k]) - int(baseline[k]) for k in common]
-    return dict(
-        planned=len(steps),
-        attempted=attempted,
-        valid=valid,
-        unlabelled_valid=unlabelled,
-        refusals=refusals,
-        errors=attempted - valid - refusals,
-        hh=matrix["HH"],
-        hm=matrix["HM"],
-        mh=matrix["MH"],
-        mm=matrix["MM"],
-        balanced=_balanced(matrix),
-        a_correct=position["AA"],
-        a_total=position["AA"] + position["AB"],
-        b_correct=position["BB"],
-        b_total=position["BA"] + position["BB"],
-        pair_correct=sum(sum(p.values()) for p in pairs.values()),
-        pair_total=sum(len(p) for p in pairs.values()),
-        both_correct=sum(all(p.values()) for p in complete),
-        pairs_complete=len(complete),
-        improved=changes.count(1),
-        worsened=changes.count(-1),
-        matched=len(common),
-    ), singles
+    return {
+        "planned": len(steps),
+        "attempted": attempted,
+        "valid": valid,
+        "unlabelled_valid": unlabelled,
+        "refusals": refusals,
+        "errors": attempted - valid - refusals,
+        "hh": matrix["HH"],
+        "hm": matrix["HM"],
+        "mh": matrix["MH"],
+        "mm": matrix["MM"],
+        "balanced": _balanced(matrix),
+        "a_correct": position["AA"],
+        "a_total": position["AA"] + position["AB"],
+        "b_correct": position["BB"],
+        "b_total": position["BA"] + position["BB"],
+        "pair_correct": sum(sum(p.values()) for p in pairs.values()),
+        "pair_total": sum(len(p) for p in pairs.values()),
+        "both_correct": sum(all(p.values()) for p in complete),
+        "pairs_complete": len(complete),
+        "improved": changes.count(1),
+        "worsened": changes.count(-1),
+        "matched": len(common),
+    }, singles
 
 
 def report(steps: list[Record], results: Record) -> Record:
@@ -91,12 +91,12 @@ def report(steps: list[Record], results: Record) -> Record:
         if turns == "1":
             baselines[language] = singles
         rows.append(dict(language=language, turns=turns, **metrics))
-    return dict(
-        turing=rows,
-        actual_tokens=_tokens(list(results.values())),
-        complete=results.keys() == {s["id"] for s in steps},
-        descriptive_only=True,
-        rows=[],
-        groups=[],
-        recognition=[],
-    )
+    return {
+        "turing": rows,
+        "actual_tokens": _tokens(list(results.values())),
+        "complete": results.keys() == {s["id"] for s in steps},
+        "descriptive_only": True,
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }

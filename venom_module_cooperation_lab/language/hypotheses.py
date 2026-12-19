@@ -101,14 +101,13 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
         }
         base["tokens"] = (row.get("usage") or {}).get("total_tokens")
         if row["role"] == "H6" and row["prompt_sha256"] == _digest(DISCOVERY_H6):
+            answer = "unknown"
+            if row["passed"]:
+                answer = row["answer"] if "answer" in row else decision(row["text"])
             output.append(
                 {
                     **base,
-                    "answer": (
-                        row["answer"] if "answer" in row else decision(row["text"])
-                    )
-                    if row["passed"]
-                    else "unknown",
+                    "answer": answer,
                     "text": row["text"],
                 }
             )

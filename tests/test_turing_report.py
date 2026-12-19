@@ -46,10 +46,14 @@ def test_turing_language_and_paired_turns():
         ("pl", "1", "c", "ab", "A", "A"),
     )
     en, one, three = data["turing"]
-    assert data["complete"] and data["actual_tokens"] == 33
-    assert en["balanced"] is None and en["hh"] == 1
-    assert one["matched"] == 0 and one["balanced"] == 0.5
-    assert one["hh"] == 1 and one["mh"] == 2
+    assert data["complete"]
+    assert data["actual_tokens"] == 33
+    assert en["balanced"] is None
+    assert en["hh"] == 1
+    assert one["matched"] == 0
+    assert one["balanced"] == 0.5
+    assert one["hh"] == 1
+    assert one["mh"] == 2
     assert (one["a_correct"], one["a_total"], one["b_correct"], one["b_total"]) == (
         3,
         3,
@@ -59,7 +63,8 @@ def test_turing_language_and_paired_turns():
     assert (one["pair_correct"], one["pair_total"]) == (4, 5)
     assert (one["both_correct"], one["pairs_complete"]) == (1, 2)
     assert three["hm"] == three["mm"] == 1
-    assert three["matched"] == 2 and three["improved"] == three["worsened"] == 1
+    assert three["matched"] == 2
+    assert three["improved"] == three["worsened"] == 1
 
 
 def test_turing_incomplete_or_unlabelled():
@@ -72,7 +77,11 @@ def test_turing_incomplete_or_unlabelled():
         ("en", "1", "f", "single", "M", "missing"),
     )
     (row,) = data["turing"]
-    assert not data["complete"] and row["planned"] == 6 and row["attempted"] == 5
+    assert not data["complete"]
+    assert row["planned"] == 6
+    assert row["attempted"] == 5
     assert row["valid"] == row["unlabelled_valid"] == 2
-    assert row["refusals"] == 1 and row["errors"] == 2
-    assert row["balanced"] is None and row["hh"] == row["pair_total"] == 0
+    assert row["refusals"] == 1
+    assert row["errors"] == 2
+    assert row["balanced"] is None
+    assert row["hh"] == row["pair_total"] == 0

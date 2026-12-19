@@ -6,7 +6,7 @@ from ..errors import LabError
 from ..storage import LabStore
 from . import campaign, comparison, cross, path_budget
 from .evidence import versions
-from .remote import RemoteError, _usd
+from .remote import _usd
 from .reports import local_issue, original_score
 from .service import fingerprint
 from .store import LanguageStore, State
@@ -41,13 +41,13 @@ def _local(state: State, model: str, step: State, prompt: str) -> State:
         or local_issue(local, result, limit) != result["error"]
     ):
         raise LabError("language_plan_changed")
-    return dict(
-        model=state["identities"][model]["artifact"],
-        limit=limit,
-        kind=_kind(score),
-        id=state["id"] + "/" + local["id"],
-        values=score.get("values"),
-    )
+    return {
+        "model": state["identities"][model]["artifact"],
+        "limit": limit,
+        "kind": _kind(score),
+        "id": state["id"] + "/" + local["id"],
+        "values": score.get("values"),
+    }
 
 
 def _round(store: LabStore, request: State, row: State, archive: State) -> list[State]:
@@ -71,21 +71,21 @@ def _round(store: LabStore, request: State, row: State, archive: State) -> list[
         receipt = archive[call.ticket]["receipt"]
         score = original_score(step, comparison._result(step, receipt, limit))
         items.append(
-            dict(
-                case=step["case"],
-                variant=step["variant"],
-                role=step["role"],
-                prompt_digest=fingerprint(call.user),
-                local=_local(state, local, step, call.user),
-                target=dict(
-                    model=model,
-                    limit=limit,
-                    kind=_kind(score),
-                    id=receipt["receipt_id"],
-                    cost=receipt["cost_usd"],
-                    values=score.get("values"),
-                ),
-            )
+            {
+                "case": step["case"],
+                "variant": step["variant"],
+                "role": step["role"],
+                "prompt_digest": fingerprint(call.user),
+                "local": _local(state, local, step, call.user),
+                "target": {
+                    "model": model,
+                    "limit": limit,
+                    "kind": _kind(score),
+                    "id": receipt["receipt_id"],
+                    "cost": receipt["cost_usd"],
+                    "values": score.get("values"),
+                },
+            }
         )
     return items
 
@@ -123,28 +123,28 @@ def _technical(store: LabStore) -> list[State]:
         target = saved.get(call.ticket)
         receipt = target["receipt"] if target else {}
         items.append(
-            dict(
-                case=row["case"],
-                variant="csv",
-                role=row["stage"],
-                prompt_digest=fingerprint(call.user),
-                local=dict(
-                    model=first,
-                    limit=call.max_tokens,
-                    kind="technical",
-                    id=call.ticket,
-                    held=hold[1],
-                ),
-                target=dict(
-                    model=second,
-                    limit=call.max_tokens,
-                    id=receipt.get("receipt_id"),
-                    cost=receipt.get("cost_usd"),
-                    kind="pass"
+            {
+                "case": row["case"],
+                "variant": "csv",
+                "role": row["stage"],
+                "prompt_digest": fingerprint(call.user),
+                "local": {
+                    "model": first,
+                    "limit": call.max_tokens,
+                    "kind": "technical",
+                    "id": call.ticket,
+                    "held": hold[1],
+                },
+                "target": {
+                    "model": second,
+                    "limit": call.max_tokens,
+                    "id": receipt.get("receipt_id"),
+                    "cost": receipt.get("cost_usd"),
+                    "kind": "pass"
                     if target and target["score"]["passed"]
                     else "unresolved",
-                ),
-            )
+                },
+            }
         )
     return items
 
@@ -161,18 +161,18 @@ def _summary(items: list[State]) -> list[State]:
         recovered = sum(b["kind"] == "pass" for b in matched)
         cost = sum((_usd(b["cost"]) for b in matched), Decimal(0))
         rows.append(
-            dict(
-                source=source,
-                target=target,
-                source_limit=start,
-                limit=limit,
-                kind=kind,
-                errors=len(batch),
-                paired=len(matched),
-                recovered=recovered,
-                cost_usd=format(cost, "f"),
-                per_recovery_usd=f"{cost / recovered:.10f}" if recovered else None,
-            )
+            {
+                "source": source,
+                "target": target,
+                "source_limit": start,
+                "limit": limit,
+                "kind": kind,
+                "errors": len(batch),
+                "paired": len(matched),
+                "recovered": recovered,
+                "cost_usd": format(cost, "f"),
+                "per_recovery_usd": f"{cost / recovered:.10f}" if recovered else None,
+            }
         )
     return rows
 
@@ -198,13 +198,13 @@ def _cascade(errors: list[State], *, format_only: bool = False) -> list[State]:
         simulated.append(
             dict(
                 p,
-                target=dict(
-                    model="Qwen (192) → GPT-OSS (768)",
-                    id=a["id"],
-                    limit=768,
-                    kind=b["kind"] if fallback else a["kind"],
-                    cost=str(cost),
-                ),
+                target={
+                    "model": "Qwen (192) → GPT-OSS (768)",
+                    "id": a["id"],
+                    "limit": 768,
+                    "kind": b["kind"] if fallback else a["kind"],
+                    "cost": str(cost),
+                },
             )
         )
     return _summary(simulated)
@@ -224,7 +224,6 @@ def analyze(store: LabStore) -> State:
                     items.extend(_round(store, request, row, archive))
                 except (
                     LabError,
-                    RemoteError,
                     KeyError,
                     StopIteration,
                     TypeError,
@@ -233,12 +232,12 @@ def analyze(store: LabStore) -> State:
                     excluded += 1
         errors = [p for p in _pairs(items) if p["local"]["kind"] != "pass"]
         errors.extend(_technical(store))
-    result = dict(
-        version="r12-v1",
-        rows=_summary(errors),
-        cascade=_cascade(errors),
-        format_only=_cascade(errors, format_only=True),
-        excluded=excluded,
-        evidence=errors,
-    )
+    result = {
+        "version": "r12-v1",
+        "rows": _summary(errors),
+        "cascade": _cascade(errors),
+        "format_only": _cascade(errors, format_only=True),
+        "excluded": excluded,
+        "evidence": errors,
+    }
     return dict(result, digest=fingerprint(result))
