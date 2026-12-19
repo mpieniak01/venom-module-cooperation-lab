@@ -32,7 +32,7 @@ test("measurements expose denominators, partial games, recurrence and real rule 
  assert.match(text,/Z przypomnieniem0\/2/);
  assert.match(text,/Reguła na innej pozycji niż przykład1\/1/);
  for(const [code,label] of [["illegal_move","nielegalny ruch"],["infrastructure","infrastruktura"],["cancelled","żądanie"]])assert.match(render({...measurement as object,failure_category:code}).querySelector("output")?.textContent??"",new RegExp(label));
- assert.equal(render({version:"live-tactical-measurement-v1"}).querySelector("output"),null);
+ assert.ok(!render({version:"live-tactical-measurement-v1"}).querySelector("output"));
 });
 
 test("new measurement labels have locale parity and grounded memory restores explicitly",()=>{
@@ -56,5 +56,5 @@ test("malformed JSON fields cannot become object labels or fabricated statuses",
  assert.doesNotMatch(text,/\[object Object\]|undefined/);
  assert.match(text,/Nieznane/);
  assert.match(text,/Partia nierozstrzygnięta/);
- assert.equal(doc.querySelector("output"),null);
+ assert.ok(!doc.querySelector("output"));
 });

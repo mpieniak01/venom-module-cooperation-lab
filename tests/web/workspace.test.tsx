@@ -53,7 +53,7 @@ test("workspace has no automatic generation, double start uses one request, SSE 
     assert.equal(box.querySelectorAll("h1").length,1);
     assert.ok(box.querySelector(".page-heading h1"));
     const tablist=box.querySelector('[role="tablist"]')!;
-    assert.equal(tablist.querySelectorAll('[role="tab"]').length,2);
+    assert.equal(tablist.querySelectorAll('[role="tab"]').length,3);
     for (const tab of tablist.querySelectorAll('[role="tab"]')) {
       assert.ok(box.querySelector(`#${tab.getAttribute("aria-controls")}`));
     }
@@ -123,6 +123,27 @@ test("reloaded selected run replays persisted events; disconnect never cancels c
   }finally{await act(async()=>root.unmount());box.remove();globalThis.fetch=oldFetch;localStorage.clear();}
 });
 
+test("LAN history renders summaries without replay, SSE, export or mutation controls",async()=>{
+  const old=globalThis.fetch;
+  const calls:string[]=[];
+  Stream.instances=[];
+  globalThis.fetch=async url=>{
+    calls.push(String(url));
+    return response(String(url).endsWith("/capabilities")?
+      {...caps,ready:false,read_only:true,models:[],scenarios:[],modes:[]}:
+      {runs:[aRun(),{...aRun("completed"),id:"r2"}]});
+  };
+  const box=document.createElement("div");const root=createRoot(box);
+  try{
+    await act(async()=>root.render(<CooperationLabPage/>));await settle();
+    assert.match(box.textContent??"",/Tylko podgląd historii/);
+    assert.equal(box.querySelectorAll("li").length,2);
+    assert.equal(box.querySelectorAll("#coop-panel-conversation button").length,1);
+    assert.equal(calls.length,2);
+    assert.equal(Stream.instances.length,0);
+  }finally{await act(async()=>root.unmount());globalThis.fetch=old;}
+});
+
 test("failed discovery and invalid server data remain visible without starting a model",async()=>{
   const oldFetch=globalThis.fetch;localStorage.clear();
   globalThis.fetch=async()=>response({unexpected:"shape"});
@@ -136,6 +157,16 @@ test("failed discovery and invalid server data remain visible without starting a
     await act(async()=>findButton(box,"Odśwież").click());await settle();
     assert.equal(box.querySelector('output.coop-notice')?.textContent?.trim(), "Brak połączenia z laboratorium.");
     assert.equal(box.querySelector("details code")?.textContent, "connection_unavailable");
+    for (const [fetcher,code,message] of [
+      [async()=>{throw new DOMException("timeout","TimeoutError");},"request_timeout","Upłynął czas"],
+      [async()=>response({detail:{reason_code:"PERMISSION_DENIED"}},403),"permission_denied","Polityka hosta"],
+      [async()=>new Response("<html>error</html>"),"invalid_response","nieprawidłowe dane"],
+    ] as const){
+      globalThis.fetch=fetcher;
+      await act(async()=>findButton(box,"Odśwież").click());await settle();
+      assert.equal(box.querySelector("details code")?.textContent,code);
+      assert.ok(box.querySelector("output.coop-notice")?.textContent?.includes(message));
+    }
   }finally{await act(async()=>root.unmount());globalThis.fetch=oldFetch;}
 });
 
@@ -375,7 +406,7 @@ test("conversation reflection variant starts from the existing form and streams 
   assert.equal(right.querySelector(".coop-game-metrics tr:nth-child(2) td")?.textContent,"1");
   assert.doesNotMatch(right.textContent??"",/CURRENT-GAME-ONLY/);
   assert.ok(right.querySelector(".coop-history"));
-  assert.equal(left.querySelector('[aria-label="Wyniki serii"]'),null);
+  assert.ok(!left.querySelector('[aria-label="Wyniki serii"]'));
   assert.ok(right.querySelector('[aria-label="Propozycje organizacji"]')!.compareDocumentPosition(right.querySelector('[aria-label="Wyniki serii"]')!)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   await act(async()=>stream.emit({run_id:"r1",seq:6,kind:"reflection",timestamp:6,payload:{player:"B",content:"CURRENT-NOTE",game_number:2,feedback:{lessons:[{model_action:{square:"B3"},better_action:{square:"A3"}}]}}}));
   await act(async()=>stream.emit({run_id:"r1",seq:7,kind:"game",timestamp:7,payload:{board:["X","X","X","O","O","","","",""],finished:true,winner:"A",draw:false,moves:5,series:{number:2,total:3,remember_games:true,results:[{number:1,winner:"A",draw:false,moves:["A:A1"]},{number:2,winner:"A",draw:false,moves:["A:A1","B:B1","A:A2","B:B2","A:A3"]}]}}}));
@@ -384,8 +415,8 @@ test("conversation reflection variant starts from the existing form and streams 
   assert.match(left.textContent??"",/Lepszy ruch: A3/);
   assert.doesNotMatch(right.textContent??"",/CURRENT-GAME-ONLY|CURRENT-NOTE/);
   assert.equal(right.querySelectorAll(".coop-game-results-table tbody tr").length,2);
-  assert.equal(right.querySelector(".coop-messages"),null);
-  assert.equal(right.querySelector(".coop-game-results details"),null);
+  assert.ok(!right.querySelector(".coop-messages"));
+  assert.ok(!right.querySelector(".coop-game-results details"));
   assert.equal(box.querySelector('[aria-label="A1"]')?.textContent,"X");
  }finally{await act(async()=>root.unmount());box.remove();globalThis.fetch=old;localStorage.clear();}
 });

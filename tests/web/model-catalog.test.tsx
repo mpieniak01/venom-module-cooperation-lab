@@ -90,7 +90,7 @@ test("failed experiment recovers through New run, refresh, direct START and STOP
   assert.match(box.textContent??"",/nieprawidłowy format/);
   const scenario=select(box,"Scenariusz");
   await act(async()=>{scenario.value="tic_tac_toe";scenario.dispatchEvent(new dom.window.Event("change",{bubbles:true}));});
-  assert.equal(box.querySelector(".coop-game-board"),null,"draft cannot relabel an archived experiment");
+  assert.ok(!box.querySelector(".coop-game-board"),"draft cannot relabel an archived experiment");
   const engine=select(box,"Silnik");
   await act(async()=>{engine.value="multi_runtime";engine.dispatchEvent(new dom.window.Event("change",{bubbles:true}));});
   assert.equal(button(box,"Rozpocznij eksperyment").disabled,true);

@@ -84,7 +84,7 @@ test("history keeps errors, null costs and all counters visible while rendering 
     await choose(box,"Historia serii","series-1");
     assert.deepEqual([...box.querySelectorAll("[data-counter]")].map(node=>node.textContent),["4","3","2","1","1"]);
     assert.match(box.textContent??"",/Niedozwolona akcja/);assert.match(box.textContent??"",/Brak danych/);
-    assert.match(box.textContent??"",/<script>alert\('unsafe'\)<\/script>/);assert.equal(box.querySelector("script"),null);
+    assert.match(box.textContent??"",/<script>alert\('unsafe'\)<\/script>/);assert.ok(!box.querySelector("script"));
     assert.match(box.querySelector('section[aria-label="Wyniki według gry"]')?.textContent??"",/Błędy modelu/);
     assert.equal(box.querySelector('section[aria-label="Wyniki według gry"] tbody td')?.textContent,"4");
     assert.equal(box.querySelector('section[aria-label="Wyniki według gry"] tbody td:nth-of-type(8)')?.textContent,"Brak danych");

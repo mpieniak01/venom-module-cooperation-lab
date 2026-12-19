@@ -49,7 +49,7 @@ class GenerationParameters:
                     or self.session_protocol != "game-eval-v2"
                 )
             )
-            or self.session_protocol not in {"v1", "game-eval-v2"}
+            or self.session_protocol not in {"v1", "game-eval-v2", "sal-w1"}
             or type(self.num_steps) is not int
             or self.num_steps not in {8, 16, 32, 64}
         ):
@@ -85,7 +85,7 @@ class GenerationParameters:
             (
                 "max_context_tokens",
                 1,
-                16384 if self.session_protocol == "game-eval-v2" else 2048,
+                16384 if self.session_protocol != "v1" else 2048,
             ),
         ):
             value = getattr(self, name)

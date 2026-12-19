@@ -19,7 +19,7 @@ test("chat keeps sender, recipient, exact persisted time and reply reference wit
  assert.match(box.querySelector("time")?.textContent??"",/[,.]123/);
  assert.match(box.body.textContent??"",/Przekazano do B/);
  assert.match(box.body.textContent??"",/Pytanie/);
- assert.equal(box.querySelector("img"),null);
+ assert.ok(!box.querySelector("img"));
  assert.match(box.body.textContent??"",/<img src=x onerror=alert/);
 });
 
@@ -31,7 +31,7 @@ test("chat never invents delivery or timestamps and translates message labels", 
  assert.match(box.body.textContent??"",/Time unknown/);
  assert.match(box.body.textContent??"",/Reply to an earlier message/);
  assert.match(box.body.textContent??"",/Completion claim/);
- assert.equal(box.querySelector("time"),null);
+ assert.ok(!box.querySelector("time"));
  assert.equal(recordedTime(Infinity,"pl"),null);
  const unknown=new JSDOM(renderToStaticMarkup(<Conversation events={[{...first,payload:{content:"Hi"}}]} language="en"/>), {url:"http://localhost:3300/cooperation-lab"}).window.document;
  assert.match(unknown.body.textContent??"",/Delivery unconfirmed/);

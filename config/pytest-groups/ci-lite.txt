@@ -25,6 +25,11 @@ tests/test_game_visibility.py
 tests/test_hf_adapters.py
 tests/test_history_rotation.py
 tests/test_host_contract.py
+tests/test_language_api.py
+tests/test_language_cases.py
+tests/test_language_protocol.py
+tests/test_language_remote.py
+tests/test_language_remote_api.py
 tests/test_lifecycle_api.py
 tests/test_lifecycle_namespace.py
 tests/test_live_game_measurement.py

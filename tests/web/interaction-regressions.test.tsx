@@ -136,7 +136,7 @@ test("operator prompt reaches the API once per key; retry retains draft, replies
   assert.equal(area.value,"");assert.equal(button(box,"Wyślij do A i B").disabled,true);
   assert.equal(button(box,"Zatrzymaj").disabled,false);
   assert.match(box.querySelector(".coop-message-route")!.textContent!,/Operator → Wszyscy/);
-  assert.equal(box.querySelector("script"),null);
+  assert.ok(!box.querySelector("script"));
   await act(async()=>{
    Source.all.at(-1)!.emit({run_id:current.id,seq:4,kind:"message",timestamp:4,payload:{sender:"A",recipient:"operator",content:"Odpowiedź A",delivered_to:["operator"]}});
    Source.all.at(-1)!.emit({run_id:current.id,seq:5,kind:"message",timestamp:5,payload:{sender:"B",recipient:"operator",content:"Odpowiedź B",delivered_to:["operator"]}});

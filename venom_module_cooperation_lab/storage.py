@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 import sqlite3
+import stat
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -21,6 +22,9 @@ from .errors import LabError
 from .limits import Limits
 
 STATE_FILES = ("lab.sqlite3", "lab.sqlite3-wal", "lab.sqlite3-shm")
+RECEIPT_FILES = tuple(
+    "receipts.sqlite" + suffix for suffix in ("", "-journal", "-wal", "-shm")
+)
 ACTIVE = ("created", "queued", "preparing", "running", "cancelling")
 TERMINAL = ("completed", "failed", "cancelled", "interrupted")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -85,16 +89,39 @@ class LabStore:
         if any(path.is_symlink() for path in (self.root, *self.root.parents)):
             raise LabError("unsafe_storage", 503)
 
+    def _state_bytes(self) -> int:
+        """Account for both SQLite stores, including transient SQLite sidecars."""
+
+        def sizes(directory: Path, names: tuple[str, ...]) -> int:
+            total = 0
+            for name in names:
+                try:
+                    info = (directory / name).lstat()
+                except FileNotFoundError:
+                    # SQLite can unlink a journal between writes.
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise LabError("unsafe_storage", 503)
+                total += info.st_size
+            return total
+
+        used = sizes(self.root, STATE_FILES)
+        remote = self.root / "language-remote"
+        if remote.is_symlink():
+            raise LabError("unsafe_storage", 503)
+        if remote.is_dir():
+            for campaign in remote.iterdir():
+                if campaign.is_symlink():
+                    raise LabError("unsafe_storage", 503)
+                if campaign.is_dir():
+                    used += sizes(campaign, RECEIPT_FILES)
+        return used
+
     def _space(self, reserve: int = 0, *, reclaim: bool = False) -> None:
         probe = self.root
         while not probe.exists():
             probe = probe.parent
-        used = sum(
-            item.stat().st_size
-            for name in STATE_FILES
-            if (item := self.root / name).exists()
-        )
-        if not reclaim and used + reserve > self.limits.database_bytes:
+        if not reclaim and self._state_bytes() + reserve > self.limits.database_bytes:
             raise LabError("storage_full", 507)
         minimum = 1024 * 1024 if reclaim else self.limits.minimum_free_bytes
         if shutil.disk_usage(probe).free < minimum + reserve:
@@ -268,7 +295,7 @@ class LabStore:
         db = self._connection()
         return tuple(
             name
-            for name in ("runs", "evaluations")
+            for name in ("runs", "evaluations", "language_runs")
             if db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
             ).fetchone()
@@ -301,7 +328,7 @@ class LabStore:
                 self._connection()
                 .execute(
                     "SELECT id,created FROM " + table + " WHERE owner=? AND status IN "
-                    "('completed','failed','cancelled','interrupted') "
+                    "('completed','failed','stopped','cancelled','interrupted') "
                     "ORDER BY created,id",
                     (owner,),
                 )

@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { FlaskConical, MessageSquare, Gamepad2 } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import { FlaskConical, MessageSquare, Gamepad2, Languages } from "lucide-react";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Button } from "@/components/ui/button";
 import { THEME_TAB_BAR_CLASS, getThemeTabClass } from "@/lib/theme-ui";
@@ -20,38 +20,49 @@ import { GameBoard, GameSeriesResults, GameReflections, eventsForGame } from "./
 import { outputTokenLimit } from "./lib/model-limits";
 import { engineId, modelState } from "./lib/model-selection";
 
+import { LanguageWorkspace } from "./lib/language";
+import { languageLabels } from "./lib/language-i18n";
+
+type Tab = "conversation" | "evaluation" | "language";
 const button = "coop-button";
 const field = "coop-field";
 function value(event: LabEvent, key: string) {
   const item = event.payload[key];
   return typeof item === "string" || typeof item === "number" ? String(item) : "";
 }
+function subscribeHash(update:()=>void) {
+  window.addEventListener("hashchange",update);
+  return ()=>window.removeEventListener("hashchange",update);
+}
 export default function CooperationLabPage() {
   const { language } = useLanguage();
   const t = evaluationTexts(language);
-  const [tab, setTab] = useState<"conversation" | "evaluation">("conversation");
+  const languageLink=useSyncExternalStore(subscribeHash,()=>["#w1-openrouter","#w1-hypotheses"].includes(window.location.hash),()=>false);
+  const [selectedTab,setTab]=useState<Tab>();
+  const tab=selectedTab??(languageLink?"language":"conversation");
   const [opened, setOpened] = useState(false);
   const page = texts(language);
-  const selectTab = (value: "conversation" | "evaluation") => {
+  const selectTab = (value: Tab) => {
     if (value === "evaluation") setOpened(true);
     setTab(value);
   };
-  const tabs = [["conversation", t.conversationTab, MessageSquare], ["evaluation", t.evaluationTab, Gamepad2]] as const;
+  const tabs = [["conversation", t.conversationTab, MessageSquare], ["evaluation", t.evaluationTab, Gamepad2], ["language", languageLabels(language).title, Languages]] as const;
   return <div className="space-y-6 pb-48 sm:pb-12">
     <SectionHeading eyebrow={page.title} title={page.title} description={page.description} as="h1" size="lg" rightSlot={<FlaskConical className="page-heading-icon" />} />
-    <div role="tablist" aria-label={page.title} className={THEME_TAB_BAR_CLASS + " flex-wrap sm:flex-nowrap"}>
-      {tabs.map(([value, label, Icon]) => <Button key={value} id={`coop-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`coop-panel-${value}`} tabIndex={tab === value ? 0 : -1}
+    <div role="tablist" aria-label={page.title} className={THEME_TAB_BAR_CLASS + " flex-wrap md:flex-nowrap"}>
+      {tabs.map(([value, label, Icon], index) => <Button key={value} id={`coop-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`coop-panel-${value}`} tabIndex={tab === value ? 0 : -1}
         onClick={() => selectTab(value)} onKeyDown={event => {
-          let next: "conversation" | "evaluation";
+          let next: Tab;
           if (event.key === "Home") next = "conversation";
-          else if (event.key === "End") next = "evaluation";
-          else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = value === "conversation" ? "evaluation" : "conversation";
+          else if (event.key === "End") next = "language";
+          else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length][0];
           else return;
           event.preventDefault(); selectTab(next); document.getElementById(`coop-tab-${next}`)?.focus();
         }} variant="ghost" size="sm" className={getThemeTabClass(tab === value)}><Icon className="h-4 w-4" />{label}</Button>)}
     </div>
     <div id="coop-panel-conversation" role="tabpanel" aria-labelledby="coop-tab-conversation" hidden={tab !== "conversation"}><ConversationWorkspace title={t.conversationTab}/></div>
     <div id="coop-panel-evaluation" role="tabpanel" aria-labelledby="coop-tab-evaluation" hidden={tab !== "evaluation"}>{opened && <EvaluationWorkspace language={language}/>}</div>
+    <div id="coop-panel-language" role="tabpanel" aria-labelledby="coop-tab-language" hidden={tab !== "language"}>{tab === "language" && <LanguageWorkspace language={language}/>}</div>
   </div>;
 }
 
@@ -177,6 +188,18 @@ type WorkspaceView = ReturnType<typeof useConversationWorkspace>;
 function ConversationWorkspace({ title }: Readonly<{ title: string }>) {
   const view = useConversationWorkspace();
   const { t, lab, viewport, settings, setSettings, form, setForm, models, chosen, setEngineFilter, canStart, notice, appliedNotice, blocked, operatorChat, computation, operatorWaiting, isGame, start, historyControl } = view;
+  if (lab.capabilities?.read_only) return <section className="space-y-3">
+    <h2>{title} · {t.history}</h2>
+    <p>{t.readOnlyHistory}</p>
+    <button type="button" className={button} onClick={lab.refresh} disabled={lab.refreshing}>{lab.refreshing?t.refreshing:t.refresh}</button>
+    {lab.error && <p role="alert">{notice}</p>}
+    {!lab.runs.length && <p>{t.noRuns}</p>}
+    <ul className="divide-y divide-slate-500/30">{lab.runs.map(run =>
+      <li key={run.id} className="py-2 break-words">
+        <strong>{statusLabel(t,run.status)}</strong> · {new Date(run.created*1000).toLocaleString(view.language)}
+        <div>{scenarioLabel(t,String(run.config.scenario_id ?? ""))} · {modeLabel(t,String(run.config.mode ?? ""))}</div>
+      </li>)}</ul>
+  </section>;
   return <section aria-labelledby="cooperation-conversation-title" className="coop-workspace" data-operator={operatorChat} ref={viewport}>
     <style>{workspaceStyles}</style>
     <header className="coop-header">

@@ -250,3 +250,79 @@ def test_checkpoint_failure_is_sanitized(store):
             store._checkpoint()
     finally:
         store._db = original
+
+
+def test_w1_receipts_in_manifest_and_shared_quota(store):
+    import json
+    from pathlib import Path
+
+    from venom_module_cooperation_lab.storage import RECEIPT_FILES
+
+    data = json.loads(Path("module.json").read_text())
+    assert set(data["backend"]["data_policy"]["state_files"]) == {
+        *STATE_FILES,
+        *(f"language-remote/*/{name}" for name in RECEIPT_FILES),
+    }
+    start = store._state_bytes()
+    for model in ("a", "b"):
+        campaign = store.root / "language-remote" / model
+        campaign.mkdir(parents=True)
+        for name in RECEIPT_FILES:
+            (campaign / name).write_bytes(b"123")
+    used = start + 2 * len(RECEIPT_FILES) * 3
+    assert store._state_bytes() == used
+    store.limits = replace(store.limits, database_bytes=used)
+    store._space()
+    with pytest.raises(LabError, match="storage_full"):
+        store._space(reserve=1)
+    store._space(reserve=1, reclaim=True)
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "language-remote",
+        "language-remote/campaign",
+        "language-remote/campaign/receipts.sqlite-journal",
+    ],
+)
+def test_w1_quota_refuses_symlinks(store, tmp_path, relative):
+    link = store.root / relative
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(tmp_path / "outside")
+    with pytest.raises(LabError, match="unsafe_storage"):
+        store._space()
+
+
+def test_local_w1_retention_preserves_active_runs_and_remote_receipts(store):
+    import time
+
+    from venom_module_cooperation_lab.language.store import LanguageStore
+
+    archive = store.root / "language-remote" / "paid"
+    archive.mkdir(parents=True)
+    receipt = archive / "receipts.sqlite"
+    receipt.write_bytes(b"persist")
+    language = LanguageStore(store)
+    old = time.time() - (1 + store.limits.retention_days) * 86400
+    for status in ("running", "stopping", "completed", "failed", "stopped"):
+        language.save(
+            dict(id=status, created=old, status=status, config={}), key=status
+        )
+    language.save(
+        dict(id="new", created=time.time(), status="completed", config={}), key="new"
+    )
+    assert {row["id"] for row in language.history()} == {"running", "stopping", "new"}
+    assert receipt.read_bytes() == b"persist"
+
+
+def test_full_shared_quota_still_permits_w1_recovery_and_deletion(store):
+    from venom_module_cooperation_lab.language.store import LanguageStore
+
+    language = LanguageStore(store)
+    language.save(dict(id="old", created=1, status="running", config={}), key="old")
+    store.limits = replace(store.limits, database_bytes=1)
+    language.recover()
+    assert language.get("old")["status"] == "stopped"
+    language.delete("old")
+    assert language.history() == []

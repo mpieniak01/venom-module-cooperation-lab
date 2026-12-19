@@ -15,7 +15,7 @@ test("game board shows nine labelled squares and only referee-confirmed outcomes
  assert.match(draw.body.textContent??"",/Remis/);
  const incomplete=render(undefined,true);assert.match(incomplete.body.textContent??"",/Partia nierozstrzygnięta/);
  const unknown=render({...event,payload:{board:["X"],winner:"A",finished:true}});
- assert.match(unknown.body.textContent??"",/Stan planszy nieznany/);assert.equal(unknown.querySelector("table"),null);
+ assert.match(unknown.body.textContent??"",/Stan planszy nieznany/);assert.ok(!unknown.querySelector("table"));
 });
 
 
@@ -27,9 +27,9 @@ test("series board shows actual progress and per-game results",()=>{
  assert.deepEqual([...results.querySelectorAll(".coop-game-balance tbody td")].map(n=>n.textContent),["1","0","1"]);
  assert.deepEqual([...results.querySelectorAll(".coop-game-results-table thead th")].map(n=>n.textContent),["Partia","Wynik","Ruchy"]);
  assert.deepEqual([...results.querySelectorAll(".coop-game-results-table tbody tr")].map(n=>[...n.children].map(c=>c.textContent)),[["1","Remis","1"],["2","A (X)","1"]]);
- assert.equal(results.querySelector("details"),null);
- assert.equal(results.querySelector(".coop-messages"),null);
- assert.equal(doc.querySelector('[aria-label="Kółko i krzyżyk"] [aria-label="Wyniki serii"]'),null);
+ assert.ok(!results.querySelector("details"));
+ assert.ok(!results.querySelector(".coop-messages"));
+ assert.ok(!doc.querySelector('[aria-label="Kółko i krzyżyk"] [aria-label="Wyniki serii"]'));
 });
 
 
