@@ -57,7 +57,19 @@ def test_r7_projection(tmp_path, capsys):
     with pytest.raises(ValueError, match="invalid_snapshot"):
         snapshots.save(tmp_path, bundle)
     with pytest.raises(ValueError, match="file_too_large"):
-        research_cli.limited(path, 1)
+        research_cli.limited(path, 1, tmp_path)
+    link = tmp_path / "alias"
+    link.symlink_to(path)
+    with pytest.raises(OSError):
+        research_cli.limited(link, 1, tmp_path)
+    outside = tmp_path / ".." / "outside"
+    with pytest.raises(ValueError, match="invalid_input_path"):
+        research_cli.limited(outside, 1, tmp_path)
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    sample = nested / "data"
+    sample.write_bytes(b"ok")
+    assert research_cli.limited(sample, 2, tmp_path) == b"ok"
 
 
 def test_r7_r4_index(tmp_path, monkeypatch, capsys):
@@ -70,7 +82,8 @@ def test_r7_r4_index(tmp_path, monkeypatch, capsys):
     research_cli.main([*args, "index-r4"])
     m, rows = datasets.read_dataset(tmp_path / "datasets", "convai-r4-index", "v1")
     assert [r["label"] for r in rows] == ["H", "M"]
-    assert m["adapted"] and b"private" not in snapshots.encode(rows)
+    assert m["adapted"]
+    assert b"private" not in snapshots.encode(rows)
     assert capsys.readouterr().out.strip() == m["sha256"]
     manifest = tmp_path / "manifest"
     manifest.write_bytes(snapshots.encode(m))

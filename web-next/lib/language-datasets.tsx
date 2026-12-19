@@ -27,7 +27,7 @@ export function Datasets({language,t}:{language:string;t:Labels}) {
       if(!Array.isArray(data.items)||!data.items.every(item=>
         typeof item?.name==="string"&&typeof item.version==="string"&&
         /^[a-f0-9]{64}$/.test(item.sha256)&&Number.isFinite(item.created)&&
-        (!item.downloadable||item.version==="v1-"+item.sha256)))throw new Error();
+        (!item.downloadable||item.version==="v1-"+item.sha256)))throw new Error("Invalid dataset inventory");
       if(!signal.aborted)setInventory(data);
     }).catch(e=>{if(!signal.aborted)setError(failureCode(e));});
     return ()=>controller.abort();
@@ -48,7 +48,7 @@ export function Datasets({language,t}:{language:string;t:Labels}) {
     {error&&<p role="alert">{reasonLabel(texts(language),error)}</p>}
     {!inventory&&!error&&<output>{t.loadingHistory}</output>}
     {inventory&&<>
-      {inventory.skipped>0&&<p role="status">{t.profileSkipped} · {inventory.skipped}</p>}
+      {inventory.skipped>0&&<output>{t.profileSkipped} · {inventory.skipped}</output>}
       {!inventory.items.length&&<p>{t.profileMissing}</p>}
       <div className="coop-remote-grid">{inventory.items.map(item=>
         <article className="coop-panel" key={item.name+"@"+item.version}>

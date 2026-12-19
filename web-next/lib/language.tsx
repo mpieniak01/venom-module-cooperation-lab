@@ -48,6 +48,26 @@ function ChannelResult({t,name,m}:{t:Labels;name:string;m:ChannelMetrics}) {
   </p>;
 }
 
+function readTask(t:Labels, task:string){
+  if(task==="sum_only")return t.w2SumOnly;
+  if(task==="route_and_sum")return t.w2RouteOnly+" + "+t.w2SumOnly;
+  if(task==="route_only")return t.w2RouteOnly;
+  return t.w2RouteOnly+" "+task.slice(-2).toUpperCase();
+}
+
+function studyPlan(t:Labels,profile:Selection["w2_profile"]){
+  if(profile==="live")return t.livePlan;
+  if(profile==="turing")return t.turingPlan;
+  if(profile==="laws")return t.lawsPlan;
+  return t.w2Plan;
+}
+
+function archiveLabel(t:Labels,config:Selection){
+  if(config.w2_seed!==undefined)return w2Name(t,config);
+  if(config.variants.join(",")==="recognition")return t.recognition;
+  return <>{t.cases} · {config.cases.length} / {t.variants} · {config.variants.length}</>;
+}
+
 function w2Name(t:Labels,{w2_profile:profile,w2_repeat:repeat}:Selection){
   if(profile==="live")return t.liveTitle;
   if(profile==="turing")return t.turingTitle;
@@ -77,7 +97,8 @@ function LiveReport({report,models,t,trials,identities}:{report:Report;models:st
           <thead><tr><th>{t.liveAxes}</th>{models.map(id=><th key={id} scope="col">{name(id)}</th>)}</tr></thead>
           <tbody>{models.map(id=><tr key={id}><th scope="row">{name(id)}</th>{models.map(j=>{
             const row=rows?.find(r=>r.respondent===id&&r.judge===j);
-            return <td key={j} style={{textAlign:"center"}}>{row?.status==="valid"?<>{row.p}%<br/>{check(row.same_correct)} / {check(row.family_correct)}</>:row?.status==="refusal"?t.liveRefusal:row?.status==="error"?t.failed:t.liveMissing}</td>;
+            const missing=new Map([["refusal",t.liveRefusal],["error",t.failed]]).get(row?.status??"")??t.liveMissing;
+            return <td key={j} style={{textAlign:"center"}}>{row?.status==="valid"?<>{row.p}%<br/>{check(row.same_correct)} / {check(row.family_correct)}</>:missing}</td>;
           })}</tr>)}</tbody>
         </table>
         {trials.button({variant:m.variant,turns:m.turns})}
@@ -148,9 +169,9 @@ function Results({t,report:source,identities,id,operator,config}:{config:Selecti
   if(source.laws)return <LawsReport laws={source.laws} t={t} trials={trials}/>;
   if(source.read_probe)return <section className="coop-panel" aria-label={w2Name(t,config)}>
     <h3>{w2Name(t,config)}</h3>
-    <p>{config.w2_profile==="close"?t.w2CloseLegend:config.w2_profile==="split"?t.w2SplitLegend:t.w2ReadLegend}</p>
+    <p>{new Map([["close",t.w2CloseLegend],["split",t.w2SplitLegend]]).get(config.w2_profile??"")??t.w2ReadLegend}</p>
     {source.read_probe.map(m=><div key={m.variant+"-"+m.task} className="coop-controls">
-      <b>{m.variant.toUpperCase()} · {m.task&&(m.task==="sum_only"?t.w2SumOnly:m.task==="route_and_sum"?t.w2RouteOnly+" + "+t.w2SumOnly:m.task==="route_only"?t.w2RouteOnly:t.w2RouteOnly+" "+m.task.slice(-2).toUpperCase())+" · "}{m.attempted?mark(!!m.passed):t.w2Missing}</b>
+      <b>{m.variant.toUpperCase()} · {m.task&&readTask(t,m.task)+" · "}{m.attempted?mark(!!m.passed):t.w2Missing}</b>
       <span>{t.tokens} {m.tokens??"—"}</span>
       {m.fields?<span>{t.w2Match} · {Object.entries(m.fields).map(([field,count])=>field+" "+count+"/3").join(" · ")}</span>:m.issue&&<span>{m.issue==="invalid_format"?t.w2BadSchema:m.issue}</span>}
       {!!m.attempted&&trials.button({variant:m.variant,channel:m.channel,task:m.task})}
@@ -169,7 +190,7 @@ function Results({t,report:source,identities,id,operator,config}:{config:Selecti
   </section>;
   if(source.channel)return <section className="coop-panel">
     <h3>{w2Name(t,config)}</h3>
-    <p>{config.w2_profile==="relations"?t.w2RelationsLegend:config.w2_profile==="pilot"?t.w2PilotLegend:t.w2Legend}</p>
+    <p>{new Map([["relations",t.w2RelationsLegend],["pilot",t.w2PilotLegend]]).get(config.w2_profile??"")??t.w2Legend}</p>
     {source.channel.some(v=>Object.values(v.channels).some(m=>m.semantic_passed!==undefined))&&<p>{t.w2Scoring}</p>}
     {source.channel.map(v=><details open key={v.variant}>
       <summary>{v.variant.toUpperCase()} · {t.tokens} {v.total_tokens??"—"}</summary>
@@ -272,7 +293,7 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
         <p>{t.limit} {options(t,run.config)} · {t.capped} {outcomes?.filter(r=>r.stop_reason==="length"||r.error==="token_limit").length??"—"} · {t.blank} {outcomes?.filter(r=>r.error==="empty_response").length??"—"}</p>
         {!caps?.read_only && running && <><progress aria-label={t.calls} max={run.calls} value={run.done}/><button className="coop-button coop-stop" disabled={busy||run.status==="stopping"} onClick={()=>void act("stop")}>STOP</button></>}
         {!caps?.read_only && ["failed","stopped"].includes(run.status) && (run.can_continue_judging||!outcomes?.some(r=>r.error)) && <button className="coop-button" disabled={busy||!caps?.ready} onClick={()=>void act("resume")}>{t.resume}</button>}
-        <button className="coop-button" onClick={()=>download(run.id,run,run.campaign?"campaign":run.config.w2_profile==="live"?"R5":run.config.w2_profile==="turing"?"R4":run.config.w2_profile==="laws"?"R3":undefined)}>{t.exportRun}</button>
+        <button className="coop-button" onClick={()=>download(run.id,run,run.campaign?"campaign":new Map([["live","R5"],["turing","R4"],["laws","R3"]]).get(run.config.w2_profile??""))}>{t.exportRun}</button>
         {!caps?.read_only && !running && <button className="coop-button" disabled={busy} onClick={()=>{if(window.confirm(t.confirm))void act("delete");}}>{t.deleteRun}</button>}
         {run.error && <span role="alert">{run.error}</span>}
     </div>
@@ -376,17 +397,19 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
     {caps && !caps.read_only && !running && (!caps.ready || models.length===0) && <output>{t.unavailable}</output>}
     {caps && !caps.read_only && !running && <fieldset className="coop-panel" disabled={locked}>
       <legend className="w1-heading">{t.newTest}</legend>
-      {(caps.campaigns||caps.w2_smoke||caps.r3_laws||caps.r4_turing||caps.r5_live)&&<div className="research-studies" role="group" aria-label={t.experiment}>
+      {(caps.campaigns||caps.w2_smoke||caps.r3_laws||caps.r4_turing||caps.r5_live)&&<fieldset className="research-studies" aria-label={t.experiment}>
         {caps.campaigns&&<button type="button" className="coop-button" aria-pressed={!!auto} onClick={()=>{setHypothesis(0);edit({models:config.models.slice(0,1),cases:[],variants:[],auto:{goal:"formats",budget:24}});}}>{t.autoTest}</button>}
         <button type="button" className="coop-button" aria-pressed={!auto&&!w2} onClick={()=>{setHypothesis(0);edit({models:config.models,cases:[],variants:[]});}}>W1</button>
         {caps.w2_smoke&&<button type="button" className="coop-button" aria-pressed={w2&&!laws&&!turing&&!live} onClick={()=>edit({models:config.models.slice(0,1),cases:["route1","route2","route3"],variants:["en","json","hex"],w2_seed:crypto.getRandomValues(new Uint32Array(1))[0]})}>{t.w2Title}</button>}
         {caps.r3_laws&&<button type="button" className="coop-button" aria-pressed={laws} onClick={()=>edit({models:config.models.slice(0,1),cases:["laws01"],variants:["blind","named","full","anonymous"],w2_profile:"laws",w2_seed:20261225,max_new_tokens:192})}>{t.lawsTitle}</button>}
         {caps.r4_turing&&<button type="button" className="coop-button" aria-pressed={turing} onClick={()=>edit({models:config.models.slice(0,1),cases:["turing01"],variants:["single","ab","ba"],w2_profile:"turing",w2_seed:20261226,max_new_tokens:192})}>{t.turingTitle}</button>}
         {caps.r5_live&&<button type="button" className="coop-button" aria-pressed={live} onClick={()=>edit({models:config.models.slice(0,2),cases:["live01"],variants:["plain","imitate"],w2_profile:"live",w2_seed:20261227,max_new_tokens:768})}>{t.liveTitle}</button>}
-      </div>}
+      </fieldset>}
       <div className="research-fields"><div>
       <h3>{t.researchScope}</h3>
-      {auto?<CampaignFields t={t} options={auto} turing={!!caps.r4_turing} edit={next=>edit({...config,auto:next})}/>:w2?<p>{live?t.livePlan:turing?t.turingPlan:laws?t.lawsPlan:t.w2Plan}</p>:<MatrixControls caps={caps} h={hypothesis} setH={setHypothesis} config={config} edit={edit} t={t} language={language}/> }
+      {auto?<CampaignFields t={t} options={auto} turing={!!caps.r4_turing} edit={next=>edit({...config,auto:next})}/>:null}
+      {!auto&&w2&&<p>{studyPlan(t,config.w2_profile)}</p>}
+      {!auto&&!w2&&<MatrixControls caps={caps} h={hypothesis} setH={setHypothesis} config={config} edit={edit} t={t} language={language}/> }
       </div><div>
       <h3>{t.researchPlan}</h3>
       {needsPair&&config.models.length<2&&<p>{t.twoRequired}</p>}
@@ -415,8 +438,10 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
         {plan?.campaign?<><CampaignInfo data={plan.campaign} t={t}/>
           {plan.calls>0?<button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button>:
             plan.campaign.baseline.complete&&<button className="coop-button" onClick={()=>download(plan.digest,plan.campaign,"campaign")}>{t.exportRun}</button>}
-        </>:plan?<><output>{t.calls} {plan.calls} · {laws||turing||live?t.limit+" "+limit:t.comparisons+" "+plan.comparisons} · {t.budget} {plan.calls*limit}</output>
-          <button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button></>:<span className="coop-settings-hint">{t.empty}</span>}
+        </>:null}
+        {plan&&!plan.campaign&&<><output>{t.calls} {plan.calls} · {laws||turing||live?t.limit+" "+limit:t.comparisons+" "+plan.comparisons} · {t.budget} {plan.calls*limit}</output>
+          <button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button></>}
+        {!plan&&<span className="coop-settings-hint">{t.empty}</span>}
       </div>
     </div></div>
     {plan?.campaign?.baseline.complete&&plan.campaign.sources.map(source=>!(source.report.laws||source.report.turing||source.report.channel)?null:
@@ -436,8 +461,7 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
           <button type="button" className="w1-entry" aria-expanded={expanded} disabled={locked}
             onClick={()=>void act("open",item.id)}>
             <span><b>{names.join(" · ")}</b><small>{new Date(item.created*1000).toLocaleString(language)} · {label(t,expanded?run.status:item.status)}</small></span>
-            <span>{item.campaign_goal?t.autoTest+" · "+goals(t)[item.campaign_goal]:item.config.w2_seed!==undefined?w2Name(t,item.config):item.config.variants.join(",")==="recognition"?t.recognition:
-              <>{t.cases} · {item.config.cases.length} / {t.variants} · {item.config.variants.length}</>}</span>
+            <span>{item.campaign_goal?t.autoTest+" · "+goals(t)[item.campaign_goal]:archiveLabel(t,item.config)}</span>
             <span aria-hidden="true">{expanded?"▴":"▾"}</span>
           </button>
           {expanded&&details}

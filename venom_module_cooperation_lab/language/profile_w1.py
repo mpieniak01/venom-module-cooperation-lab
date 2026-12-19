@@ -21,9 +21,9 @@ def _metric(step: State, local: bool, graded: bool) -> str:
     return _METRICS[step["role"]]
 
 
-def _measure(metric: str, rows: list[tuple[State, State | None]], local: bool) -> State:
-    seen = [(step, result) for step, result in rows if result is not None]
-    count = len(seen)
+def _usage(
+    seen: list[tuple[State, State]], local: bool
+) -> tuple[list[int | None], float | None]:
     tokens: list[int | None] = []
     cost: float | None = 0.0 if local else None
     if local:
@@ -32,10 +32,18 @@ def _measure(metric: str, rows: list[tuple[State, State | None]], local: bool) -
         tokens = [(r.get("usage") or {}).get("total_tokens") for _, r in seen]
         if seen and all(r.get("cost_usd") is not None for _, r in seen):
             cost = float(sum(_usd(r["cost_usd"]) for _, r in seen))
+    return tokens, cost
+
+
+def _measure(metric: str, rows: list[tuple[State, State | None]], local: bool) -> State:
+    seen = [(step, result) for step, result in rows if result is not None]
+    count = len(seen)
+    tokens, cost = _usage(seen, local)
     coverage = metric == "w1_receipts"
     grades = [] if coverage else [r["original"]["passed"] for _, r in seen]
     if not all(isinstance(value, bool) for value in grades):
         raise ValueError("invalid_w1_grade")
+    passed = sum(grades) if grades else None
     samples = {}
     if grades:
         for step, result in seen:
@@ -44,27 +52,24 @@ def _measure(metric: str, rows: list[tuple[State, State | None]], local: bool) -
                 [step["case"], step["variant"], step.get("field"), digest]
             )
             samples[sample] = result["original"]["passed"]
-    return dict(
-        _samples=samples if len(samples) == len(grades) else {},
-        metric=metric,
-        value=count if coverage else sum(grades) if grades else None,
-        total=len(rows) if coverage else count,
-        planned=len(rows),
-        units=len({s["case"] for s, _ in seen}),
-        tokens=sum(t for t in tokens if t is not None)
+    return {
+        "_samples": samples if len(samples) == len(grades) else {},
+        "metric": metric,
+        "value": count if coverage else passed,
+        "total": len(rows) if coverage else count,
+        "planned": len(rows),
+        "units": len({s["case"] for s, _ in seen}),
+        "tokens": sum(t for t in tokens if t is not None)
         if tokens and None not in tokens
         else None,
-        cost_usd=cost,
-    )
+        "cost_usd": cost,
+    }
 
 
-def _profiles(
-    plan: State, saved: State, run: str, created: float, *, local: bool
-) -> list[State]:
+def _group_steps(
+    plan: State, saved: State, local: bool
+) -> dict[str, dict[str, list[tuple[State, State | None]]]]:
     versions = plan.get("versions")
-    protocol = "sal-w1/legacy"
-    if versions:
-        protocol = f"sal-w1/{versions['scorer']}/{fingerprint(versions)[:12]}"
     groups: dict[str, dict[str, list[tuple[State, State | None]]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -86,6 +91,17 @@ def _profiles(
         groups[step["model"]][metric].append((step, result))
     if saved.keys() - keys:
         raise ValueError("unknown_w1_step")
+    return groups
+
+
+def _profiles(
+    plan: State, saved: State, run: str, created: float, *, local: bool
+) -> list[State]:
+    versions = plan.get("versions")
+    protocol = "sal-w1/legacy"
+    if versions:
+        protocol = f"sal-w1/{versions['scorer']}/{fingerprint(versions)[:12]}"
+    groups = _group_steps(plan, saved, local)
     output = []
     for model, metrics in groups.items():
         identity = plan["identities"][model] if local else {}
@@ -93,13 +109,13 @@ def _profiles(
         if not local:
             config = {**config, "provider": plan["providers"][model]}
         output.append(
-            dict(
-                model=identity.get("artifact") or model,
-                revision=revision(identity),
-                backend=identity.get("provider")
+            {
+                "model": identity.get("artifact") or model,
+                "revision": revision(identity),
+                "backend": identity.get("provider")
                 or ("ollama" if local else "openrouter"),
-                configuration=configuration(config),
-                evidence=[
+                "configuration": configuration(config),
+                "evidence": [
                     dict(
                         source="local" if local else "openrouter",
                         run=run,
@@ -111,28 +127,13 @@ def _profiles(
                     )
                     for metric, rows in metrics.items()
                 ],
-            )
+            }
         )
     return output
 
 
-def collect(store: Any) -> tuple[list[State], int]:
-    archive = LanguageStore(store)
-    output = []
+def _remote_profiles(store: Any, output: list[State]) -> int:
     skipped = 0
-    for item in archive.history():
-        if "w2_seed" in item["config"]:
-            continue
-        try:
-            plan = archive.get(item["id"])
-            if plan["protocol"] == "sal-w1" and plan["results"]:
-                output.extend(
-                    _profiles(
-                        plan, plan["results"], item["id"], item["created"], local=True
-                    )
-                )
-        except _INVALID:
-            skipped += 1
     store._access(OWNER, "language.remote")
     store._safe_root()
     directory = store.root / "language-remote"
@@ -154,4 +155,25 @@ def collect(store: Any) -> tuple[list[State], int]:
                         )
             except _INVALID:
                 skipped += 1
+    return skipped
+
+
+def collect(store: Any) -> tuple[list[State], int]:
+    archive = LanguageStore(store)
+    output = []
+    skipped = 0
+    for item in archive.history():
+        if "w2_seed" in item["config"]:
+            continue
+        try:
+            plan = archive.get(item["id"])
+            if plan["protocol"] == "sal-w1" and plan["results"]:
+                output.extend(
+                    _profiles(
+                        plan, plan["results"], item["id"], item["created"], local=True
+                    )
+                )
+        except _INVALID:
+            skipped += 1
+    skipped += _remote_profiles(store, output)
     return output, skipped

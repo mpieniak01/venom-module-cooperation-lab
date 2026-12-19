@@ -43,7 +43,8 @@ async def test_live_preserves_versions_and_counts_one_opening(rig):
             )
         store.set_run_status(version, "failed", owner=OWNER)
     profiles, skipped = collect(store)
-    assert skipped == 1 and len(profiles) == 2
+    assert skipped == 1
+    assert len(profiles) == 2
     assert profiles[0]["configuration"] != profiles[1]["configuration"]
     assert "SENSITIVE" not in repr(profiles)
     done, moves = profiles[0]["evidence"]
@@ -81,9 +82,10 @@ async def test_evaluations_missing_self_play_and_skipped(rig):
             )
         )
     profiles, skipped = collect(store)
-    assert skipped == 1 and len(profiles) == 2
+    assert skipped == 1
+    assert len(profiles) == 2
     done, success = next(p["evidence"] for p in profiles if len(p["evidence"]) == 2)
     assert (done["value"], done["total"], done["planned"]) == (0, 1, 2)
-    assert (
-        success["value"] is None and success["total"] == 0 and success["tokens"] is None
-    )
+    assert success["value"] is None
+    assert success["total"] == 0
+    assert success["tokens"] is None

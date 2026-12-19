@@ -73,7 +73,9 @@ def lines(records: list[Row]) -> bytes:
 def freeze(data: Row) -> Row:
     # TypedDict projection drops extra keys at every level, including raw text.
     clean = ARCHIVE.validate_python(data, strict=True)
-    records: list[Row] = [dict(key="coverage", payload=dict(skipped=clean["skipped"]))]
+    records: list[Row] = [
+        {"key": "coverage", "payload": dict(skipped=clean["skipped"])}
+    ]
     for card in clean["profiles"]:
         for evidence in card["evidence"]:
             if "common" in evidence:
@@ -86,35 +88,35 @@ def freeze(data: Row) -> Row:
             card["configuration"],
         ]
         records.append(
-            dict(key=hashlib.sha256(encode(identity)).hexdigest(), payload=dict(card))
+            {"key": hashlib.sha256(encode(identity)).hexdigest(), "payload": dict(card)}
         )
     records.sort(key=lambda r: str(r["key"]))
     digest = hashlib.sha256(lines(records)).hexdigest()
-    manifest = dict(
-        name=NAME,
-        version="v1-" + digest,
-        sha256=digest,
-        source="Venom Cooperation Lab / language/profiles",
-        revision="R6-projection-v1",
-        license="NOASSERTION",
-        language="mul",
-        split="archived-observations",
-        keys=["key"],
-        adapted=True,
-        transformations=["R6 aggregates only", "allowlist-v1", "canonical-jsonl-v1"],
-        schema={"key": "string", "payload": "object"},
-    )
-    return dict(manifest=manifest, records=records)
+    manifest = {
+        "name": NAME,
+        "version": "v1-" + digest,
+        "sha256": digest,
+        "source": "Venom Cooperation Lab / language/profiles",
+        "revision": "R6-projection-v1",
+        "license": "NOASSERTION",
+        "language": "mul",
+        "split": "archived-observations",
+        "keys": ["key"],
+        "adapted": True,
+        "transformations": ["R6 aggregates only", "allowlist-v1", "canonical-jsonl-v1"],
+        "schema": {"key": "string", "payload": "object"},
+    }
+    return {"manifest": manifest, "records": records}
 
 
 def restore(bundle: Row) -> Row:
     records = bundle["records"]
-    archive = dict(
-        skipped=next(
+    archive = {
+        "skipped": next(
             (r["payload"]["skipped"] for r in records if r["key"] == "coverage"), None
         ),
-        profiles=[r["payload"] for r in records if r["key"] != "coverage"],
-    )
+        "profiles": [r["payload"] for r in records if r["key"] != "coverage"],
+    }
     if encode(freeze(archive)) != encode(bundle):
         raise ValueError("invalid_snapshot")
     return archive
@@ -134,7 +136,7 @@ def save(root: Path, bundle: Row) -> str:
 
 def load(root: Path, version: str) -> Row:
     manifest, records = datasets.read_dataset(root, NAME, version)
-    return dict(manifest=manifest, records=records)
+    return {"manifest": manifest, "records": records}
 
 
 def register_r4(root: Path) -> Row:
@@ -145,30 +147,30 @@ def register_r4(root: Path) -> Row:
     if hashlib.sha256(content).hexdigest() != turing.SHA:
         raise ValueError("unexpected_r4_source")
     records = [
-        dict(pair=i, label=label, sha256=hashlib.sha256(encode(texts)).hexdigest())
+        {"pair": i, "label": label, "sha256": hashlib.sha256(encode(texts)).hexdigest()}
         for i, pair in enumerate(json.loads(content), 1)
         for label, texts in zip(("H", "M"), pair, strict=True)
     ]
     data = lines(records)
     return datasets.import_dataset(
         root / "datasets",
-        dict(
-            name="convai-r4-index",
-            version="v1",
-            sha256=hashlib.sha256(data).hexdigest(),
-            source="deepmipt/turing-data · data_train_1501534800.json",
-            revision=turing.FILE + "@sha256:" + turing.SHA,
-            license="Apache-2.0",
-            language="en",
-            split="train",
-            keys=["pair", "label"],
-            adapted=True,
-            transformations=[
+        {
+            "name": "convai-r4-index",
+            "version": "v1",
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "source": "deepmipt/turing-data · data_train_1501534800.json",
+            "revision": turing.FILE + "@sha256:" + turing.SHA,
+            "license": "Apache-2.0",
+            "language": "en",
+            "split": "train",
+            "keys": ["pair", "label"],
+            "adapted": True,
+            "transformations": [
                 "ConvAI 2017, zero-based pairs (158,21),(429,72),(939,51),(647,155)",
                 "six alternating turns, whitespace normalized, second speaker H or M",
                 "SHA-256 of canonical JSON text array, no transcript retained in index",
             ],
-            schema={"pair": "integer", "label": "string", "sha256": "string"},
-        ),
+            "schema": {"pair": "integer", "label": "string", "sha256": "string"},
+        },
         data,
     )

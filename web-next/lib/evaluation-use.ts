@@ -30,6 +30,17 @@ export function useEvaluations(restoreDraft: (request: EvaluationRequest) => voi
     setSelected(snapshot);
     setEvaluations(previous => [snapshot, ...previous.filter(item => item.id !== snapshot.id)]);
   }, []);
+  const reattach = useCallback((epoch:number, listing:EvaluationSnapshot[])=>{
+    if (epoch !== 0 || selectionEpoch.current !== 0) return false;
+    const current = listing.find(item => evaluationActive(item.status));
+    if (!current) return false;
+    selectedId.current = current.id;
+    selectionEpoch.current++;
+    const draft = savedEvaluationRequest(current.config);
+    if (draft) restoreDraft(draft);
+    setSelected(current);
+    return true;
+  },[restoreDraft]);
   const refresh = useCallback(async () => {
     setRefreshing(true); setChecked(null);
     const epoch = selectionEpoch.current;
@@ -40,17 +51,7 @@ export function useEvaluations(restoreDraft: (request: EvaluationRequest) => voi
       setCapabilities(caps); setEvaluations(listing.evaluations); setError("");
       // Reattach to a live series only before an explicit operator selection.
       // Poll the existing ID without replaying preflight, START or resume.
-      if (epoch === 0 && selectionEpoch.current === 0) {
-        const current = listing.evaluations.find(item => evaluationActive(item.status));
-        if (current) {
-          selectedId.current = current.id;
-          selectionEpoch.current++;
-          const request = savedEvaluationRequest(current.config);
-          if (request) restoreDraft(request);
-          setSelected(current);
-          return;
-        }
-      }
+      if (reattach(epoch,listing.evaluations)) return;
       const id = selectedId.current;
       if (id) {
         const body = await get<{evaluation:unknown}>(`/evaluations/${encodeURIComponent(id)}`);
@@ -59,7 +60,7 @@ export function useEvaluations(restoreDraft: (request: EvaluationRequest) => voi
       }
     } catch (error) { if (alive.current) setError(code(error)); }
     finally { if (alive.current) setRefreshing(false); }
-  }, [get, update, restoreDraft]);
+  }, [get, update, reattach]);
   useEffect(() => { void refresh(); }, [refresh]);
   const active = !!selected && evaluationActive(selected.status);
   const pollingId = selected?.id;

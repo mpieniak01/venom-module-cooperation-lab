@@ -40,7 +40,7 @@ function matches(profiles:Profile[]) {
   for(const p of profiles) for(const row of p.evidence) {
     const name=[p.model,p.backend,p.configuration,row.run.slice(0,10)].join(" · ");
     for(const c of row.common??[]) {
-      const key=JSON.stringify([row.dimension,row.protocol,[name,c.peer].sort()]);
+      const key=JSON.stringify([row.dimension,row.protocol,[name,c.peer].sort((a,b)=>a.localeCompare(b)||Number(a>b)-Number(a<b))]);
       let group=groups.get(key);
       if(!group){
         group={names:[name,c.peer],protocol:row.protocol,dimension:row.dimension,rows:[]};
@@ -60,18 +60,18 @@ function Comparison({match,t}:{match:Match;t:Labels}) {
     <table>
       <thead><tr>
         <th scope="col">{t.profileCommon}</th>
-        {match.names.map((name,i)=><th key={i} scope="col">
+        {match.names.map(name=><th key={name} scope="col">
           {name.split(" · ")[0]}
         </th>)}
       </tr></thead>
-      <tbody>{match.rows.map((r,i)=><tr key={i}>
+      <tbody>{match.rows.map(r=><tr key={JSON.stringify([r.metric,r.condition])}>
         <th scope="row">{metricName(t,r.metric)} {r.condition}</th>
-        {r.scores.map((value,j)=><td key={j}>{value}/{r.total}</td>)}
+        {r.scores.map((value,j)=><td key={match.names[j]}>{value}/{r.total}</td>)}
       </tr>)}</tbody>
     </table>
     <details>
       <summary>{t.profileConfig}</summary>
-      {match.names.map((name,i)=><p key={i}>{i+1}. {name}</p>)}
+      {match.names.map((name,i)=><p key={name}>{i+1}. {name}</p>)}
     </details>
   </article>;
 }
@@ -80,6 +80,7 @@ function EvidenceSeries({rows,t,language,operator}:{rows:Evidence[];t:Labels;lan
   const first=rows[0];
   const id=encodeURIComponent(first.run);
   const gamePath=first.protocol.startsWith("live/")?"/runs/"+id+"/export":"/evaluations/"+id+"/export?format=json";
+  const remote=first.source==="r2e";
   const path=first.source==="game"?gamePath:"/language/trials/"+first.source+"/"+id+"?fmt=json";
   return <article className="coop-panel">
     <strong>{first.protocol}</strong> · {first.created?new Date(first.created*1000).toLocaleString(language):'—'} · {first.status}
@@ -94,7 +95,7 @@ function EvidenceSeries({rows,t,language,operator}:{rows:Evidence[];t:Labels;lan
         {row.common?.map(c=><p key={c.peer}>{t.profileCommon} · {c.value}/{c.total} · {c.peer} {c.other}/{c.total}</p>)}
       </div>;
     })}
-    {!operator&&(first.source==="r2e"||first.source==="game")?<small>{t.profileOperator}</small>:first.source==="r2e"?<a className="coop-button" href={apiUrl("/language/openrouter/r2e")} download>{t.profileEvidence} · JSON · {t.profileOperator}</a>:<a className="coop-button" href={apiUrl(path)} download>{t.profileEvidence} · JSON</a>}
+    {!operator&&(first.source==="r2e"||first.source==="game")?<small>{t.profileOperator}</small>:<a className="coop-button" href={apiUrl(remote?"/language/openrouter/r2e":path)} download>{t.profileEvidence} · JSON{remote&&" · "+t.profileOperator}</a>}
     <small style={{display:"block"}}>{first.run}</small>
   </article>;
 }
@@ -140,13 +141,13 @@ export function Profiles({language,t,operator}:{language:string;t:Labels;operato
   const [page,setPage]=useState(0);
   const [area,setArea]=useState("");
   const [compare,setCompare]=useState(false);
-  const ui=language==="pl"?copy.pl:language==="de"?copy.de:copy.en;
+  const ui=language==="pl"||language==="de"?copy[language]:copy.en;
   const [version,setVersion]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     const {signal}=controller;
     request<Archive>("/language/profiles",{signal}).then(result=>{
-      if(!Array.isArray(result.profiles)||result.profiles.some(p=>!Array.isArray(p?.evidence)))throw new Error();
+      if(!Array.isArray(result.profiles)||result.profiles.some(p=>!Array.isArray(p?.evidence)))throw new Error("Invalid profile evidence");
       if(!signal.aborted)setData(result);
     }).catch(e=>{if(!signal.aborted)setError(failureCode(e));});
     return ()=>controller.abort();

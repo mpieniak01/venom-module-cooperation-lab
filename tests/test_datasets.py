@@ -40,8 +40,9 @@ def test_publish_once_and_extend(tmp_path):
             datasets.import_dataset(tmp_path, m | changes, DATA)
     more = DATA + b'{"id":"a","n":2,"answer":0.3}'
     m2 = manifest(more, version="v2", adapted=True, transformations=["extend"])
+    candidate = manifest(more)
     with pytest.raises(ValueError, match="version_conflict"):
-        datasets.import_dataset(tmp_path, manifest(more), more)
+        datasets.import_dataset(tmp_path, candidate, more)
     datasets.import_dataset(tmp_path, m2, more)
     assert datasets.read_dataset(tmp_path, "lab", "v1") == (m, [json.loads(DATA)])
     assert datasets.read_dataset(tmp_path, "lab", "v2") == (
@@ -69,8 +70,9 @@ def test_publish_once_and_extend(tmp_path):
     ],
 )
 def test_bad_manifest(tmp_path, changes):
+    candidate = manifest(**changes)
     with pytest.raises(ValueError):
-        datasets.import_dataset(tmp_path, manifest(**changes), DATA)
+        datasets.import_dataset(tmp_path, candidate, DATA)
     assert not list(tmp_path.iterdir())
 
 
@@ -94,17 +96,20 @@ def test_bad_manifest(tmp_path, changes):
 )
 def test_invalid_second_row_is_atomic(tmp_path, row):
     data = DATA + row
+    candidate = manifest(data)
     with pytest.raises(ValueError, match=":2"):
-        datasets.import_dataset(tmp_path, manifest(data), data)
+        datasets.import_dataset(tmp_path, candidate, data)
     assert not list(tmp_path.iterdir())
 
 
 def test_size_limits(tmp_path, monkeypatch):
+    candidate = manifest(b"")
     with pytest.raises(ValueError, match="size"):
-        datasets.import_dataset(tmp_path, manifest(b""), b"")
+        datasets.import_dataset(tmp_path, candidate, b"")
     monkeypatch.setattr(datasets, "MAX_MANIFEST", 10)
+    candidate = manifest()
     with pytest.raises(ValueError, match="too_large"):
-        datasets.import_dataset(tmp_path, manifest(), DATA)
+        datasets.import_dataset(tmp_path, candidate, DATA)
 
 
 def test_integrity_on_read_and_reimport(tmp_path):
@@ -113,8 +118,9 @@ def test_integrity_on_read_and_reimport(tmp_path):
     original = file.read_bytes()
     for part in (b"internal", DATA):
         file.write_bytes(original.replace(part, b"x"))
+        candidate = manifest()
         with pytest.raises(ValueError, match="checksum"):
-            datasets.import_dataset(tmp_path, manifest(), DATA)
+            datasets.import_dataset(tmp_path, candidate, DATA)
     file.write_bytes(original)
     (tmp_path / "lab@v2.r7").write_bytes(original)
     with pytest.raises(ValueError, match="identity"):
@@ -135,8 +141,10 @@ def test_dataset_inventory(tmp_path, monkeypatch):
     result = dataset_registry.inventory(tmp_path)
     assert result["skipped"] == 1
     (item,) = result["items"]
-    assert not item["downloadable"] and item["records"] == 1
-    assert "private" not in str(item) and "answer" not in str(item)
+    assert not item["downloadable"]
+    assert item["records"] == 1
+    assert "private" not in str(item)
+    assert "answer" not in str(item)
     monkeypatch.setattr(dataset_registry, "MAX_BYTES", 0)
     assert dataset_registry.inventory(tmp_path) == {"items": [], "skipped": 2}
     child = tmp_path / "child"

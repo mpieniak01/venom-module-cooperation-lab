@@ -1334,7 +1334,8 @@ async def test_r5_live(api, monkeypatch, cut):
     assert response.headers["cache-control"] == "no-store"
     cards = response.json()["profiles"]
     assert len(cards) == 2
-    assert "_samples" not in response.text and "_scope" not in response.text
+    assert "_samples" not in response.text
+    assert "_scope" not in response.text
     for card in cards:
         metrics = {e["metric"]: e for e in card["evidence"]}
         assert metrics["r5_valid"]["total"] == 12
@@ -1385,7 +1386,8 @@ async def test_persisted_profiles(api, rig, monkeypatch):
     result = await client.get("datasets")
     assert result.headers["cache-control"] == "no-store"
     (entry,) = result.json()["items"]
-    assert entry["downloadable"] and entry["records"] == 0
+    assert entry["downloadable"]
+    assert entry["records"] == 0
     assert entry["version"] == version
     base = f"datasets/{version}/"
     assert (await client.get(base + "report.md")).content == snapshots.markdown(bundle)

@@ -140,6 +140,7 @@ const labels = {
   compareNav:["Porównaj","Compare","Vergleichen"],
   compareHint:["Dwa zadania W1. Po pierwszym zatrzymamy test, jeśli któryś model nie zaliczy żadnego formatu. Wywołania obu modeli wliczają się do limitu.","Two W1 tasks. Stop after the first if either model passes no format. Both models share one call limit.","Zwei W1-Aufgaben. Stopp nach der ersten, falls ein Modell kein Format besteht. Gemeinsames Aufruflimit."],
   compareApprove:["Zatwierdź koszt i uruchom","Approve cost and run","Kosten bestätigen und starten"],
+  finalizeReport:["Zapisz raport bez nowych wywołań","Save report without new calls","Bericht ohne neue Aufrufe speichern"],
   compareUsd:["Limit OpenRouter (USD)","OpenRouter limit (USD)","OpenRouter-Limit (USD)"],
   compareLow:["Limit nie obejmuje kolejnego pełnego zadania.","The next full task exceeds the limit.","Die nächste Aufgabe überschreitet das Limit."],
   compareRoute:["Sprawdź dostawcę i dostępny budżet modelu.","Check provider and remaining model budget.","Anbieter und Modellbudget prüfen."],

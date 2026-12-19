@@ -147,6 +147,16 @@ export function useLanguageRun() {
     const snapshot=run?.id===id?undefined:await read(id);
     if(token===revision.current)setRun(snapshot);
   }
+  async function preview(body:unknown,headers:Record<string,string>){
+    const init={method:"POST",headers,body:JSON.stringify(body)};
+    if(config.auto){
+      const data=await request<Campaign & {digest:string}>(base+"/campaigns/plan",init);
+      setPlan({campaign:data,calls:data.calls,digest:data.digest,key:uniqueKey(),comparisons:0});
+      return;
+    }
+    const data=await request<Plan>(base+"/plans",init);
+    setPlan({...data,key:uniqueKey()});
+  }
   async function act(action:"start"|"plan"|"stop"|"resume"|"delete"|"open",id=run?.id){
     if(busy||((!caps||caps.read_only)&&action!=="open"))return;
     setBusy(true);
@@ -154,14 +164,12 @@ export function useLanguageRun() {
     try {
       const headers={"Content-Type":"application/json"};
       const body=config.auto?{...config.auto,model:config.models[0]}:config;
-      if(action==="plan"&&config.auto){
-        const data=await request<Campaign & {digest:string}>(base+"/campaigns/plan",{method:"POST",headers,body:JSON.stringify(body)});
-        setPlan({campaign:data,calls:data.calls,digest:data.digest,key:uniqueKey(),comparisons:0});
+      if(action==="plan"){
+        await preview(body,headers);
         return;
       }
-      if(action==="plan"){
-        const data=await request<Plan>(base+"/plans",{method:"POST",headers,body:JSON.stringify(config)});
-        setPlan({...data,key:uniqueKey()});
+      if(action==="open" && id){
+        await openRun(id);
         return;
       }
       if(action==="start" && plan){
@@ -171,9 +179,6 @@ export function useLanguageRun() {
           await request(runPath(id),{method:"DELETE"});
           setRun();
           setCaps(prev=>prev && {...prev,runs:prev.runs.filter(r=>r.id!==id)});
-        }else if(action==="open"){
-          await openRun(id);
-          return;
         }else setRun(await request<Run>(runPath(id)+"/"+action,{method:"POST"}));
       }
       setPlan(undefined);

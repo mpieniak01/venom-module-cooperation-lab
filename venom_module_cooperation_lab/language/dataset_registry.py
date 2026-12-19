@@ -24,7 +24,7 @@ def _metadata(path: Path, created: float) -> Row:
     manifest, rows = datasets.read_dataset(path.parent, name, version)
     downloadable = name == snapshots.NAME
     if downloadable:
-        profiles = snapshots.restore(dict(manifest=manifest, records=rows))
+        profiles = snapshots.restore({"manifest": manifest, "records": rows})
         count = len(profiles["profiles"])
     else:
         count = len(rows)
@@ -47,7 +47,7 @@ def _metadata(path: Path, created: float) -> Row:
 def inventory(root: Path) -> Row:
     directory = _directory(root)
     if not directory.exists():
-        return dict(items=[], skipped=0)
+        return {"items": [], "skipped": 0}
     candidates = []
     skipped = 0
     for path in directory.iterdir():
@@ -69,7 +69,7 @@ def inventory(root: Path) -> Row:
             items.append(_metadata(path, created))
         except _INVALID:
             skipped += 1
-    return dict(items=items, skipped=skipped)
+    return {"items": items, "skipped": skipped}
 
 
 def verified(root: Path, version: str) -> Row:

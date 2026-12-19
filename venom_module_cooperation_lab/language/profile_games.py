@@ -15,13 +15,13 @@ OWNER = "local_operator"
 
 def _profile(cfg: Row, evidence: list[Row]) -> Row:
     m = cfg.get("model_identity") or cfg["model"]
-    return dict(
-        model=m["model_id"],
-        revision=revision(m),
-        backend=m["provider"],
-        configuration=f"{m.get('quantization') or '—'} · {digest(cfg)[:16]}",
-        evidence=evidence,
-    )
+    return {
+        "model": m["model_id"],
+        "revision": revision(m),
+        "backend": m["provider"],
+        "configuration": f"{m.get('quantization') or '—'} · {digest(cfg)[:16]}",
+        "evidence": evidence,
+    }
 
 
 def _entry(
@@ -36,20 +36,20 @@ def _entry(
 ) -> Row:
     if not 0 <= value <= total <= planned:
         raise ValueError("invalid_game_totals")
-    return dict(
-        source="game",
-        run=run["id"],
-        created=run["created"],
-        dimension="games",
-        protocol=protocol,
-        tokens=tokens,
-        cost_usd=0.0,
-        units=units,
-        metric=metric,
-        value=value if total else None,
-        total=total,
-        planned=planned,
-    )
+    return {
+        "source": "game",
+        "run": run["id"],
+        "created": run["created"],
+        "dimension": "games",
+        "protocol": protocol,
+        "tokens": tokens,
+        "cost_usd": 0.0,
+        "units": units,
+        "metric": metric,
+        "value": value if total else None,
+        "total": total,
+        "planned": planned,
+    }
 
 
 def _batch(run: Row) -> Row:
@@ -113,30 +113,32 @@ def _batch(run: Row) -> Row:
     return _profile(cfg, evidence)
 
 
+def _game_events(store: LabStore, run: Row) -> Iterator[Row]:
+    after = 0
+    while after < run["last_seq"]:
+        events = store.events(run["id"], owner=OWNER, after=after)
+        if not events:
+            raise ValueError("incomplete_game")
+        yield from events
+        after = events[-1]["seq"]
+
+
 def _live(store: LabStore, run: Row) -> Row:
     cfg = run["config"]
     started = set()
     completed = set()
     strategy = {}
     usage = []
-    after = 0
-    while after < run["last_seq"]:
-        events = store.events(run["id"], owner=OWNER, after=after)
-        if not events:
-            raise ValueError("incomplete_game")
-        for event in events:
-            payload = event["payload"]
-            if event["kind"] == "usage":
-                usage.extend(
-                    [payload.get("input_tokens"), payload.get("output_tokens")]
-                )
-            if event["kind"] == "game":
-                number = payload.get("series", {}).get("number", 1)
-                started.add(number)
-                if payload["finished"]:
-                    completed.add(number)
-                strategy = payload.get("strategy", {})
-        after = events[-1]["seq"]
+    for event in _game_events(store, run):
+        payload = event["payload"]
+        if event["kind"] == "usage":
+            usage.extend([payload.get("input_tokens"), payload.get("output_tokens")])
+        if event["kind"] == "game":
+            number = payload.get("series", {}).get("number", 1)
+            started.add(number)
+            if payload["finished"]:
+                completed.add(number)
+            strategy = payload.get("strategy", {})
     tokens = sum(usage) if usage and None not in usage else None
     protocol = (
         "live/tic_tac_toe/"

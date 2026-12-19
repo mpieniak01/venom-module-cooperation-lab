@@ -44,7 +44,9 @@ def test_local_grouping():
             status="completed",
         )
         row = profiles.local(run)[0]["evidence"][0]
-        assert row["metric"] == metric and row["value"] == 1 and row["tokens"] == 8
+        assert row["metric"] == metric
+        assert row["value"] == 1
+        assert row["tokens"] == 8
         step["protocol"] = "wrong"
         with pytest.raises(ValueError, match="mixed_protocol"):
             profiles.local(run)
@@ -89,9 +91,12 @@ def test_comparison_is_paired_and_versioned():
     assert len(merged) == 3
     row = merged[0]["evidence"][0]
     assert row["sensitivity"] == [0.5, 1.0]
-    assert row["units"] == 2 and row["total"] == 3 and row["planned"] == 4
+    assert row["units"] == 2
+    assert row["total"] == 3
+    assert row["planned"] == 4
     (matched,) = row["common"]
-    assert matched["total"] == matched["value"] == 1 and not matched["other"]
+    assert matched["total"] == matched["value"] == 1
+    assert not matched["other"]
     assert "common" not in merged[2]["evidence"][0]
     assert "_samples" not in json.dumps(merged)
 

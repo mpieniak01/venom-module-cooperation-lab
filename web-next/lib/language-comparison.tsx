@@ -23,7 +23,7 @@ type Study={
   decision:{recommendation:"first"|"second"|"tie"|"insufficient"|"descriptive";limitation:string;
     metrics:{key:string;first:number|null;second:number|null}[]};
 };
-type LegacyPlan=Result&{digest:string;reason:string;selected:{case:string;offers:{provider:string}[]}[]};
+type LegacyPlan=Result&{can_finalize?:boolean;digest:string;reason:string;selected:{case:string;offers:{provider:string}[]}[]};
 type Plan=LegacyPlan|(Study&{digest:string;reason:string});
 type Saved=(Result|Study)&{held_usd?:string;total_usd?:string;holds?:Record<string,Record<string,string>>;local_name?:string;approval:string;created:number;spent_usd:string;used:number};
 type Props={t:Labels;language:string;operator:boolean;ready:boolean;models:Model[];busy:boolean;onBusy:(busy:boolean)=>void;refresh:()=>void;download:(id:string,data:unknown,prefix:string)=>void};
@@ -101,7 +101,7 @@ function Escalation({t,language,download}:Pick<Props,"t"|"language"|"download">)
     </button>
     {error&&<p role="alert">{reasonLabel(texts(language),error)} · {error}</p>}
     {report&&<>
-      <p role="status">{t.escalationExcluded} · {report.excluded}</p>
+      <output>{t.escalationExcluded} · {report.excluded}</output>
       {!report.rows.length?<p>{t.compareEmpty}</p>:<>
         <p>{t.escalationHint}</p>
         {!!report.cascade?.length&&<p>{t.escalationChain}</p>}
@@ -197,7 +197,7 @@ function PoolScores({t,result}:{t:Labels;result:PoolResult}){
         <strong>{r.task}</strong>
         {r.policies.map(p=><span key={p.policy}>
           <br/>{policies[p.policy]} · {t.searchCount} · {p.remaining}
-          {p.expanded&&<> · {t.poolAdded}</>} · {p.passed===null?t.poolUnresolved:p.passed?t.metric_passed:t.failed}
+          {p.expanded&&<> · {t.poolAdded}</>} · {verdict(p.passed,t.metric_passed,t.failed,t.poolUnresolved)}
         </span>)}
         {r.answers.map(a=><span key={a.format}>
           <br/>{formats[a.format]} · {a.valid?t.poolValid:t.poolInvalid} · {a.passed?t.metric_passed:t.failed}
@@ -261,6 +261,22 @@ type BoundaryReport={
   arms:{limit:number;continuation:boolean;original_pool:boolean;adaptive:boolean;correct:number;wrong:number;unresolved:number;probes:number}[];
 };
 
+function armName(t:Labels,arm:BoundaryReport["arms"][number]){
+  if(arm.continuation)return arm.original_pool?t.boundaryOld:t.boundaryFull;
+  return arm.adaptive?t.boundaryAdaptive:t.boundaryFixed;
+}
+
+function verdict(passed:boolean|null,yes:string,no:string,unknown=""){
+  if(passed===null)return unknown;
+  return passed?yes:no;
+}
+
+function pilotScores(t:Labels,language:string,result:PilotResult){
+  if("conditions" in result)return <OrderScores {...{t,result}}/>;
+  if("strategies" in result||"algorithm" in result)return <CodingScores {...{t,language,result}}/>;
+  return validationSummary(t,language,result);
+}
+
 function Boundary({t,download}:Pick<Props,"t"|"download">){
   const [data,setData]=useState<BoundaryReport|null>();
   const [loading,setLoading]=useState(false);
@@ -282,13 +298,13 @@ function Boundary({t,download}:Pick<Props,"t"|"download">){
     {data&&<div aria-live="polite">
       <p>{t.boundaryHint}</p>
       <b>{data.local_name} · {t.boundaryPast} · {data.historical}/{data.rows.length}</b>
-      {data.arms.map((arm,i)=><details key={i} style={{marginBlock:10}}>
+      {data.arms.map((arm,i)=><details key={JSON.stringify([arm.limit,arm.continuation,arm.original_pool,arm.adaptive])} style={{marginBlock:10}}>
         <summary style={{cursor:"pointer"}}>
-          {arm.continuation?(arm.original_pool?t.boundaryOld:t.boundaryFull):(arm.adaptive?t.boundaryAdaptive:t.boundaryFixed)}
+          {armName(t,arm)}
           {" · "}{t.boundaryCap} {arm.limit} · {t.metric_passed} {arm.correct}/{data.rows.length}
         </summary>
         <p>{t.boundaryTests} {arm.probes} · {t.failed} {arm.wrong} · {t.boundaryWait} {arm.unresolved}</p>
-        {data.rows.map(r=><p key={r.task}>R{r.stage} · {r.task} · {r.historical?"✓":"×"} → {r.arms[i].answer??t.boundaryWait} {r.arms[i].passed===null?"":r.arms[i].passed?"✓":"×"}</p>)}
+        {data.rows.map(r=><p key={r.task}>R{r.stage} · {r.task} · {r.historical?"✓":"×"} → {r.arms[i].answer??t.boundaryWait} {verdict(r.arms[i].passed,"✓","×")}</p>)}
       </details>)}
       <button className="coop-button" onClick={()=>download(data.version,data,"R21")}>R21 · {t.exportRun}</button>
     </div>}
@@ -349,28 +365,27 @@ function Validation({t,language,operator,ready,models,busy,onBusy,download,refre
         {quote.calls+quote.local_calls>0||pilot==="probe"||pilot==="pool"||pilot==="order"?<button className="coop-button coop-start" style={{whiteSpace:"normal"}} disabled={!ready} onClick={()=>void submit("start")}>{stage} · {(["direct","search","probe","pool","order"].includes(pilot))?t.start:t.compareApprove}</button>:<p>{t.autoDone}</p>}
       </div>}
     </fieldset>}
-    {pending==="start"&&<p role="status">{t.compareRunning} <button className="coop-button" onClick={()=>void stop()}>STOP</button></p>}
+    {pending==="start"&&<output>{t.compareRunning} <button className="coop-button" onClick={()=>void stop()}>STOP</button></output>}
     {error&&<p role="alert">{error==="pool_evidence_required"?t.orderMissing:reasonLabel(texts(language),error)} · {error}</p>}
     <button className="coop-button" disabled={!!pending} onClick={()=>void submit("latest")}>{t[`${pilot}Latest`]}</button>
     {result===null&&<p>{t.compareEmpty}</p>}
     {result&&<div aria-live="polite">
       <p>{result.local_name} · OpenRouter × {result.used} · {result.spent_usd} USD</p>
-      {"conditions" in result?<OrderScores {...{t,result}}/>:"strategies" in result||"algorithm" in result?<CodingScores {...{t,language,result}}/>:<>
-      <b>{t.validationScore} · {result.raw}/{result.rows.length} → {result.final}/{result.rows.length}</b>
-      <p>{t.validationRepairs} · {result.repairs} · {t.validationMissed} · {result.missed} · {t.validationRedundant} · {result.unnecessary}</p>
-      {result.rows.map(r=><p key={r.case+r.role}>
-        <strong>{label(t,r.case)} · {r.role} · {r.passed?t.metric_passed:t.failed}</strong>
-        <br/>{r.path} · {r.seconds.toLocaleString(language)} s
-      </p>)}
-      </>}
+      {pilotScores(t,language,result)}
       <button className="coop-button" onClick={()=>download(result.approval,result,stage)}>{stage} · {t.exportRun}</button>
     </div>}
   </section>;
 }
 
+function studyStage(r:Saved){
+  if("rounds" in r)return "R9";
+  return r.request.goal==="cross"?"R11":"R10";
+}
+
 export function Comparison({t,language,operator,ready,models,busy,onBusy,download,refresh}:Props){
   const [form,setForm]=useState({goal:"formats" as Goal,local:"",peer:"",remote:"",online:true,extended:false,calls:32,usd:"0.01"});
   const legacy=form.goal==="formats";
+  const studyHint=form.online?t.study_remote_subset:label(t,"study_"+form.goal);
   const maxCalls=legacy?32:512;
   const endpoint=legacy?path:"/language/studies";
   const [catalog,setCatalog]=useState<Awaited<ReturnType<typeof routerCatalog>>["models"]>([]);
@@ -427,7 +442,7 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
           {Object.entries(titles(t)).map(([key,title])=><option key={key} value={key}>{title}</option>)}
         </select>
       </label>
-      <p>{legacy?t.compareHint:form.online?t.study_remote_subset:label(t,"study_"+form.goal)}</p>
+      <p>{legacy?t.compareHint:studyHint}</p>
       <div className="coop-controls">
         <label className="coop-setting">{t.researchLocal}
           <select className="coop-field" value={form.local} onChange={e=>edit({local:e.target.value,peer:form.peer===e.target.value?"":form.peer})}>
@@ -447,7 +462,7 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
             {models.filter(m=>modelId(m)!==form.local).map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
           </select>
         </label>:<>
-        <label className="coop-setting">OpenRouter
+        <label className="coop-setting">{"OpenRouter "}
           <input className="coop-field" value={form.remote} placeholder={t.choose} onInput={e=>edit({remote:e.currentTarget.value})}/>
         </label>
         {picked?<small>{t.routerPrices}<br/>{prices(picked)}</small>:form.remote&&matches.map(m=>
@@ -470,12 +485,13 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
         {plan.reason==="receipt_missing"&&<p>{t.studyReceipt}</p>}
         {plan.reason==="route_or_limit"&&<p>{t.compareRoute}</p>}
         {plan.reason==="complete"&&<p>{t.autoDone}</p>}
+        {"can_finalize" in plan&&plan.can_finalize&&<button className="coop-button coop-start" disabled={!ready} onClick={()=>void submit(plan)}>{t.finalizeReport}</button>}
         {plan.calls>0&&<button style={{width:"100%",marginTop:10}} className="coop-button coop-start" disabled={!ready} onClick={()=>void submit(plan)}>{form.online?t.compareApprove:t.start}</button>}
         {plan.calls>0&&!ready&&<p>{t.unavailable}</p>}
         {"rounds" in plan?plan.decision.paired>0&&<Report data={plan} t={t}/>:plan.reused>0&&<StudyReport data={plan} t={t}/>}
       </div>}
     </fieldset>}
-    {running&&<div role="status">{t.compareRunning} <button className="coop-button" onClick={()=>void stop()}>STOP</button></div>}
+    {running&&<output>{t.compareRunning} <button className="coop-button" onClick={()=>void stop()}>STOP</button></output>}
     {error&&<p role="alert">{reasonLabel(texts(language),error)} · {error}</p>}
     {(["validation","coding","routing","direct","search","probe","pool","order"] as const).map(pilot=>
       <Validation key={pilot} pilot={pilot} {...{t,language,operator,ready,models,busy,onBusy,download,refresh}}/>
@@ -490,7 +506,18 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
       {Object.entries(r.holds??{}).flatMap(([model,items])=>Object.entries(items).map(([ticket,cost])=>
         <p key={model+ticket} style={{overflowWrap:"anywhere"}}>{t.crossHold} · {model} · {ticket} · {cost} USD</p>))}
       {"rounds" in r?<Report data={r} t={t}/>:<><p>{t.autoReuse} · {r.reused}</p><StudyReport data={r} t={t}/></>}
-      <button className="coop-button" onClick={()=>download(r.approval,r,"rounds" in r?"R9":r.request.goal==="cross"?"R11":"R10")}>{t.exportRun}</button>
+      <button className="coop-button" onClick={()=>download(r.approval,r,studyStage(r))}>{t.exportRun}</button>
     </details>)}
   </section>;
+}
+
+function validationSummary(t:Labels,language:string,result:ValidationResult){
+  return <>
+      <b>{t.validationScore} · {result.raw}/{result.rows.length} → {result.final}/{result.rows.length}</b>
+      <p>{t.validationRepairs} · {result.repairs} · {t.validationMissed} · {result.missed} · {t.validationRedundant} · {result.unnecessary}</p>
+      {result.rows.map(r=><p key={r.case+r.role}>
+        <strong>{label(t,r.case)} · {r.role} · {r.passed?t.metric_passed:t.failed}</strong>
+        <br/>{r.path} · {r.seconds.toLocaleString(language)} s
+      </p>)}
+      </>;
 }

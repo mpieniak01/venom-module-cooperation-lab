@@ -22,12 +22,12 @@ def _measure(observations: list[tuple[str, str, bool | None]]) -> Row:
             samples[key] = passed
     total = sum(map(len, groups.values()))
     value = sum(map(sum, groups.values()))
-    result: Row = dict(
-        value=value if total else None,
-        total=total,
-        planned=len(observations),
-        units=len(groups),
-    )
+    result: Row = {
+        "value": value if total else None,
+        "total": total,
+        "planned": len(observations),
+        "units": len(groups),
+    }
     if len(samples) == total:
         result["_samples"] = samples
     if len(groups) > 1:
@@ -89,6 +89,20 @@ def _outcome(metric: str, r: Row, seen: set[str]) -> bool | None:
     return grade["passed"]
 
 
+def _grade_step(metric: str, s: Row, r: Row, seen: dict[str, set[str]]) -> bool | None:
+    passed = _outcome(metric, r, seen[s["case"]])
+    if passed is not None and metric == "r5_same":
+        passed = passed == (s["judge"] == s["respondent"])
+    if passed is not None and metric == "r5_family":
+        same = r["original"]["checks"]["family"]
+        passed = (
+            None
+            if s["same_family"] == "unknown"
+            else same == (s["same_family"] == "yes")
+        )
+    return passed
+
+
 def _local_row(
     run: Row, steps: list[Row], dimension: str, metric: str, condition: str
 ) -> Row:
@@ -99,16 +113,7 @@ def _local_row(
         r = run["results"].get(s["id"], {})
         if r:
             tokens.extend([r["input_tokens"], r["output_tokens"]])
-        passed = _outcome(metric, r, seen[s["case"]])
-        if passed is not None and metric == "r5_same":
-            passed = passed == (s["judge"] == s["respondent"])
-        if passed is not None and metric == "r5_family":
-            same = r["original"]["checks"]["family"]
-            passed = (
-                None
-                if s["same_family"] == "unknown"
-                else same == (s["same_family"] == "yes")
-            )
+        passed = _grade_step(metric, s, r, seen)
         key = fingerprint(
             [
                 s["case"],
@@ -140,11 +145,7 @@ def _local_row(
     )
 
 
-def local(run: Row) -> list[Row]:
-    if run["protocol"] not in channel.PROTOCOLS or run["versions"] != channel.versions(
-        run["protocol"]
-    ):
-        raise ValueError("unrecognized_protocol")
+def _local_groups(run: Row) -> dict[tuple[str, str, str, str], list[Row]]:
     groups: dict[tuple[str, str, str, str], list[Row]] = defaultdict(list)
     for s in run["steps"]:
         if "protocol" not in s and run["protocol"] == channel.V1:
@@ -154,6 +155,15 @@ def local(run: Row) -> list[Row]:
         g = _group(s)
         if g:
             groups[s["model"], *g].append(s)
+    return groups
+
+
+def local(run: Row) -> list[Row]:
+    if run["protocol"] not in channel.PROTOCOLS or run["versions"] != channel.versions(
+        run["protocol"]
+    ):
+        raise ValueError("unrecognized_protocol")
+    groups = _local_groups(run)
     profiles = []
     for mid, identity in run["identities"].items():
         evidence: list[Row] = []
@@ -167,13 +177,13 @@ def local(run: Row) -> list[Row]:
                 _local_row(run, steps, dimension, m, condition) for m in metrics
             )
         profiles.append(
-            dict(
-                model=identity["artifact"],
-                backend=identity["provider"],
-                revision=revision(identity),
-                configuration=configuration(run["parameters"]),
-                evidence=evidence,
-            )
+            {
+                "model": identity["artifact"],
+                "backend": identity["provider"],
+                "revision": revision(identity),
+                "configuration": configuration(run["parameters"]),
+                "evidence": evidence,
+            }
         )
     return profiles
 
@@ -219,13 +229,37 @@ def _pilot(model: str, entries: list[Row]) -> Row:
                 _scope=str(pilot_quote.SEED),
             )
         )
-    return dict(
-        model=model,
-        backend="openrouter/" + receipts[0]["provider"],
-        revision=None,
-        configuration="T=0 · max=768",
-        evidence=evidence,
-    )
+    return {
+        "model": model,
+        "backend": "openrouter/" + receipts[0]["provider"],
+        "revision": None,
+        "configuration": "T=0 · max=768",
+        "evidence": evidence,
+    }
+
+
+def _compare_group(group: list[tuple[Row, Row, Row]]) -> None:
+    for p, row, samples in group:
+        for peer, other, values in group:
+            if p is peer:
+                continue
+            shared = samples.keys() & values.keys()
+            if shared:
+                row.setdefault("common", []).append(
+                    {
+                        "peer": " · ".join(
+                            [
+                                peer["model"],
+                                peer["backend"],
+                                peer["configuration"],
+                                other["run"][:10],
+                            ]
+                        ),
+                        "total": len(shared),
+                        "value": sum(samples[k] for k in shared),
+                        "other": sum(values[k] for k in shared),
+                    }
+                )
 
 
 def merge(items: list[Row]) -> list[Row]:
@@ -247,27 +281,7 @@ def merge(items: list[Row]) -> list[Row]:
                 key = (row["protocol"], scope, row["metric"], row.get("condition"))
                 cohorts[key].append((target, row, samples))
     for group in cohorts.values():
-        for p, row, samples in group:
-            for peer, other, values in group:
-                if p is peer:
-                    continue
-                shared = samples.keys() & values.keys()
-                if shared:
-                    row.setdefault("common", []).append(
-                        dict(
-                            peer=" · ".join(
-                                [
-                                    peer["model"],
-                                    peer["backend"],
-                                    peer["configuration"],
-                                    other["run"][:10],
-                                ]
-                            ),
-                            total=len(shared),
-                            value=sum(samples[k] for k in shared),
-                            other=sum(values[k] for k in shared),
-                        )
-                    )
+        _compare_group(group)
     for p in profiles.values():
         p["evidence"].sort(key=lambda e: e["created"], reverse=True)
     return sorted(
@@ -300,4 +314,4 @@ def collect(store: LabStore) -> Row:
                 items.append(_pilot(model, entries))
         except (ValueError, TypeError, KeyError):
             skipped += 1
-    return dict(profiles=merge(items), skipped=skipped)
+    return {"profiles": merge(items), "skipped": skipped}

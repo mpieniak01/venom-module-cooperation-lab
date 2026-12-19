@@ -68,17 +68,24 @@ def test_collect(tmp_path, monkeypatch):
             ),
         )
     profiles, skipped = w1.collect(store)
-    assert skipped == 1 and len(profiles) == 2
+    assert skipped == 1
+    assert len(profiles) == 2
     assert "private" not in str(profiles)
     local, remote = profiles
-    assert local["revision"] == "r" and remote["revision"] is None
+    assert local["revision"] == "r"
+    assert remote["revision"] is None
     read, task, receipts = local["evidence"]
-    assert read["tokens"] == 5 and read["value"] == 0 and read["total"] == 1
-    assert task["value"] is None and task["planned"] == 1
+    assert read["tokens"] == 5
+    assert read["value"] == 0
+    assert read["total"] == 1
+    assert task["value"] is None
+    assert task["planned"] == 1
     assert receipts["metric"] == "w1_receipts"
     row = remote["evidence"][0]
-    assert row["tokens"] == 12 and row["cost_usd"] == 0.00001
-    assert row["_samples"] == read["_samples"] and row["_samples"]
+    assert row["tokens"] == 12
+    assert row["cost_usd"] == 0.00001
+    assert row["_samples"] == read["_samples"]
+    assert row["_samples"]
 
 
 def test_legacy_and_invalid():
@@ -89,7 +96,9 @@ def test_legacy_and_invalid():
     )
     profiles = w1._profiles(plan, {"a": {"text": "private"}}, "run", 0, local=False)
     row = profiles[0]["evidence"][0]
-    assert row["metric"] == "w1_receipts" and row["value"] == 1 and row["total"] == 2
+    assert row["metric"] == "w1_receipts"
+    assert row["value"] == 1
+    assert row["total"] == 2
     assert row["tokens"] is row["cost_usd"] is None
     with pytest.raises(ValueError, match="unknown"):
         w1._profiles(plan, {"other": {}}, "run", 0, local=False)

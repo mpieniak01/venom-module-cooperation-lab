@@ -23,14 +23,18 @@ export function CampaignFields({t,options,turing,edit}:{t:Labels;options:Options
 
 export function CampaignInfo({t,data,report}:{t:Labels;data:Campaign;report?:Summary}){
   const summary=report??data.baseline;
+  function status(){
+    if(summary.complete)return <b>{t.autoDone}</b>;
+    if(report)return <p>{t.autoPartial}</p>;
+    if(data.calls===0)return <p role="alert">{t.autoMinimum} · {data.minimum}</p>;
+    return <p>{t.autoMissing} · {data.remaining.length}</p>;
+  }
   return <section className="coop-panel">
     <h3>{report||summary.complete?t.autoSummary:t.autoTest} · {goals(t)[data.request.goal]}</h3>
     <p>{t.autoCoverage} {summary.covered}/{summary.total} · {t.autoReuse} {data.reused}</p>
     <p>{t.autoNew} {data.calls}/{data.request.budget} · 0 USD</p>
     {data.calls>0&&<p>{t.budget} {data.output_tokens_max}</p>}
-    {summary.complete?<b>{t.autoDone}</b>:report?<p>{t.autoPartial}</p>:data.calls===0?
-      <p role="alert">{t.autoMinimum} · {data.minimum}</p>:
-      <p>{t.autoMissing} · {data.remaining.length}</p>}
+    {status()}
     {!!Object.keys(summary.groups).length&&<>
       <small>{t.autoSuccess}</small>
       {Object.entries(summary.groups).map(([key,row])=><p key={key}>{label(t,key)} · {row.understood}/{row.count} · {row.passed}/{row.count}</p>)}
