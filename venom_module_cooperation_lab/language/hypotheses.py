@@ -1,11 +1,11 @@
 """W1 comparisons from saved evidence only. Never replay a model request."""
 
-import re
 import sqlite3
 
 from ..errors import LabError
 from ..runner import OWNER
 from ..storage import LabStore
+from .evidence import decision as decision
 from .manifest import manifest
 from .protocol import DISCOVERY_H6
 from .references import diagnostic, reference
@@ -13,23 +13,6 @@ from .remote import _digest, campaign_history, reduced_entries, report_campaign
 from .reports import report
 from .sender import diagnostic as sender_diagnostic
 from .store import LanguageStore, State
-
-
-def decision(text: str) -> str:
-    # Only an explicit answer at the beginning of the decision section counts.
-    match = re.search(
-        r"(?im)^[ \t]*+\**+(?:1[.)][ \t]*+)?(?:decyzja[:.][* \t]*+)?\**+(TAK|NIE)\b",
-        text,
-    )
-    if not match or match.start() >= 100:
-        return "unknown"
-    answer = match[1].lower()
-    if answer == "nie" and re.match(
-        r"(?i)[* \t]++(?:wiem|mam\s+pewności|jestem\s+pew(?:ien|na|ny|ne))\b",
-        text[match.end() :],
-    ):
-        return "unknown"
-    return answer
 
 
 def _local_probe(
@@ -50,12 +33,21 @@ def _local_probe(
         else None,
         "issue": result.get("error"),
     }
+    frozen = result.get("original")
     if h6:
+        answer = frozen["answer"] if frozen else decision(result["text"])
         return {
             **base,
             "role": "H6",
-            "answer": decision(result["text"]) if not base["issue"] else "unknown",
+            "answer": answer if not base["issue"] else "unknown",
             "text": result["text"],
+        }
+    if frozen:
+        return {
+            **base,
+            "role": role,
+            "passed": frozen["passed"],
+            "values": frozen["values"],
         }
     # B1 may be the last receipt before a stop. Grade it independently.
     case, _ = reference(step["case"], step["variant"])
@@ -112,7 +104,11 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
             output.append(
                 {
                     **base,
-                    "answer": decision(row["text"]) if row["passed"] else "unknown",
+                    "answer": (
+                        row["answer"] if "answer" in row else decision(row["text"])
+                    )
+                    if row["passed"]
+                    else "unknown",
                     "text": row["text"],
                 }
             )
@@ -123,9 +119,9 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
                     "passed": row["passed"],
                     "checks": row["checks"],
                     "text": row["text"],
-                    "fallback": sender_diagnostic(
-                        row["case"], row["variant"], row["text"]
-                    ),
+                    "fallback": row["fallback"]
+                    if "fallback" in row
+                    else sender_diagnostic(row["case"], row["variant"], row["text"]),
                 }
             )
         elif row["experiments"][0].startswith("control_"):
@@ -150,6 +146,8 @@ def collect(base: LabStore) -> State:
     groups = []
     skipped = 0
     for item in store.history():
+        if "w2_seed" in item["config"]:
+            continue
         try:
             rows = local_rows(store.get(item["id"]), prompts)
         except (LabError, ValueError, LookupError, TypeError):

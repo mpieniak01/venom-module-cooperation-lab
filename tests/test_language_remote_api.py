@@ -109,6 +109,23 @@ async def test_controls(client, monkeypatch):
     assert (await client.post(RUN + "/stop")).status_code == 404
     assert (await client.get(RUN)).json()["requests"] == 1
     assert "8 2 4" not in response.text
+    path = "../trials/openrouter/compare"
+    monkeypatch.setattr(remote_api, "_host", lambda: pytest.fail("unexpected provider"))
+    archive = await client.get(path)
+    assert archive.status_code == 200, archive.text[:150]
+    (trial,) = archive.json()
+    assert trial["response"]["text"] == "8 2 4" and trial["instruction"]
+    assert trial["provider"] == "mock"
+    from venom_module_cooperation_lab.language.replay import replay
+
+    assert replay([trial])["differences"] == 0
+    assert replay([trial])["outcome"]["criterion_met"] is None
+    graded = await client.post(path + "/" + trial["trial_id"] + "/regrade")
+    assert graded.status_code == 201
+    assert graded.json()["score"] == trial["original"]
+    assert (await client.get(path)).json() == [{**trial, "reviews": [graded.json()]}]
+    assert (await client.get(path + "-absent")).status_code == 404
+    assert (await client.get(RUN)).json()["requests"] == 1
 
 
 @pytest.mark.parametrize(
@@ -385,6 +402,13 @@ async def test_discovery_free(client, monkeypatch, count):
     detail = await client.get(RUN + "/evidence")
     assert detail.headers["cache-control"] == "no-store"
     assert detail.json()["rows"][0]["text"] == "private"
+    from venom_module_cooperation_lab.language.replay import decode, replay
+
+    for fmt in ("csv", "json", "jsonl"):
+        export = await client.get("../trials/openrouter/compare?fmt=" + fmt)
+        summary = replay(decode(export.text, fmt))
+        assert summary["outcome"] == result.json()["outcome"]
+        assert summary["originals"] == count and summary["differences"] == 0
     overview = (await client.get("../hypotheses")).json()
     rows = overview["groups"][0]["rows"]
     assert len(rows) == count
@@ -491,3 +515,142 @@ async def test_resume_after_partial_pilot(client, monkeypatch):
     assert (await client.post("plans", json=resume)).status_code == 409
     assert (await client.post(RUN, json=body)).status_code == 409
     assert len(set(calls)) == len(calls) == 48
+
+
+@pytest.mark.parametrize(
+    "outcome", ["ok", "unknown", "overrun", "not_sent", "invalid", "stop", "truncated"]
+)
+async def test_remote_path_dispatch(rig, monkeypatch, outcome):
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    from venom_module_cooperation_lab.errors import LabError
+    from venom_module_cooperation_lab.language import path_budget, remote_path
+    from venom_module_cooperation_lab.language.remote import RemoteError
+
+    store = rig[0].store
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace()),
+        is_disconnected=AsyncMock(return_value=False),
+    )
+    step = remote_path.Step("vendor/first", "B", "read01", "read data")
+    stop = asyncio.Event()
+    calls = []
+
+    def budget():
+        return path_budget.summary(store, "openrouter", step.model)
+
+    class NotSent(Exception):
+        openrouter_not_sent = True
+
+    def quote(**kwargs):
+        return dict(provider="mock", quote_hash="quote", estimated_usd="0.06")
+
+    async def execute(**kwargs):
+        calls.append(kwargs)
+        assert budget()["pending"]
+        if outcome == "unknown":
+            raise TimeoutError()
+        if outcome == "not_sent":
+            raise NotSent()
+        return dict(
+            model=kwargs["model"],
+            provider="mock",
+            confirmed_provider="mock",
+            confirmed_model=kwargs["model"],
+            receipt_id=kwargs["request_id"],
+            text="ok",
+            cost_usd="0.07" if outcome == "overrun" else "0.05",
+            finish_reason="length" if outcome == "truncated" else "stop",
+            usage={}
+            if outcome == "invalid"
+            else dict(prompt_tokens=2, completion_tokens=1),
+        )
+
+    host = SimpleNamespace(
+        quote_isolated=quote, execute_isolated=execute, IsolatedNotSent=NotSent
+    )
+    monkeypatch.setattr(remote_api, "_host", lambda: host)
+
+    async def dispatch(s):
+        return await remote_path.execute_step(
+            request, store, stop, s, remote_path.quote_step(s)["approved_hash"]
+        )
+
+    with pytest.raises(RemoteError):
+        remote_path.quote_step(replace(step, stage="E"))
+    with pytest.raises(LabError, match="language_plan_changed"):
+        await remote_path.execute_step(request, store, stop, step, "bad")
+    if outcome == "stop":
+        stop.set()
+    if outcome == "ok":
+        assert (await dispatch(step))["text"] == "ok"
+        with pytest.raises(LabError, match="path_budget_exhausted"):
+            await dispatch(replace(step, ticket="next", stage="C"))
+    else:
+        errors = {
+            "invalid": RemoteError,
+            "unknown": TimeoutError,
+            "not_sent": NotSent,
+            "stop": NotSent,
+            "truncated": RemoteError,
+            "overrun": LabError,
+        }
+        with pytest.raises(errors[outcome]):
+            await dispatch(step)
+    assert budget()["calls"] == len(calls) == int(outcome != "stop")
+    assert budget()["pending"] == (outcome in ("unknown", "invalid"))
+    assert budget()["blocked"] == (outcome == "overrun")
+    if outcome in ("unknown", "invalid"):
+        with pytest.raises(LabError, match="path_budget_pending"):
+            await dispatch(replace(step, ticket="retry"))
+        assert len(calls) == 1
+    if outcome in ("ok", "truncated"):
+        assert budget()["usd"] == 0.05 and budget()["tokens"] == 3
+
+
+async def test_r2e(client, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from venom_module_cooperation_lab.language import pilot_quote
+
+    @asynccontextmanager
+    async def temporary(models):
+        yield
+
+    calls = []
+
+    async def execute(**kw):
+        calls.append(kw)
+        return dict(
+            model=kw["model"],
+            provider="mock",
+            receipt_id=kw["request_id"],
+            text="[]",
+            finish_reason="stop",
+            confirmed_model=True,
+            confirmed_provider=True,
+            usage=dict(prompt_tokens=20, completion_tokens=2),
+            cost_usd="0.0001",
+        )
+
+    host = SimpleNamespace(
+        temporary_routes=temporary,
+        execute_isolated=execute,
+        quote_isolated=lambda **_: dict(
+            provider="mock", quote_hash="x", estimated_usd="0.001"
+        ),
+    )
+    monkeypatch.setattr(remote_api, "_host", lambda: host)
+    cfg = dict(model=pilot_quote.MODELS[0])
+    plan = (await client.post("r2e", json=cfg)).json()
+    assert plan["calls"] == 8 and not calls
+    assert (
+        await client.post("r2e", json=dict(cfg, approved_hash="0" * 64))
+    ).status_code == 409
+    body = dict(cfg, approved_hash=plan["digest"])
+    for _ in range(2):
+        result = (await client.post("r2e", json=body)).json()
+        assert result["action"] == "stop_read"
+    assert len(calls) == 2
+    assert (await client.get("r2e")).json()[0] == result

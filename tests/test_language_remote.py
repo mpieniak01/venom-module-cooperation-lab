@@ -565,7 +565,7 @@ async def test_resume_legacy_reduced_with_new_approval(config):
     )
     await run_campaign(**opts)
     legacy = dict(plan)
-    del legacy["format_policy"], legacy["plan_hash"]
+    del legacy["format_policy"], legacy["plan_hash"], legacy["research"]
     legacy["plan_hash"] = hashlib.sha256(
         json.dumps(legacy, sort_keys=True).encode()
     ).hexdigest()
@@ -589,6 +589,7 @@ async def test_resume_legacy_reduced_with_new_approval(config):
     result = await run_campaign(**opts, stage="full")
     assert result["status"] == "completed"
     assert len(calls) == len({r["request_id"] for r in calls}) == 24
+    assert "research" not in result and "outcome" not in result
     with closing(sqlite3.connect(path)) as db:
         assert (
             json.loads(db.execute("SELECT data FROM prior_plan").fetchone()[0])
@@ -703,3 +704,120 @@ async def test_rate_limit_hold_survives_stopped_resume(config):
     assert report["status"] == "pilot_complete"
     assert len(calls) == 2
     assert calls[0]["request_id"] != calls[1]["request_id"]
+
+
+async def test_remote_original_scores_and_instructions(config, monkeypatch):
+    from venom_module_cooperation_lab.language import remote
+
+    opts, calls = config
+    pilot = await run_campaign(**opts)
+    assert "instructions" not in pilot
+    assert pilot["versions"]["result"] == "sal-w1-result-v1"
+    monkeypatch.setattr(remote, "_evaluate", lambda *_: pytest.fail("regraded"))
+    evidence = report_campaign(
+        directory=opts["directory"], campaign_id="test", evidence=True
+    )
+    for row, call in zip(evidence["rows"], calls, strict=True):
+        instruction = evidence["instructions"][row["prompt_sha256"]]
+        assert instruction == call["user"]
+        assert remote._digest(instruction) == row["prompt_sha256"]
+        assert row["passed"] and all(row["checks"].values())
+    assert await run_campaign(**opts) == pilot
+    assert len(calls) == 2
+    import sqlite3
+    from contextlib import closing
+
+    path = opts["directory"] / "test" / "receipts.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE calls SET result=json_remove(result, '$.original')")
+    with pytest.raises(RemoteError, match="language_evidence_incomplete"):
+        report_campaign(directory=opts["directory"], campaign_id="test")
+
+
+async def test_pre_r1b_remote_read_is_non_mutating(config):
+    import sqlite3
+    from contextlib import closing
+
+    from venom_module_cooperation_lab.language.remote import _unversioned
+
+    opts, calls = config
+    pilot = await run_campaign(**opts)
+    path = opts["directory"] / "test" / "receipts.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        data = json.loads(db.execute("SELECT data FROM plan").fetchone()[0])
+        db.execute("UPDATE plan SET data=?", (json.dumps(_unversioned(data)),))
+        db.execute("DROP TABLE instructions")
+        for key, raw in db.execute("SELECT id,result FROM calls").fetchall():
+            result = json.loads(raw)
+            del result["original"]
+            db.execute(
+                "UPDATE calls SET result=? WHERE id=?", (json.dumps(result), key)
+            )
+    before = path.read_bytes()
+    report = report_campaign(
+        directory=opts["directory"], campaign_id="test", evidence=True
+    )
+    assert "versions" not in report and "instructions" not in report
+    assert report["passed"] == pilot["passed"]
+    assert path.read_bytes() == before
+    assert len(calls) == 2
+
+
+async def test_remote_resume_checks_frozen_instructions(config):
+    import sqlite3
+    from contextlib import closing
+
+    opts, calls = config
+    await run_campaign(**opts)
+    path = opts["directory"] / "test" / "receipts.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE instructions SET content='changed'")
+    with pytest.raises(RemoteError, match="campaign_plan_changed"):
+        await run_campaign(**opts, stage="full")
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("limit", [None, 2])
+async def test_remote_research_lock(config, limit):
+    opts, calls = config
+    study = dict(
+        hypothesis="JSON vs EN",
+        baseline="bench_en",
+        candidate="bench_json",
+        direction="at_most",
+        threshold_pp=0,
+        min_cases=1,
+        max_calls=limit,
+        development_cases=["paired_latency_a"],
+        excluded_cases=["paired_pools_a"],
+    )
+    plan = plan_campaign(models=MODELS, quote=quote, reduced=True, research=study)
+    opts.update(reduced=True, research=study, approved_hash=plan["plan_hash"])
+    with pytest.raises(RemoteError, match="campaign_not_approved"):
+        await run_campaign(**{**opts, "research": {**study, "threshold_pp": 1}})
+    assert not calls
+    pilot = await run_campaign(**opts)
+    assert pilot["research"] == plan["research"]
+    assert pilot["outcome"]["criterion_met"] is None
+    if limit:
+        assert pilot["issue"] == "research_limit_reached"
+        assert not pilot["resumable"]
+        with pytest.raises(RemoteError, match="research_limit_reached"):
+            await run_campaign(**opts, stage="full")
+        assert len(calls) == 2
+    else:
+        changed = {**study, "hypothesis": "Another question"}
+        new_plan = plan_campaign(
+            models=MODELS, quote=quote, reduced=True, research=changed
+        )
+        with pytest.raises(RemoteError, match="campaign_plan_changed"):
+            await run_campaign(
+                **{**opts, "research": changed, "approved_hash": new_plan["plan_hash"]},
+                stage="full",
+            )
+        assert len(calls) == 2
+        result = await run_campaign(**opts, stage="full")
+        assert result["outcome"] == dict(
+            metric="b2_delta_pp", cases=1, value=0, criterion_met=True
+        )
+        assert len(calls) == 48

@@ -33,11 +33,29 @@ class LanguageStore:
                         "WHERE status IN ('running','stopping')"
                     )
 
+    def completed_for(self, model: str) -> list[State]:
+        """Campaign matching is independent of the UI's recent-history limit."""
+        with self.base._lock:
+            if not self.exists():
+                return []
+            rows = self.base._connection().execute(
+                "SELECT id,config FROM language_runs WHERE owner=? "
+                "AND status='completed' "
+                "AND json_extract(config,'$.models[0]')=? ORDER BY created DESC,id",
+                (OWNER, model),
+            )
+            return [
+                dict(id=row["id"], config=json.loads(row["config"])) for row in rows
+            ]
+
     def history(self, *, with_names: bool = False) -> list[State]:
         with self.base._lock:
             if not self.exists():
                 return []
-            projection = "id,created,status,config"
+            projection = (
+                "id,created,status,config,"
+                "json_extract(state, '$.campaign.request.goal') AS campaign_goal"
+            )
             if with_names:
                 projection += ",json_extract(state, '$.identities') AS identities"
             rows = self.base._connection().execute(
