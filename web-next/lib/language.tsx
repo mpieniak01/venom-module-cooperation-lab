@@ -300,6 +300,86 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
     {run.campaign&&<CampaignInfo data={run.campaign} report={run.campaign_report} t={t}/>}
     {run.report && <Results config={run.config} key={run.id+"-"+run.done} id={run.id} operator={!!caps&&!caps.read_only&&!running} t={t} identities={run.identities} report={run.report}/>}
   </div>;
+  function renderArchive(){
+    return <>
+      {caps&&<section ref={archiveRef} className="w1-archive" aria-label={t.archive}>
+        <h3 className="w1-heading">{t.archive} · {archive.length}</h3>
+        {!archive.length&&<p>{t.noLocal}</p>}
+        {archive.length>0&&<input className="coop-field" type="search" aria-label={t.searchArchive}
+          placeholder={t.searchArchive} value={query} onInput={e=>setQuery(e.currentTarget.value)}/>}
+        {archive.length>0&&!visible.length&&<p>{t.noMatch}</p>}
+        {visible.map(item=>{
+          const expanded=item.id===run?.id;
+          const names=item.config.models.map(id=>item.model_names?.[id]||caps.models.find(m=>modelId(m)===id)?.display_name||id.slice(0,16));
+          return <article key={item.id}>
+            <button type="button" className="w1-entry" aria-expanded={expanded} disabled={locked}
+              onClick={()=>void act("open",item.id)}>
+              <span><b>{names.join(" · ")}</b><small>{new Date(item.created*1000).toLocaleString(language)} · {label(t,expanded?run.status:item.status)}</small></span>
+              <span>{item.campaign_goal?t.autoTest+" · "+goals(t)[item.campaign_goal]:archiveLabel(t,item.config)}</span>
+              <span aria-hidden="true">{expanded?"▴":"▾"}</span>
+            </button>
+            {expanded&&details}
+          </article>;
+        })}
+      </section>}
+    </>;
+  }
+  function renderSetup(){
+    return <>
+      {caps && !caps.read_only && !running && <fieldset className="coop-panel" disabled={locked}>
+        <legend className="w1-heading">{t.newTest}</legend>
+        {(caps.campaigns||caps.w2_smoke||caps.r3_laws||caps.r4_turing||caps.r5_live)&&<fieldset className="research-studies" aria-label={t.experiment}>
+          {caps.campaigns&&<button type="button" className="coop-button" aria-pressed={!!auto} onClick={()=>{setHypothesis(0);edit({models:config.models.slice(0,1),cases:[],variants:[],auto:{goal:"formats",budget:24}});}}>{t.autoTest}</button>}
+          <button type="button" className="coop-button" aria-pressed={!auto&&!w2} onClick={()=>{setHypothesis(0);edit({models:config.models,cases:[],variants:[]});}}>W1</button>
+          {caps.w2_smoke&&<button type="button" className="coop-button" aria-pressed={w2&&!laws&&!turing&&!live} onClick={()=>edit({models:config.models.slice(0,1),cases:["route1","route2","route3"],variants:["en","json","hex"],w2_seed:crypto.getRandomValues(new Uint32Array(1))[0]})}>{t.w2Title}</button>}
+          {caps.r3_laws&&<button type="button" className="coop-button" aria-pressed={laws} onClick={()=>edit({models:config.models.slice(0,1),cases:["laws01"],variants:["blind","named","full","anonymous"],w2_profile:"laws",w2_seed:20261225,max_new_tokens:192})}>{t.lawsTitle}</button>}
+          {caps.r4_turing&&<button type="button" className="coop-button" aria-pressed={turing} onClick={()=>edit({models:config.models.slice(0,1),cases:["turing01"],variants:["single","ab","ba"],w2_profile:"turing",w2_seed:20261226,max_new_tokens:192})}>{t.turingTitle}</button>}
+          {caps.r5_live&&<button type="button" className="coop-button" aria-pressed={live} onClick={()=>edit({models:config.models.slice(0,2),cases:["live01"],variants:["plain","imitate"],w2_profile:"live",w2_seed:20261227,max_new_tokens:768})}>{t.liveTitle}</button>}
+        </fieldset>}
+        <div className="research-fields"><div>
+        <h3>{t.researchScope}</h3>
+        {auto?<CampaignFields t={t} options={auto} turing={!!caps.r4_turing} edit={next=>edit({...config,auto:next})}/>:null}
+        {!auto&&w2&&<p>{studyPlan(t,config.w2_profile)}</p>}
+        {!auto&&!w2&&<MatrixControls caps={caps} h={hypothesis} setH={setHypothesis} config={config} edit={edit} t={t} language={language}/> }
+        </div><div>
+        <h3>{t.researchPlan}</h3>
+        {needsPair&&config.models.length<2&&<p>{t.twoRequired}</p>}
+        <div className="coop-controls">{(!live&&(auto||w2||hypothesis===5)?[0]:[0,1]).map(i=><label key={i} className="coop-setting">{t.models} · {i+1}
+          <select className="coop-field" disabled={i===1&&!config.models[0]} value={config.models[i]??""}
+            onChange={e=>edit({...config,models:[...config.models.slice(0,i),e.target.value].filter(Boolean)})}>
+            <option value="">{i&&!needsPair?t.optional:t.choose}</option>
+            {models.filter(m=>!i||modelId(m)!==config.models[0]).map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
+          </select>
+        </label>)}</div>
+        {!auto&&!w2&&<details className="w1-advanced">
+        <summary>{t.advanced}</summary>
+        <p className="coop-settings-hint">{t.directions}</p>
+        <div className="coop-controls">
+          <label className="coop-setting">{t.limit}
+            <select className="coop-field" value={limit} onChange={e=>edit({...config,max_new_tokens:e.target.value==="768"?768:192})}>
+              <option value="192">192</option><option value="768">768</option>
+            </select>
+          </label>
+          <label><input type="checkbox" checked={config.single_field??false} onChange={e=>edit({...config,single_field:e.target.checked})}/> {t.single}</label>
+        </div>
+        <p className="coop-settings-hint">{t.cost}</p>
+        </details>}
+        <div className="coop-controls">
+          <button className="coop-button" disabled={!valid||busy} onClick={()=>void act("plan")}>{t.plan}</button>
+          {plan?.campaign?<><CampaignInfo data={plan.campaign} t={t}/>
+            {plan.calls>0?<button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button>:
+              plan.campaign.baseline.complete&&<button className="coop-button" onClick={()=>download(plan.digest,plan.campaign,"campaign")}>{t.exportRun}</button>}
+          </>:null}
+          {plan&&!plan.campaign&&<><output>{t.calls} {plan.calls} · {laws||turing||live?t.limit+" "+limit:t.comparisons+" "+plan.comparisons} · {t.budget} {plan.calls*limit}</output>
+            <button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button></>}
+          {!plan&&<span className="coop-settings-hint">{t.empty}</span>}
+        </div>
+      </div></div>
+      {plan?.campaign?.baseline.complete&&plan.campaign.sources.map(source=>!(source.report.laws||source.report.turing||source.report.channel)?null:
+        <Results key={source.id} id={source.id} operator={false} report={source.report} config={config} t={t}/>)}
+      </fieldset>}
+    </>;
+  }
   return <section ref={viewport} className="coop-workspace coop-language" aria-label={t.title}>
     <style>{`
       .coop-language {font-size:14px;overflow-wrap:anywhere}
@@ -395,79 +475,9 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
     </header>
     {error && <p role="alert" className="break-words">{reasonLabel(texts(language),error)} <code>{error}</code></p>}
     {caps && !caps.read_only && !running && (!caps.ready || models.length===0) && <output>{t.unavailable}</output>}
-    {caps && !caps.read_only && !running && <fieldset className="coop-panel" disabled={locked}>
-      <legend className="w1-heading">{t.newTest}</legend>
-      {(caps.campaigns||caps.w2_smoke||caps.r3_laws||caps.r4_turing||caps.r5_live)&&<fieldset className="research-studies" aria-label={t.experiment}>
-        {caps.campaigns&&<button type="button" className="coop-button" aria-pressed={!!auto} onClick={()=>{setHypothesis(0);edit({models:config.models.slice(0,1),cases:[],variants:[],auto:{goal:"formats",budget:24}});}}>{t.autoTest}</button>}
-        <button type="button" className="coop-button" aria-pressed={!auto&&!w2} onClick={()=>{setHypothesis(0);edit({models:config.models,cases:[],variants:[]});}}>W1</button>
-        {caps.w2_smoke&&<button type="button" className="coop-button" aria-pressed={w2&&!laws&&!turing&&!live} onClick={()=>edit({models:config.models.slice(0,1),cases:["route1","route2","route3"],variants:["en","json","hex"],w2_seed:crypto.getRandomValues(new Uint32Array(1))[0]})}>{t.w2Title}</button>}
-        {caps.r3_laws&&<button type="button" className="coop-button" aria-pressed={laws} onClick={()=>edit({models:config.models.slice(0,1),cases:["laws01"],variants:["blind","named","full","anonymous"],w2_profile:"laws",w2_seed:20261225,max_new_tokens:192})}>{t.lawsTitle}</button>}
-        {caps.r4_turing&&<button type="button" className="coop-button" aria-pressed={turing} onClick={()=>edit({models:config.models.slice(0,1),cases:["turing01"],variants:["single","ab","ba"],w2_profile:"turing",w2_seed:20261226,max_new_tokens:192})}>{t.turingTitle}</button>}
-        {caps.r5_live&&<button type="button" className="coop-button" aria-pressed={live} onClick={()=>edit({models:config.models.slice(0,2),cases:["live01"],variants:["plain","imitate"],w2_profile:"live",w2_seed:20261227,max_new_tokens:768})}>{t.liveTitle}</button>}
-      </fieldset>}
-      <div className="research-fields"><div>
-      <h3>{t.researchScope}</h3>
-      {auto?<CampaignFields t={t} options={auto} turing={!!caps.r4_turing} edit={next=>edit({...config,auto:next})}/>:null}
-      {!auto&&w2&&<p>{studyPlan(t,config.w2_profile)}</p>}
-      {!auto&&!w2&&<MatrixControls caps={caps} h={hypothesis} setH={setHypothesis} config={config} edit={edit} t={t} language={language}/> }
-      </div><div>
-      <h3>{t.researchPlan}</h3>
-      {needsPair&&config.models.length<2&&<p>{t.twoRequired}</p>}
-      <div className="coop-controls">{(!live&&(auto||w2||hypothesis===5)?[0]:[0,1]).map(i=><label key={i} className="coop-setting">{t.models} · {i+1}
-        <select className="coop-field" disabled={i===1&&!config.models[0]} value={config.models[i]??""}
-          onChange={e=>edit({...config,models:[...config.models.slice(0,i),e.target.value].filter(Boolean)})}>
-          <option value="">{i&&!needsPair?t.optional:t.choose}</option>
-          {models.filter(m=>!i||modelId(m)!==config.models[0]).map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
-        </select>
-      </label>)}</div>
-      {!auto&&!w2&&<details className="w1-advanced">
-      <summary>{t.advanced}</summary>
-      <p className="coop-settings-hint">{t.directions}</p>
-      <div className="coop-controls">
-        <label className="coop-setting">{t.limit}
-          <select className="coop-field" value={limit} onChange={e=>edit({...config,max_new_tokens:e.target.value==="768"?768:192})}>
-            <option value="192">192</option><option value="768">768</option>
-          </select>
-        </label>
-        <label><input type="checkbox" checked={config.single_field??false} onChange={e=>edit({...config,single_field:e.target.checked})}/> {t.single}</label>
-      </div>
-      <p className="coop-settings-hint">{t.cost}</p>
-      </details>}
-      <div className="coop-controls">
-        <button className="coop-button" disabled={!valid||busy} onClick={()=>void act("plan")}>{t.plan}</button>
-        {plan?.campaign?<><CampaignInfo data={plan.campaign} t={t}/>
-          {plan.calls>0?<button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button>:
-            plan.campaign.baseline.complete&&<button className="coop-button" onClick={()=>download(plan.digest,plan.campaign,"campaign")}>{t.exportRun}</button>}
-        </>:null}
-        {plan&&!plan.campaign&&<><output>{t.calls} {plan.calls} · {laws||turing||live?t.limit+" "+limit:t.comparisons+" "+plan.comparisons} · {t.budget} {plan.calls*limit}</output>
-          <button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>{setQuery("");void act("start");}}>{t.start}</button></>}
-        {!plan&&<span className="coop-settings-hint">{t.empty}</span>}
-      </div>
-    </div></div>
-    {plan?.campaign?.baseline.complete&&plan.campaign.sources.map(source=>!(source.report.laws||source.report.turing||source.report.channel)?null:
-      <Results key={source.id} id={source.id} operator={false} report={source.report} config={config} t={t}/>)}
-    </fieldset>}
+    {renderSetup()}
     {running&&<section className="coop-panel"><h3 className="w1-heading">{t.running}</h3>{details}</section>}
-    {caps&&<section ref={archiveRef} className="w1-archive" aria-label={t.archive}>
-      <h3 className="w1-heading">{t.archive} · {archive.length}</h3>
-      {!archive.length&&<p>{t.noLocal}</p>}
-      {archive.length>0&&<input className="coop-field" type="search" aria-label={t.searchArchive}
-        placeholder={t.searchArchive} value={query} onInput={e=>setQuery(e.currentTarget.value)}/>}
-      {archive.length>0&&!visible.length&&<p>{t.noMatch}</p>}
-      {visible.map(item=>{
-        const expanded=item.id===run?.id;
-        const names=item.config.models.map(id=>item.model_names?.[id]||caps.models.find(m=>modelId(m)===id)?.display_name||id.slice(0,16));
-        return <article key={item.id}>
-          <button type="button" className="w1-entry" aria-expanded={expanded} disabled={locked}
-            onClick={()=>void act("open",item.id)}>
-            <span><b>{names.join(" · ")}</b><small>{new Date(item.created*1000).toLocaleString(language)} · {label(t,expanded?run.status:item.status)}</small></span>
-            <span>{item.campaign_goal?t.autoTest+" · "+goals(t)[item.campaign_goal]:archiveLabel(t,item.config)}</span>
-            <span aria-hidden="true">{expanded?"▴":"▾"}</span>
-          </button>
-          {expanded&&details}
-        </article>;
-      })}
-    </section>}
+    {renderArchive()}
     </>}
   </section>;
 }

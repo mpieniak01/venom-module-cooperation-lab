@@ -73,9 +73,7 @@ def lines(records: list[Row]) -> bytes:
 def freeze(data: Row) -> Row:
     # TypedDict projection drops extra keys at every level, including raw text.
     clean = ARCHIVE.validate_python(data, strict=True)
-    records: list[Row] = [
-        {"key": "coverage", "payload": dict(skipped=clean["skipped"])}
-    ]
+    records: list[Row] = [{"key": "coverage", "payload": {"skipped": clean["skipped"]}}]
     for card in clean["profiles"]:
         for evidence in card["evidence"]:
             if "common" in evidence:

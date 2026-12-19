@@ -14,6 +14,12 @@ type Trial = {
   versions:{scorer:string}|null;
 };
 
+function trialLabel(t:Labels,s:Trial["step"]){
+  if(s.turns)return s.variant.toUpperCase();
+  if(s.hypothesis!=null)return s.hypothesis;
+  return s.channel?label(t,"w2"+s.channel):s.role;
+}
+
 function matchHypothesis(step:Trial["step"], hypothesis:string){
   if(step.hypothesis!==hypothesis)return false;
   if(hypothesis==="A3")return ["full","anonymous"].includes(step.variant);
@@ -89,7 +95,7 @@ export function useTrials(t:Labels,source:"local"|"openrouter",id:string,operato
     {visible?.slice(offset,offset+PAGE_SIZE).map(row=>{
       const {step:s,response:r}=row;
       return <details key={row.trial_id}>
-        <summary>{s.case}{s.turns&&<> · {new Map([["judge",t.liveJudge],["answer",t.liveAnswer],["question",t.liveQuestion]]).get(s.task??"")??s.language} · {t.turingTurns} {s.turns}</>}{!s.turns&&s.channel&&s.repeat&&" #"+s.repeat} · {s.turns?s.variant.toUpperCase():s.hypothesis??(s.channel?label(t,"w2"+s.channel):s.role)}{s.field&&" #"+s.field} · {!s.turns&&label(t,s.hypothesis?"law"+s.variant:s.variant)+" · "}{row.sender_name&&s.receiver?row.sender_name+" → ":""}{row.model_name} · {t.offlineGrades} {row.reviews.length}</summary>
+        <summary>{s.case}{s.turns&&<> · {new Map([["judge",t.liveJudge],["answer",t.liveAnswer],["question",t.liveQuestion]]).get(s.task??"")??s.language} · {t.turingTurns} {s.turns}</>}{!s.turns&&s.channel&&s.repeat&&" #"+s.repeat} · {trialLabel(t,s)}{s.field&&" #"+s.field} · {!s.turns&&label(t,s.hypothesis?"law"+s.variant:s.variant)+" · "}{row.sender_name&&s.receiver?row.sender_name+" → ":""}{row.model_name} · {t.offlineGrades} {row.reviews.length}</summary>
         <small>{row.provider} · ID · {row.trial_id}</small>
         <p>{t.tokens} {r.input_tokens??r.usage?.prompt_tokens??"—"} → {r.output_tokens??r.usage?.completion_tokens??"—"} · {r.elapsed_ms??(r.seconds==null?"—":Math.round(r.seconds*1000))} ms · {r.cost_usd??"—"} USD</p>
         <b>{t.trialPrompt}</b><pre style={{whiteSpace:"pre-wrap"}}>{row.instruction??t.noOriginal}</pre>

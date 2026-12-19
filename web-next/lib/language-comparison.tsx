@@ -429,6 +429,60 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
   const picked=catalog.find(m=>m.id===form.remote);
   const matches=catalog.filter(m=>(m.id+" "+m.name).toLowerCase().includes(form.remote.toLowerCase())).slice(0,5);
   const peerReady=form.online?picked&&/^0(?:\.(?:0\d{0,11}|10{0,11}))?$/.test(form.usd):form.peer&&form.peer!==form.local;
+  function renderQuote(){
+    return <>
+        {plan&&<div ref={preview} aria-live="polite" style={{marginTop:12,scrollMarginTop:80}}>
+          <p>{t.autoReuse} · {"reused" in plan?plan.reused:plan.rounds.reduce((n,r)=>n+r.ids.length+(r.source?8:0),0)}</p>
+          <b>{t.autoNew} ≤ {plan.calls} · ≤ {plan.maximum_usd} USD</b>
+          {"selected" in plan&&plan.selected.map(row=><p key={row.case}>{label(t,row.case)} · OpenRouter × {row.offers.length} {row.offers[0]?.provider}</p>)}
+          {["calls","usd"].includes(plan.reason)&&<p>{t.compareLow}</p>}
+          {plan.reason==="receipt_missing"&&<p>{t.studyReceipt}</p>}
+          {plan.reason==="route_or_limit"&&<p>{t.compareRoute}</p>}
+          {plan.reason==="complete"&&<p>{t.autoDone}</p>}
+          {"can_finalize" in plan&&plan.can_finalize&&<button className="coop-button coop-start" disabled={!ready} onClick={()=>void submit(plan)}>{t.finalizeReport}</button>}
+          {plan.calls>0&&<button style={{width:"100%",marginTop:10}} className="coop-button coop-start" disabled={!ready} onClick={()=>void submit(plan)}>{form.online?t.compareApprove:t.start}</button>}
+          {plan.calls>0&&!ready&&<p>{t.unavailable}</p>}
+          {"rounds" in plan?plan.decision.paired>0&&<Report data={plan} t={t}/>:plan.reused>0&&<StudyReport data={plan} t={t}/>}
+        </div>}
+    </>;
+  }
+  function renderModels(){
+    return <>
+        <div className="coop-controls">
+          <label className="coop-setting">{t.researchLocal}
+            <select className="coop-field" value={form.local} onChange={e=>edit({local:e.target.value,peer:form.peer===e.target.value?"":form.peer})}>
+              <option value="">{t.choose}</option>
+              {models.map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
+            </select>
+          </label>
+          {(form.goal==="channel"||form.goal==="laws")&&<label className="coop-setting">{t.studyPeer}
+            <select className="coop-field" value={form.online?"openrouter":"local"} onChange={e=>edit({online:e.target.value==="openrouter"})}>
+              <option value="local">{t.researchLocal}</option>
+              <option value="openrouter">OpenRouter</option>
+            </select>
+          </label>}
+          {!form.online?<label className="coop-setting">{t.studyPeer} · {t.researchLocal}
+            <select className="coop-field" value={form.peer} onChange={e=>edit({peer:e.target.value})}>
+              <option value="">{t.choose}</option>
+              {models.filter(m=>modelId(m)!==form.local).map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
+            </select>
+          </label>:<>
+          <label className="coop-setting">{"OpenRouter "}
+            <input className="coop-field" value={form.remote} placeholder={t.choose} onInput={e=>edit({remote:e.currentTarget.value})}/>
+          </label>
+          {picked?<small>{t.routerPrices}<br/>{prices(picked)}</small>:form.remote&&matches.map(m=>
+            <button type="button" className="coop-button" style={{whiteSpace:"normal"}} key={m.id} onClick={()=>edit({remote:m.id})}>{m.id} · {prices(m)} USD / 1M</button>)}
+          </>}
+          <label className="coop-setting">{t.autoNew} (1–{maxCalls})
+            <input type="number" className="coop-field" min={1} max={maxCalls} value={form.calls||""} onInput={e=>edit({calls:Number(e.currentTarget.value)})}/>
+          </label>
+          {legacy&&<label className="coop-setting"><input type="checkbox" checked={form.extended} onChange={e=>edit({extended:e.currentTarget.checked})}/>{t.studyOutput} · 192 → 768 tok.</label>}
+          {form.online&&<label className="coop-setting">{t.compareUsd}
+            <input inputMode="decimal" className="coop-field" value={form.usd} onInput={e=>edit({usd:e.currentTarget.value.replace(",",".")})}/>
+          </label>}
+        </div>
+    </>;
+  }
   return <section style={{overflowWrap:"anywhere",minWidth:0}}>
     <h2>{t.compareNav}</h2>
     <Boundary {...{t,download}}/>
@@ -443,53 +497,9 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
         </select>
       </label>
       <p>{legacy?t.compareHint:studyHint}</p>
-      <div className="coop-controls">
-        <label className="coop-setting">{t.researchLocal}
-          <select className="coop-field" value={form.local} onChange={e=>edit({local:e.target.value,peer:form.peer===e.target.value?"":form.peer})}>
-            <option value="">{t.choose}</option>
-            {models.map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
-          </select>
-        </label>
-        {(form.goal==="channel"||form.goal==="laws")&&<label className="coop-setting">{t.studyPeer}
-          <select className="coop-field" value={form.online?"openrouter":"local"} onChange={e=>edit({online:e.target.value==="openrouter"})}>
-            <option value="local">{t.researchLocal}</option>
-            <option value="openrouter">OpenRouter</option>
-          </select>
-        </label>}
-        {!form.online?<label className="coop-setting">{t.studyPeer} · {t.researchLocal}
-          <select className="coop-field" value={form.peer} onChange={e=>edit({peer:e.target.value})}>
-            <option value="">{t.choose}</option>
-            {models.filter(m=>modelId(m)!==form.local).map(m=><option key={modelId(m)} value={modelId(m)}>{m.display_name||modelId(m)}</option>)}
-          </select>
-        </label>:<>
-        <label className="coop-setting">{"OpenRouter "}
-          <input className="coop-field" value={form.remote} placeholder={t.choose} onInput={e=>edit({remote:e.currentTarget.value})}/>
-        </label>
-        {picked?<small>{t.routerPrices}<br/>{prices(picked)}</small>:form.remote&&matches.map(m=>
-          <button type="button" className="coop-button" style={{whiteSpace:"normal"}} key={m.id} onClick={()=>edit({remote:m.id})}>{m.id} · {prices(m)} USD / 1M</button>)}
-        </>}
-        <label className="coop-setting">{t.autoNew} (1–{maxCalls})
-          <input type="number" className="coop-field" min={1} max={maxCalls} value={form.calls||""} onInput={e=>edit({calls:Number(e.currentTarget.value)})}/>
-        </label>
-        {legacy&&<label className="coop-setting"><input type="checkbox" checked={form.extended} onChange={e=>edit({extended:e.currentTarget.checked})}/>{t.studyOutput} · 192 → 768 tok.</label>}
-        {form.online&&<label className="coop-setting">{t.compareUsd}
-          <input inputMode="decimal" className="coop-field" value={form.usd} onInput={e=>edit({usd:e.currentTarget.value.replace(",",".")})}/>
-        </label>}
-      </div>
+    {renderModels()}
       <button style={{width:"100%",marginTop:10}} className="coop-button" disabled={!form.local||!peerReady||!Number.isInteger(form.calls)||form.calls<1||form.calls>maxCalls} onClick={()=>void submit()}>{t.plan}</button>
-      {plan&&<div ref={preview} aria-live="polite" style={{marginTop:12,scrollMarginTop:80}}>
-        <p>{t.autoReuse} · {"reused" in plan?plan.reused:plan.rounds.reduce((n,r)=>n+r.ids.length+(r.source?8:0),0)}</p>
-        <b>{t.autoNew} ≤ {plan.calls} · ≤ {plan.maximum_usd} USD</b>
-        {"selected" in plan&&plan.selected.map(row=><p key={row.case}>{label(t,row.case)} · OpenRouter × {row.offers.length} {row.offers[0]?.provider}</p>)}
-        {["calls","usd"].includes(plan.reason)&&<p>{t.compareLow}</p>}
-        {plan.reason==="receipt_missing"&&<p>{t.studyReceipt}</p>}
-        {plan.reason==="route_or_limit"&&<p>{t.compareRoute}</p>}
-        {plan.reason==="complete"&&<p>{t.autoDone}</p>}
-        {"can_finalize" in plan&&plan.can_finalize&&<button className="coop-button coop-start" disabled={!ready} onClick={()=>void submit(plan)}>{t.finalizeReport}</button>}
-        {plan.calls>0&&<button style={{width:"100%",marginTop:10}} className="coop-button coop-start" disabled={!ready} onClick={()=>void submit(plan)}>{form.online?t.compareApprove:t.start}</button>}
-        {plan.calls>0&&!ready&&<p>{t.unavailable}</p>}
-        {"rounds" in plan?plan.decision.paired>0&&<Report data={plan} t={t}/>:plan.reused>0&&<StudyReport data={plan} t={t}/>}
-      </div>}
+    {renderQuote()}
     </fieldset>}
     {running&&<output>{t.compareRunning} <button className="coop-button" onClick={()=>void stop()}>STOP</button></output>}
     {error&&<p role="alert">{reasonLabel(texts(language),error)} · {error}</p>}

@@ -66,6 +66,12 @@ def _measure(metric: str, rows: list[tuple[State, State | None]], local: bool) -
     }
 
 
+def _verify_prompt(plan: State, result: State, step: State, local: bool) -> None:
+    digest = (result if local else step)["prompt_sha256"]
+    if fingerprint(plan["instructions"][digest]) != digest or "original" not in result:
+        raise ValueError("invalid_w1_evidence")
+
+
 def _group_steps(
     plan: State, saved: State, local: bool
 ) -> dict[str, dict[str, list[tuple[State, State | None]]]]:
@@ -81,12 +87,7 @@ def _group_steps(
         keys.add(key)
         result = saved.get(key)
         if versions and result is not None:
-            digest = (result if local else step)["prompt_sha256"]
-            if (
-                fingerprint(plan["instructions"][digest]) != digest
-                or "original" not in result
-            ):
-                raise ValueError("invalid_w1_evidence")
+            _verify_prompt(plan, result, step, local)
         metric = _metric(step, local, bool(versions))
         groups[step["model"]][metric].append((step, result))
     if saved.keys() - keys:
