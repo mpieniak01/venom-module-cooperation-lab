@@ -40,6 +40,15 @@ GRADES = (
 )
 INPUTS = probe_tasks._INPUTS
 Probe = search_tasks.Probe
+_FIXED_SEEDS: dict[str, tuple[Probe, ...]] = {
+    "solver_limit": (
+        (True, -1, False),
+        (True, 0, True),
+        (True, 1, True),
+        (False, 0, False),
+    ),
+    "stream_stop": ((True, 0, True),),
+}
 
 
 def _observe(key: str, flag: bool, delta: int) -> Probe:
@@ -72,10 +81,8 @@ def _seed(key: str, row: State) -> tuple[Probe, ...]:
         if row["search"] != search_tasks.trace(key):
             raise ValueError("search_trace")
         return search_tasks.EXAMPLES[key].initial
-    elif key == "solver_limit":
-        return ((True, -1, False), (True, 0, True), (True, 1, True), (False, 0, False))
-    elif key == "stream_stop":
-        return ((True, 0, True),)
+    elif key in _FIXED_SEEDS:
+        return _FIXED_SEEDS[key]
     else:
         return tuple(
             (False, d, d > 0 or (d == 0 and key == "cancel_guard")) for d in (-1, 0, 1)
@@ -118,6 +125,26 @@ def replay(
     }
 
 
+def _previous(index: int, row: State) -> list[Probe]:
+    previous: list[Probe] = []
+    if index == 3 and row["search"]["probe"]:
+        previous = [row["search"]["probe"]]
+    elif index == 4:
+        previous = row["comparison"][-1]["trace"]["probes"]
+    elif index == 5:
+        previous = row["policies"][-1]["probes"]
+    return previous
+
+
+def _archived(index: int, row: State, options: tuple[str, ...]) -> tuple[str, ...]:
+    archived = options
+    if index == 4:
+        archived = search_tasks.CANDIDATES
+    if index == 5 and not row["policies"][-1]["expanded"]:
+        archived = search_tasks.CANDIDATES
+    return archived
+
+
 def _case(index: int, key: str, row: State) -> State:
     seed = _seed(key, row)
     options = pool_tasks.FULL if index >= 4 else search_tasks.CANDIDATES
@@ -125,20 +152,10 @@ def _case(index: int, key: str, row: State) -> State:
     def observe(flag: bool, delta: int) -> Probe:
         return _observe(key, flag, delta)
 
-    previous = []
-    if index == 3 and row["search"]["probe"]:
-        previous = [row["search"]["probe"]]
-    elif index == 4:
-        previous = row["comparison"][-1]["trace"]["probes"]
-    elif index == 5:
-        previous = row["policies"][-1]["probes"]
+    previous = _previous(index, row)
     prior = seed + tuple((f, d, y) for f, d, y in previous)
     arms = []
-    archived = options
-    if index == 4:
-        archived = search_tasks.CANDIDATES
-    if index == 5 and not row["policies"][-1]["expanded"]:
-        archived = search_tasks.CANDIDATES
+    archived = _archived(index, row, options)
     for strategy, limit in [
         ("fixed", 0),
         *((name, n) for n in range(1, 5) for name in ("fixed", "adaptive")),

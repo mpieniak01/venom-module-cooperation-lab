@@ -25,6 +25,7 @@ def _group(
     position: Counter[str] = Counter()
     singles: Singles = {}
     attempted = valid = refusals = unlabelled = 0
+    labels = {True: ("H", "M"), False: ("A", "B")}
     for step in steps:
         result = results.get(step["id"])
         if result is None:
@@ -38,7 +39,7 @@ def _group(
             refusals += 1
             continue
         single = step["variant"] == "single"
-        if decision not in (("H", "M") if single else ("A", "B")):
+        if decision not in labels[single]:
             continue
         valid += 1
         key = step["key"]

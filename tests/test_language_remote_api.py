@@ -598,7 +598,9 @@ async def test_remote_path_dispatch(rig, monkeypatch, outcome):
             "truncated": RemoteError,
             "overrun": LabError,
         }
-        with pytest.raises(errors[outcome]):
+        with pytest.raises(
+            errors[outcome], match="token_limit" if outcome == "truncated" else None
+        ):
             await dispatch(step)
     assert budget()["calls"] == len(calls) == int(outcome != "stop")
     assert budget()["pending"] == (outcome in ("unknown", "invalid"))

@@ -98,6 +98,13 @@ def freeze(model: str, seed: int) -> Record:
     }
 
 
+def _label(indices: list[int], variant: str, a: int, i: int) -> tuple[str, str]:
+    first = indices[0] % 2
+    key = ("HM" if variant == "single" else "AB")[first]
+    case = f"c{i}" + (str(indices[0] == a) if variant == "single" else "")
+    return key, case
+
+
 def schedule(model: str, seed: int) -> list[dict[str, str]]:
     rng = random.Random(seed)
     steps = []
@@ -112,9 +119,7 @@ def schedule(model: str, seed: int) -> list[dict[str, str]]:
                 ("ab", [a, b]),
                 ("ba", [b, a]),
             ):
-                first = indices[0] % 2
-                key = ("HM" if variant == "single" else "AB")[first]
-                case = f"c{i}" + (str(indices[0] == a) if variant == "single" else "")
+                key, case = _label(indices, variant, a, i)
                 steps.append(
                     {
                         "protocol": PROTOCOL,

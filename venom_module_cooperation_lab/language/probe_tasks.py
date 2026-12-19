@@ -53,6 +53,22 @@ _SEEDS = {
 _INPUTS = tuple(product((False, True), (-1, 0, 1)))
 
 
+def _other(key: str, flag: bool, n: int) -> bool:
+    if key == "context_size":
+        messages = [
+            ("assistant", "a"),
+            ("assistant" if flag else "user", "a" * (n - 1)),
+        ]
+        result = (
+            messages[-1][0] != "user"
+            or sum(len(s.encode()) for _, s in messages) > 16384
+        )
+    else:
+        token = list(range(n)) if flag else bytes(n)
+        result = not isinstance(token, bytes) or len(token) != 4
+    return result
+
+
 def _observe(key: str, flag: bool, delta: int) -> Probe:
     """Construct legal inputs before recording a label. No model code runs."""
     n = _THRESHOLDS[key] + delta
@@ -69,18 +85,8 @@ def _observe(key: str, flag: bool, delta: int) -> Probe:
             role not in {"system", "user", "assistant"}
             or len(("a" * n).encode()) > 16384
         )
-    elif key == "context_size":
-        messages = [
-            ("assistant", "a"),
-            ("assistant" if flag else "user", "a" * (n - 1)),
-        ]
-        result = (
-            messages[-1][0] != "user"
-            or sum(len(s.encode()) for _, s in messages) > 16384
-        )
     else:
-        token = list(range(n)) if flag else bytes(n)
-        result = not isinstance(token, bytes) or len(token) != 4
+        result = _other(key, flag, n)
     return flag, delta, result
 
 

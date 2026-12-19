@@ -283,6 +283,13 @@ def _summary(rows: list[State], saved: dict[str, State]) -> State:
     }
 
 
+async def _before_call(used: int, stop: asyncio.Event, request: Request) -> None:
+    if used:
+        await asyncio.sleep(PAUSE)
+    if stop.is_set() or await request.is_disconnected():
+        raise LabError("campaign_stopped")
+
+
 async def _dispatch(
     request: Request,
     store: LabStore,
@@ -305,10 +312,7 @@ async def _dispatch(
                 or call.ticket in plan["routes"][model]["holds"]
             ):
                 continue
-            if used:
-                await asyncio.sleep(PAUSE)
-            if stop.is_set() or await request.is_disconnected():
-                raise LabError("campaign_stopped")
+            await _before_call(used, stop, request)
             offer = plan["routes"][model]["offers"][call.ticket]
             receipt = await remote_path.execute_step(
                 request, store, stop, call, offer["approved_hash"]

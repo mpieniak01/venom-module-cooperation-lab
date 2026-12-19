@@ -75,6 +75,20 @@ def _guard(text: str, flag: bool, delta: int) -> bool | None:
     return _LOGIC[logic](flag, _COMPARE[comparison](delta, 0))
 
 
+def _step_flags(answer: str) -> str | None:
+    if re.fullmatch("[01]{6}", answer):
+        answer = " ".join(answer)
+    if not re.fullmatch(r"[01](?:[ \t]+[01]){5}", answer):
+        return None
+    bits = answer.split()
+    # Check both model classes and a disallowed step, hold out H32 and X64.
+    return (
+        " ".join(bits)
+        if bits[:2] == ["1", "0"] and bits[3] == "0" and bits[5] == "1"
+        else None
+    )
+
+
 def validate(key: str, text: str) -> str | None:
     """Check only the declared probes. Unchecked bits are never inferred."""
     if len(text) > 128:
@@ -83,17 +97,7 @@ def validate(key: str, text: str) -> str | None:
     if key in _RANGES:
         return answer if answer == solve(key) else None
     if key == "step_flags":
-        if re.fullmatch("[01]{6}", answer):
-            answer = " ".join(answer)
-        if not re.fullmatch(r"[01](?:[ \t]+[01]){5}", answer):
-            return None
-        bits = answer.split()
-        # Check both model classes and a disallowed step, hold out H32 and X64.
-        return (
-            " ".join(bits)
-            if bits[:2] == ["1", "0"] and bits[3] == "0" and bits[5] == "1"
-            else None
-        )
+        return _step_flags(answer)
     if key not in ("wheel_guard", "cancel_guard"):
         return None
     answer = " ".join(answer.split())

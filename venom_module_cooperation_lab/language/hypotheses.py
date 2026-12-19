@@ -15,6 +15,16 @@ from .sender import diagnostic as sender_diagnostic
 from .store import LanguageStore, State
 
 
+def _recognition(base: State, result: State, frozen: State | None) -> State:
+    answer = frozen["answer"] if frozen else decision(result["text"])
+    return {
+        **base,
+        "role": "H6",
+        "answer": answer if not base["issue"] else "unknown",
+        "text": result["text"],
+    }
+
+
 def _local_probe(
     step: State, result: State, names: dict[str, str], prompts: set[str]
 ) -> State | None:
@@ -35,13 +45,7 @@ def _local_probe(
     }
     frozen = result.get("original")
     if h6:
-        answer = frozen["answer"] if frozen else decision(result["text"])
-        return {
-            **base,
-            "role": "H6",
-            "answer": answer if not base["issue"] else "unknown",
-            "text": result["text"],
-        }
+        return _recognition(base, result, frozen)
     if frozen:
         return {
             **base,
@@ -93,6 +97,13 @@ def local_rows(data: State, prompts: set[str]) -> list[State]:
     return output
 
 
+def _answer(row: State) -> str:
+    answer = "unknown"
+    if row["passed"]:
+        answer = row["answer"] if "answer" in row else decision(row["text"])
+    return answer
+
+
 def remote_rows(data: State, prompts: set[str]) -> list[State]:
     output = []
     for row in data["rows"]:
@@ -101,9 +112,7 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
         }
         base["tokens"] = (row.get("usage") or {}).get("total_tokens")
         if row["role"] == "H6" and row["prompt_sha256"] == _digest(DISCOVERY_H6):
-            answer = "unknown"
-            if row["passed"]:
-                answer = row["answer"] if "answer" in row else decision(row["text"])
+            answer = _answer(row)
             output.append(
                 {
                     **base,

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from itertools import groupby
 from pathlib import Path
@@ -122,6 +123,71 @@ class Matrix(BaseModel):
             return split_probe.freeze(self.models[0], self.w2_seed, self.variants)
         return channel.freeze(self.models[0], self.w2_seed, version, self.w2_repeat)
 
+    def _check_channel(self, relations: bool, version: str) -> None:
+        cases, formats = {
+            "turing": (["turing01"], turing.FORMATS),
+            "laws": (["laws01"], laws.FORMATS),
+            "coding": (coding_channel.CASES, coding_channel.FORMATS),
+            "order": (order_channel.CASES, order_channel.FORMATS),
+            "pool": (pool_channel.CASES, pool_channel.FORMATS),
+            "probe": (probe_channel.CASES, probe_channel.FORMATS),
+            "search": (search_channel.CASES, search_channel.FORMATS),
+            "direct": (direct_channel.CASES, direct_channel.FORMATS),
+            "routing": (routing_channel.CASES, routing_channel.FORMATS),
+            "close": (close_probe.CASES, close_probe.FORMATS),
+            "split": (split_probe.CASES, self.variants),
+            "read": (read_probe.CASES, read_probe.FORMATS),
+            "relations": (l2.CASES, l2.FORMATS),
+            "smoke": (channel.CASES, list(channel.FORMATS)),
+            "pilot": (channel.PILOT_CASES, channel.PILOT_FORMATS),
+            "hex": (["hex1", "hex2", "hex3"], ["ascii", "utf8"]),
+        }[self.w2_profile]
+        if (
+            len(self.models) != 1
+            or self.cases != cases
+            or self.variants != formats
+            or (
+                version != self.protocol()
+                and not (self.w2_profile == "smoke" and version == channel.V1)
+            )
+            or self.research
+            or self.single_field
+            or self.max_new_tokens
+            != (
+                768
+                if relations
+                or self.w2_profile
+                in {
+                    "read",
+                    "split",
+                    "close",
+                    "coding",
+                    "routing",
+                    "direct",
+                    "order",
+                    "pool",
+                    "probe",
+                    "search",
+                }
+                else 192
+            )
+        ):
+            raise ValueError("invalid_channel_plan")
+
+    def _live_steps(
+        self, version: str, identities: State | None
+    ) -> list[dict[str, str]]:
+        if (
+            version != live.PROTOCOL
+            or self.cases != ["live01"]
+            or self.variants != live.FORMATS
+            or self.research
+            or self.single_field
+            or not identities
+        ):
+            raise ValueError("invalid_live_plan")
+        return live.schedule(self.protocol_details(version, identities))
+
     def steps(
         self, version: str | None = None, identities: State | None = None
     ) -> list[dict[str, str]]:
@@ -145,65 +211,8 @@ class Matrix(BaseModel):
         if self.w2_seed is not None:
             version = version or self.protocol()
             if self.w2_profile == "live":
-                if (
-                    version != live.PROTOCOL
-                    or self.cases != ["live01"]
-                    or self.variants != live.FORMATS
-                    or self.research
-                    or self.single_field
-                    or not identities
-                ):
-                    raise ValueError("invalid_live_plan")
-                return live.schedule(self.protocol_details(version, identities))
-            cases, formats = {
-                "turing": (["turing01"], turing.FORMATS),
-                "laws": (["laws01"], laws.FORMATS),
-                "coding": (coding_channel.CASES, coding_channel.FORMATS),
-                "order": (order_channel.CASES, order_channel.FORMATS),
-                "pool": (pool_channel.CASES, pool_channel.FORMATS),
-                "probe": (probe_channel.CASES, probe_channel.FORMATS),
-                "search": (search_channel.CASES, search_channel.FORMATS),
-                "direct": (direct_channel.CASES, direct_channel.FORMATS),
-                "routing": (routing_channel.CASES, routing_channel.FORMATS),
-                "close": (close_probe.CASES, close_probe.FORMATS),
-                "split": (split_probe.CASES, self.variants),
-                "read": (read_probe.CASES, read_probe.FORMATS),
-                "relations": (l2.CASES, l2.FORMATS),
-                "smoke": (channel.CASES, list(channel.FORMATS)),
-                "pilot": (channel.PILOT_CASES, channel.PILOT_FORMATS),
-                "hex": (["hex1", "hex2", "hex3"], ["ascii", "utf8"]),
-            }[self.w2_profile]
-            if (
-                len(self.models) != 1
-                or self.cases != cases
-                or self.variants != formats
-                or (
-                    version != self.protocol()
-                    and not (self.w2_profile == "smoke" and version == channel.V1)
-                )
-                or self.research
-                or self.single_field
-                or self.max_new_tokens
-                != (
-                    768
-                    if relations
-                    or self.w2_profile
-                    in {
-                        "read",
-                        "split",
-                        "close",
-                        "coding",
-                        "routing",
-                        "direct",
-                        "order",
-                        "pool",
-                        "probe",
-                        "search",
-                    }
-                    else 192
-                )
-            ):
-                raise ValueError("invalid_channel_plan")
+                return self._live_steps(version, identities)
+            self._check_channel(relations, version)
             if version == split_probe.PROTOCOL:
                 return split_probe.schedule(self.models[0], self.w2_seed, self.variants)
             return channel.schedule(
@@ -259,6 +268,41 @@ class LanguageService:
                 return fingerprint([digest, prior["approval"]])
         return digest
 
+    def _limits(
+        self,
+        version: str,
+        matrix: Matrix,
+        steps: list[dict[str, str]],
+        done: int,
+        frozen: State,
+    ) -> State:
+        limits: State = {}
+        if version in (
+            coding_channel.PROTOCOL,
+            routing_channel.PROTOCOL,
+            order_channel.PROTOCOL,
+            pool_channel.PROTOCOL,
+            probe_channel.PROTOCOL,
+            search_channel.PROTOCOL,
+            direct_channel.PROTOCOL,
+        ):
+            budget = path_budget.summary(self.store.base, "ollama", matrix.models[0])
+            prefix = self._ticket_prefix(version, matrix.models[0], fingerprint(frozen))
+            limits = {
+                "ticket_prefix": prefix,
+                "budget": budget,
+                "blocked": coding_channel.blocked(
+                    budget, steps[done:], PARAMS.max_context_tokens
+                )
+                or path_budget.used_tickets(
+                    self.store.base,
+                    matrix.models[0],
+                    [prefix + "-" + s["id"] for s in steps[done:]],
+                    provider="ollama",
+                ),
+            }
+        return limits
+
     def preview(
         self,
         matrix: Matrix,
@@ -297,41 +341,18 @@ class LanguageService:
                     ]
                 ),
             }
-            if version == close_probe.PROTOCOL:
-                return adaptive.close_preview(self, frozen, steps, done)
-            if version == split_probe.PROTOCOL:
-                return adaptive.split_preview(self, frozen, steps, done)
-            if version == read_probe.PROTOCOL:
-                return adaptive.preview(self, frozen, steps, done)
-            limits: State = {}
-            if version in (
-                coding_channel.PROTOCOL,
-                routing_channel.PROTOCOL,
-                order_channel.PROTOCOL,
-                pool_channel.PROTOCOL,
-                probe_channel.PROTOCOL,
-                search_channel.PROTOCOL,
-                direct_channel.PROTOCOL,
-            ):
-                budget = path_budget.summary(
-                    self.store.base, "ollama", matrix.models[0]
-                )
-                prefix = self._ticket_prefix(
-                    version, matrix.models[0], fingerprint(frozen)
-                )
-                limits = {
-                    "ticket_prefix": prefix,
-                    "budget": budget,
-                    "blocked": coding_channel.blocked(
-                        budget, steps[done:], PARAMS.max_context_tokens
-                    )
-                    or path_budget.used_tickets(
-                        self.store.base,
-                        matrix.models[0],
-                        [prefix + "-" + s["id"] for s in steps[done:]],
-                        provider="ollama",
-                    ),
-                }
+            planners: dict[
+                str,
+                Callable[[LanguageService, State, list[dict[str, str]], int], State],
+            ] = {
+                close_probe.PROTOCOL: adaptive.close_preview,
+                split_probe.PROTOCOL: adaptive.split_preview,
+                read_probe.PROTOCOL: adaptive.preview,
+            }
+            planner = planners.get(version)
+            if planner:
+                return planner(self, frozen, steps, done)
+            limits = self._limits(version, matrix, steps, done, frozen)
             return {
                 **limits,
                 **frozen,
@@ -640,6 +661,79 @@ class LanguageService:
             if not result["messages"] and not result["error"]:
                 result["error"] = "invalid_map"
 
+    def _record(
+        self,
+        state: State,
+        step: dict[str, str],
+        result: State,
+        w2: bool,
+        parameters: GenerationParameters,
+        content: str,
+        i: int,
+    ) -> None:
+        if w2:
+            result["error"] = response_issue(
+                result["text"],
+                result["stop_reason"],
+                result["output_tokens"],
+                parameters.max_new_tokens,
+                result["input_tokens"],
+            )
+            result["original"] = channel.score(step, result)
+        else:
+            self._encode_sender(step, result)
+            result["error"] = local_issue(step, result, parameters.max_new_tokens)
+        state["results"][step["id"]] = {**result, "first_in_batch": i == 0}
+        state["done"] = len(state["results"])
+        if "versions" in state:
+            state["instructions"][result["prompt_sha256"]] = content
+            if not w2:
+                freeze_receipt(state, step, state["results"][step["id"]])
+        if self._blocking_error(state, result):
+            state.update(status="stopped", error=result["error"])
+        elif reached_limit(state, state["done"]):
+            state.update(status="stopped", error="research_limit_reached")
+
+    def _reserve(
+        self, state: State, step: dict[str, str], parameters: GenerationParameters
+    ) -> tuple[bool, str]:
+        probe = state["protocol"] in (
+            read_probe.PROTOCOL,
+            split_probe.PROTOCOL,
+            close_probe.PROTOCOL,
+            coding_channel.PROTOCOL,
+            order_channel.PROTOCOL,
+            pool_channel.PROTOCOL,
+            probe_channel.PROTOCOL,
+            search_channel.PROTOCOL,
+            direct_channel.PROTOCOL,
+            routing_channel.PROTOCOL,
+        )
+        ticket = (state.get("ticket_prefix") or state["digest"]) + "-" + step["id"]
+        if probe:
+            default_stage = "C" if state["protocol"] == split_probe.PROTOCOL else "B"
+            path_budget.reserve(
+                self.store.base,
+                "ollama",
+                step["model"],
+                step["stage"]
+                if state["protocol"]
+                in (
+                    close_probe.PROTOCOL,
+                    coding_channel.PROTOCOL,
+                    order_channel.PROTOCOL,
+                    pool_channel.PROTOCOL,
+                    probe_channel.PROTOCOL,
+                    search_channel.PROTOCOL,
+                    direct_channel.PROTOCOL,
+                    routing_channel.PROTOCOL,
+                )
+                else default_stage,
+                ticket,
+                parameters.max_context_tokens,
+            )
+        return probe, ticket
+
     async def _run_steps(
         self,
         state: State,
@@ -660,68 +754,11 @@ class LanguageService:
             if state["protocol"] == live.PROTOCOL:
                 msg = live.history(step, state["results"])
             content = instruction(step, msg, self.store.base.root)
-            probe = state["protocol"] in (
-                read_probe.PROTOCOL,
-                split_probe.PROTOCOL,
-                close_probe.PROTOCOL,
-                coding_channel.PROTOCOL,
-                order_channel.PROTOCOL,
-                pool_channel.PROTOCOL,
-                probe_channel.PROTOCOL,
-                search_channel.PROTOCOL,
-                direct_channel.PROTOCOL,
-                routing_channel.PROTOCOL,
-            )
-            ticket = (state.get("ticket_prefix") or state["digest"]) + "-" + step["id"]
-            if probe:
-                default_stage = (
-                    "C" if state["protocol"] == split_probe.PROTOCOL else "B"
-                )
-                path_budget.reserve(
-                    self.store.base,
-                    "ollama",
-                    step["model"],
-                    step["stage"]
-                    if state["protocol"]
-                    in (
-                        close_probe.PROTOCOL,
-                        coding_channel.PROTOCOL,
-                        order_channel.PROTOCOL,
-                        pool_channel.PROTOCOL,
-                        probe_channel.PROTOCOL,
-                        search_channel.PROTOCOL,
-                        direct_channel.PROTOCOL,
-                        routing_channel.PROTOCOL,
-                    )
-                    else default_stage,
-                    ticket,
-                    parameters.max_context_tokens,
-                )
+            probe, ticket = self._reserve(state, step, parameters)
             result = await asyncio.to_thread(
                 self._call, adapter, step, content, parameters
             )
-            if w2:
-                result["error"] = response_issue(
-                    result["text"],
-                    result["stop_reason"],
-                    result["output_tokens"],
-                    parameters.max_new_tokens,
-                    result["input_tokens"],
-                )
-                result["original"] = channel.score(step, result)
-            else:
-                self._encode_sender(step, result)
-                result["error"] = local_issue(step, result, parameters.max_new_tokens)
-            state["results"][step["id"]] = {**result, "first_in_batch": i == 0}
-            state["done"] = len(state["results"])
-            if "versions" in state:
-                state["instructions"][result["prompt_sha256"]] = content
-                if not w2:
-                    freeze_receipt(state, step, state["results"][step["id"]])
-            if self._blocking_error(state, result):
-                state.update(status="stopped", error=result["error"])
-            elif reached_limit(state, state["done"]):
-                state.update(status="stopped", error="research_limit_reached")
+            self._record(state, step, result, w2, parameters, content, i)
             if (
                 probe
                 and result["input_tokens"] is not None

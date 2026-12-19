@@ -9,32 +9,38 @@ Record = dict[str, Any]
 _PAIRS = (("A", "Ą"), ("Lodz", "Łódź"), ("07|Krakow", "07|Kraków"))
 
 
+def _pair_steps(model: str, i: int, j: int, text: str) -> list[dict[str, str]]:
+    steps = []
+    variant = "ascii" if text.isascii() else "utf8"
+    encoded = text.encode("utf-8").hex()
+    for offset in range(2):
+        encode = (i + j + offset) % 2 == 1
+        channel = "encode" if encode else "decode"
+        case = f"hex{i}"
+        steps.append(
+            {
+                "protocol": PROTOCOL,
+                "model": model,
+                "id": f"{case}-{variant}-{channel}",
+                "case": case,
+                "cluster": case,
+                "repeat": "1",
+                "variant": variant,
+                "channel": channel,
+                "role": "A" if encode else "B",
+                "source": "",
+                "payload": text if encode else encoded,
+                "key": encoded if encode else text,
+            }
+        )
+    return steps
+
+
 def schedule(model: str) -> list[dict[str, str]]:
     steps = []
     for i, pair in enumerate(_PAIRS, 1):
         for j, text in enumerate(pair):
-            variant = "ascii" if text.isascii() else "utf8"
-            encoded = text.encode("utf-8").hex()
-            for offset in range(2):
-                encode = (i + j + offset) % 2 == 1
-                channel = "encode" if encode else "decode"
-                case = f"hex{i}"
-                steps.append(
-                    {
-                        "protocol": PROTOCOL,
-                        "model": model,
-                        "id": f"{case}-{variant}-{channel}",
-                        "case": case,
-                        "cluster": case,
-                        "repeat": "1",
-                        "variant": variant,
-                        "channel": channel,
-                        "role": "A" if encode else "B",
-                        "source": "",
-                        "payload": text if encode else encoded,
-                        "key": encoded if encode else text,
-                    }
-                )
+            steps.extend(_pair_steps(model, i, j, text))
     return steps
 
 

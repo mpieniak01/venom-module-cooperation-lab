@@ -72,6 +72,20 @@ def compatible(matrix: Matrix, config: State) -> bool:
     )
 
 
+def _incomplete(state: State, check: State, batch: Matrix, matrix: Matrix) -> bool:
+    return (
+        state["digest"] != check["digest"]
+        or state["done"] != check["calls"]
+        or state["steps"] != batch.steps(identities=check["identities"])
+        or set(state["results"]) != {s["id"] for s in state["steps"]}
+        or any(
+            r.get("error")
+            and not (matrix.screen and r["error"] == "invalid_response_format")
+            for r in state["results"].values()
+        )
+    )
+
+
 def evidence(
     service: LanguageService, matrix: Matrix, *, exact: bool = False
 ) -> list[State]:
@@ -86,17 +100,7 @@ def evidence(
         batch = Matrix(**cfg)
         check = service.preview(batch)
         state = service.store.get(item["id"])
-        if (
-            state["digest"] != check["digest"]
-            or state["done"] != check["calls"]
-            or state["steps"] != batch.steps(identities=check["identities"])
-            or set(state["results"]) != {s["id"] for s in state["steps"]}
-            or any(
-                r.get("error")
-                and not (matrix.screen and r["error"] == "invalid_response_format")
-                for r in state["results"].values()
-            )
-        ):
+        if _incomplete(state, check, batch, matrix):
             continue
         service._verify_evidence(state, check)
         try:
