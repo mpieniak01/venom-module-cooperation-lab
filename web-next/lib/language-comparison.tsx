@@ -447,8 +447,7 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
     </>;
   }
   function renderModels(){
-    return <>
-        <div className="coop-controls">
+    return <div className="coop-controls">
           <label className="coop-setting">{t.researchLocal}
             <select className="coop-field" value={form.local} onChange={e=>edit({local:e.target.value,peer:form.peer===e.target.value?"":form.peer})}>
               <option value="">{t.choose}</option>
@@ -480,8 +479,7 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
           {form.online&&<label className="coop-setting">{t.compareUsd}
             <input inputMode="decimal" className="coop-field" value={form.usd} onInput={e=>edit({usd:e.currentTarget.value.replace(",",".")})}/>
           </label>}
-        </div>
-    </>;
+        </div>;
   }
   return <section style={{overflowWrap:"anywhere",minWidth:0}}>
     <h2>{t.compareNav}</h2>
