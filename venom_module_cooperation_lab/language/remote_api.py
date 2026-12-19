@@ -225,7 +225,8 @@ class _Endpoints:
             state.sal_remote_active = None
 
     async def stop_run(self, request: Request, campaign: Campaign) -> dict[str, bool]:
-        self.context(request)
+        # Check filesystem access off-loop, then signal the event on its owning loop.
+        await asyncio.to_thread(self.context, request)
         current = getattr(request.app.state, "sal_remote_active", None)
         if current is None or current[0] != campaign:
             raise LabError("campaign_not_active", 404)

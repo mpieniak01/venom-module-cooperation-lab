@@ -198,6 +198,10 @@ def _receipts(
         yield step, result
 
 
+def _missing_sender(source: str, results: dict[str, Record]) -> bool:
+    return bool(source) and source not in results
+
+
 def report(steps: list[dict[str, str]], results: dict[str, Record]) -> Record:
     """Only join complete triples. Actual spend includes B1 and unfinished rows."""
     rows: list[Record] = []
@@ -209,7 +213,7 @@ def report(steps: list[dict[str, str]], results: dict[str, Record]) -> Record:
         source = step["source"]
         if source and step["role"] == "B2":
             expected[source] += 1
-        if result is None or (source and source not in results):
+        if result is None or _missing_sender(source, results):
             continue
         key = tuple(step[k] for k in ("case", "sender", "receiver", "variant"))
         if step["variant"] == "recognition":
