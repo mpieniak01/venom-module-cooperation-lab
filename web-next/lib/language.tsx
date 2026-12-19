@@ -80,7 +80,7 @@ export function LanguageWorkspace({language}:{language:string}){
   const {hypothesis,setHypothesis,caps,history,run,config,plan,busy,error,running,edit,act,refresh}=useLanguageRun();
   const outcomes=run?.results && Object.values(run.results);
   const limit=config.max_new_tokens??192;
-  const locked=busy||running;
+  const locked=busy||(running&&!caps?.read_only);
   const models=caps?.models.filter(m=>m.can_run!==false)??[];
   const needsPair=hypothesis===1||hypothesis===7;
   const valid=(!needsPair||config.models.length===2) && config.cases.every(c=>config.variants.every(v=>compatible(c,v))) && caps?.ready && config.models.length && config.models.every(id=>models.some(m=>modelId(m)===id)) && config.cases.length && config.variants.length;

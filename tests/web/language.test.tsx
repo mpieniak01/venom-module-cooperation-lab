@@ -264,7 +264,7 @@ test("W1 groups local probes by hypothesis, supports ranges and resets previews 
     assert.ok(button("Sprawdź plan").disabled);
     await click(formats);
     assert.equal(count(),8);
-    for(const [h,n] of [[1,2],[2,3],[3,2],[4,4],[6,0],[7,5]]){
+    for(const [h,n] of [[1,3],[2,3],[3,2],[4,4],[6,0],[7,5]]){
       await choose(-1,String(h));
       assert.equal(count(),n);
       assert.equal(button("Sprawdź plan").disabled,h===1||h===7);

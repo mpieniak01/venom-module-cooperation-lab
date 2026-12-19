@@ -98,8 +98,30 @@ async def test_matrix_controls_and_idempotency(api, rig):
     assert (await client.post("runs", headers=KEY, json=wrong)).status_code == 409
     assert (await client.post(path + "/resume")).status_code == 409
     assert (await client.get("capabilities")).json()["runs"][0]["id"] == final["id"]
+    assert (await client.post(path + "/recover")).status_code == 409
     assert (await client.delete(path)).is_success
     assert not service.store.history()
+
+
+@pytest.mark.parametrize("reason", ["storage_full", "disk_space_low"])
+async def test_terminal_preserves_last_saved_receipt(api, monkeypatch, reason):
+    _, service, body = api
+    from venom_module_cooperation_lab.language.service import Start
+
+    state = service.start(Start(**body), "quota")
+    base = service.store.base
+    original = base._space
+
+    def full(reserve=0, *, reclaim=False):
+        if not reclaim:
+            raise LabError(reason, 507)
+        return original(reserve, reclaim=True)
+
+    monkeypatch.setattr(base, "_space", full)
+    await service.task
+    saved = service.store.get(state["id"])
+    assert saved["status"] == "failed" and saved["error"] == reason
+    assert saved["done"] == 0 and not saved["results"]
 
 
 async def test_stop_after_pending_receipt_and_resume(api, rig):
@@ -110,19 +132,25 @@ async def test_stop_after_pending_receipt_and_resume(api, rig):
     def block(*args):
         adapter = factory(*args)
         adapter.block = True
+        adapter.pause_timeout = None
         return adapter
 
     runner.adapter_factory = block
     rid = (await client.post("runs", headers=KEY, json=body)).json()["id"]
     path = "runs/" + rid
-    async with asyncio.timeout(2):
-        while not adapters or not adapters[0].entered.is_set():
-            await asyncio.sleep(0.005)
-    busy = await client.post("runs", headers={"Idempotency-Key": "other"}, json=body)
-    assert busy.status_code == 409
-    assert (await client.delete(path)).status_code == 409
-    assert (await client.post(path + "/stop")).json()["status"] == "stopping"
-    adapters[0].released.set()
+    try:
+        async with asyncio.timeout(2):
+            while not adapters or not adapters[0].entered.is_set():
+                await asyncio.sleep(0.005)
+        busy = await client.post(
+            "runs", headers={"Idempotency-Key": "other"}, json=body
+        )
+        assert busy.status_code == 409
+        assert (await client.delete(path)).status_code == 409
+        assert (await client.post(path + "/stop")).json()["status"] == "stopping"
+    finally:
+        for adapter in adapters:
+            adapter.released.set()
     await service.task
     state = service.store.get(rid)
     assert state["done"] == 1 and state["status"] == "stopped"
@@ -437,6 +465,7 @@ def test_hypothesis_direction_uses_saved_model_ids(monkeypatch):
     [
         ("Oto odpowiedź\n**1. Decyzja:** TAK, ponieważ", "tak"),
         ("1. Decyzja: TAK, pod warunkiem", "tak"),
+        ("1. Decyzja. TAK, pod warunkiem", "tak"),
         ("Decyzja: NIE", "nie"),
         ("2. Notacje: TAK", "unknown"),
         ("Zapis: TAK", "unknown"),

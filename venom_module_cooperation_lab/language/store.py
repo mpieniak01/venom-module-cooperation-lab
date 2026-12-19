@@ -118,6 +118,17 @@ class LanguageStore:
                     (state["status"], text, state["id"], OWNER),
                 )
 
+    def fail_last(self, rid: str, code: str) -> None:
+        base = self.base
+        base._access(OWNER, "language.save")
+        with base._lock, base._transaction("language.save", reclaim=True):
+            state = self.get(rid)
+            state.update(status="failed", error=code)
+            base._connection().execute(
+                "UPDATE language_runs SET status=?,state=? WHERE id=? AND owner=?",
+                ("failed", _json(state, base.limits.run_bytes), rid, OWNER),
+            )
+
     def delete(self, rid: str) -> None:
         with self.base._lock, self.base._transaction("language.delete", reclaim=True):
             if self.get(rid)["status"] in {"running", "stopping"}:

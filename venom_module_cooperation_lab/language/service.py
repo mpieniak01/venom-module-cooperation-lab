@@ -64,6 +64,7 @@ class LanguageService:
         self.active: State | None = None
         self.task: asyncio.Task[None] | None = None
         self.closed = False
+        self.pending_cleanup: tuple[Any, ModelAdapter] | None = None
 
     def models(self) -> list[State]:
         return [
@@ -181,13 +182,18 @@ class LanguageService:
                 if isinstance(exc, (LabError, RuntimeAdmissionError))
                 else ("language_execution_failed")
             )
-            if code == "payload_too_large":
+            if code in {"payload_too_large", "storage_full", "disk_space_low"}:
                 # Discard only the receipt that could not be persisted.
                 state = self.store.get(state["id"])
             state.update(status="failed", error=code)
         finally:
             self.active = None
-            self.store.save(state)
+            try:
+                self.store.save(state)
+            except LabError as exc:
+                if exc.code not in {"storage_full", "disk_space_low"}:
+                    raise
+                self.store.fail_last(state["id"], exc.code)
 
     async def _batch(
         self, state: State, model: str, steps: list[dict[str, str]], deadline: float
@@ -198,6 +204,7 @@ class LanguageService:
             run_id="language-" + state["id"],
             model=model,
         )
+        adapter = None
         try:
             adapter = self.runner.adapter_factory(model, lease)
             try:
@@ -248,7 +255,66 @@ class LanguageService:
                 await asyncio.to_thread(cleanup)
         finally:
             if not lease.release():
+                if adapter is not None:
+                    self.pending_cleanup = (lease, adapter)
                 raise LabError("runtime_not_quiescent")
+
+    async def recover_quiescent(self, rid: str) -> State:
+        from ..adapters.ollama import OllamaAdapter, backend_model_idle
+        from ..lifecycle import _quarantine_owner_is_gone
+
+        state = self.store.get(rid)
+        admission = self.runner.admission
+        runtime = admission.snapshot()
+        model = runtime.get("model")
+        identity = state["identities"].get(model, {})
+        artifact = identity.get("artifact")
+        if (
+            self.active
+            or self.closed
+            or runtime.get("owner") != "cooperation_lab"
+            or runtime.get("status") != "quarantined"
+            or runtime.get("active_operations") != 0
+            or runtime.get("engine") != "ollama"
+            or runtime.get("run_id") != "language-" + rid
+            or identity.get("provider") != "ollama"
+            or not isinstance(artifact, str)
+            or not artifact.strip()
+        ):
+            raise LabError("runtime_recovery_unavailable", 409)
+        if self.pending_cleanup:
+            lease, adapter = self.pending_cleanup
+            if (
+                not isinstance(adapter, OllamaAdapter)
+                or adapter.state().get("busy")
+                or not await asyncio.to_thread(adapter.reconcile_quiescence)
+                or not lease.recover(confirm_quiescent=adapter.is_quiescent)
+            ):
+                raise LabError("runtime_quiescence_unconfirmed", 409)
+            self.pending_cleanup = None
+        else:
+
+            def confirm() -> bool:
+                current = admission.snapshot()
+                return (
+                    _quarantine_owner_is_gone(current)
+                    and all(
+                        current.get(k) == runtime.get(k)
+                        for k in (
+                            "run_id",
+                            "model",
+                            "owner_pid",
+                            "owner_process_identity",
+                        )
+                    )
+                    and backend_model_idle(artifact)
+                )
+
+            if not _quarantine_owner_is_gone(runtime) or not await asyncio.to_thread(
+                admission.recover, confirm_quiescent=confirm
+            ):
+                raise LabError("runtime_quiescence_unconfirmed", 409)
+        return self.snapshot(rid)
 
     def _call(
         self,

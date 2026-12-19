@@ -154,9 +154,13 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
                 delay = getattr(state, "sal_next_free", 0.0) - loop.time()
                 if delay > 0:
                     await asyncio.sleep(delay)
-                if stop.is_set() or await request.is_disconnected():
-                    raise host.IsolatedNotSent(409, "campaign_stopped")
                 state.sal_next_free = loop.time() + 3.2
+            if stop.is_set() or await request.is_disconnected():
+                raise host.IsolatedNotSent(409, "campaign_stopped")
+            try:
+                store._space(reserve=store.limits.run_bytes)
+            except LabError as exc:
+                raise host.IsolatedNotSent(507, exc.code) from exc
             result: dict[str, Any] = await host.execute_isolated(**kwargs)
             # Finish accounting for this call before honoring STOP or a disconnect.
             if await request.is_disconnected():
@@ -179,6 +183,7 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
                         quote=host.quote_isolated,
                         execute=execute,
                         verify_limit=getattr(host, "verify_isolated_rate_limit", None),
+                        space=store._space,
                         stop=stop.is_set,
                         stage=stage,
                         approve_series=payload.stage == "series",

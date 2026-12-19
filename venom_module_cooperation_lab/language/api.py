@@ -5,6 +5,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Request, Response
 
+from ..errors import LabError
 from .cases import CASES
 from .protocol import VARIANTS
 from .remote_api import register as register_remote
@@ -108,7 +109,14 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
     async def resume(request: Request, rid: str) -> State:
         return (await refreshed(request)).resume(rid)
 
+    @router.post("/language/runs/{rid}/recover")
+    async def recover(request: Request, rid: str) -> State:
+        return await service(request).recover_quiescent(rid)
+
     @router.delete("/language/runs/{rid}")
     async def delete(request: Request, rid: str) -> dict[str, bool]:
-        service(request).store.delete(rid)
+        value = service(request)
+        if value.runner.admission.snapshot().get("run_id") == "language-" + rid:
+            raise LabError("runtime_busy", 409)
+        value.store.delete(rid)
         return {"deleted": True}

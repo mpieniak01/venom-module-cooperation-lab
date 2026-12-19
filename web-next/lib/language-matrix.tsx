@@ -7,7 +7,7 @@ type Matrix={cases:Task[];variants:string[]};
 const paired=["paired_map","paired_toon","paired_json"];
 const benchmark=["bench_en","bench_json","bench_toon","bench_tron","bench_csv"];
 const formats:Record<number,string[]>={
-  1:benchmark, 2:[...benchmark,"bench_map"], 3:["lib_json","lib_toon"],
+  1:[...benchmark,"bench_map"], 2:[...benchmark,"bench_map"], 3:["lib_json","lib_toon"],
   4:[...benchmark,"bench_map","lib_json","lib_toon"], 5:paired,
   6:["recognition"], 7:[...paired,"free","json","toon"]
 };

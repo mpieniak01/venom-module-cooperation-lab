@@ -60,10 +60,10 @@ def decode(fmt: str, text: str) -> list[dict[str, Any]]:
             raise ValueError("header")
         result = []
         for line in lines:
-            row = re.fullmatch(r"  ([a-z_]+),(.+)", line)
+            row = re.fullmatch(r'  ([a-z_]+|"[a-z_]+"),(.+)', line)
             if not row:
                 raise ValueError("record")
-            result.append(dict(key=row[1], value=json.loads(row[2])))
+            result.append(dict(key=row[1].strip('"'), value=json.loads(row[2])))
         return result
     match = re.fullmatch(
         r'class A: *key, *value\s+\{\s*"rows"\s*:\s*\[(.*)\]\s*\}', text, re.S

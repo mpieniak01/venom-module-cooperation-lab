@@ -425,6 +425,7 @@ def report_campaign(
             issue = failure[0]
     elif issue or any(_usd(r["cost_usd"]) > _usd(r["estimated_usd"]) for r in rows):
         status = "blocked"
+        issue = issue or "estimate_exceeded"
     elif len(rows) == plan["requests"]:
         status = "completed"
     elif len(rows) == plan["pilot_requests"] and all(r["pilot"] for r in rows):
@@ -463,7 +464,7 @@ def report_campaign(
         **_summary(rows),
         by_role={
             role: _summary([r for r in rows if r["role"] == role])
-            for role in (("H6",) if plan["rows"][0]["role"] == "H6" else ("B1", "B2"))
+            for role in dict.fromkeys(r["role"] for r in plan["rows"])
         },
         by_variant=[
             dict(
@@ -619,6 +620,8 @@ def _prepare(
             legacy["plan_hash"] = _legacy_hash(plan)
             if stage != "full" or not policy or json.loads(previous[0]) != legacy:
                 raise RemoteError("campaign_plan_changed")
+            if not resume_hash:
+                raise RemoteError("campaign_not_approved")
             # Preserve the original approval. Any guard below rolls this back.
             db.execute("CREATE TABLE prior_plan(data TEXT NOT NULL)")
             db.execute("INSERT INTO prior_plan VALUES (?)", previous)
@@ -626,6 +629,8 @@ def _prepare(
         if replace_429:
             if stage != "full" or not plan.get("reduced") or _replacement(db):
                 raise RemoteError("unresolved_request")
+            if not resume_hash:
+                raise RemoteError("campaign_not_approved")
             _replace_rate_limit(db, plan, campaign, replace_429, verify)
         if db.execute("SELECT 1 FROM calls WHERE result IS NULL").fetchone():
             raise RemoteError("unresolved_request")
@@ -702,6 +707,7 @@ async def run_campaign(
     b1_control: str | None = None,
     sender_probe: str | None = None,
     stage: str = "pilot",
+    space: Callable[[int], None] = lambda size: None,
     stop: Callable[[], bool] = lambda: False,
 ) -> Record:
     plan = await asyncio.to_thread(
@@ -739,6 +745,7 @@ async def run_campaign(
     if discovery:
         prompts[_digest(DISCOVERY_H6)] = DISCOVERY_H6
     path = _path(directory, campaign_id)
+    space(len(json.dumps(plan).encode()) + 32768)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if stage == "full" and not path.is_file():
         raise RemoteError("pilot_required")
@@ -766,6 +773,7 @@ async def run_campaign(
                 campaign_id,
                 key + ":replacement" if replacement and replacement[0] == key else key,
             )
+            space(16384)
             _reserve(db, key)
             try:
                 result = await execute(
@@ -802,10 +810,12 @@ async def run_campaign(
             ):
                 raise RemoteError("invalid_execution_receipt")
             cost = _usd(result["cost_usd"])
+            encoded = json.dumps(result, allow_nan=False)
+            space(len(encoded.encode()) + 8192)
             with db:
                 db.execute(
                     "UPDATE calls SET result=? WHERE id=?",
-                    (json.dumps(result, allow_nan=False), key),
+                    (encoded, key),
                 )
             if cost > _usd(row["estimated_usd"]):
                 raise RemoteError("estimate_exceeded")

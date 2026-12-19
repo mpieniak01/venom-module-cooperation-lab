@@ -18,7 +18,7 @@ from .store import LanguageStore, State
 def decision(text: str) -> str:
     # Only an explicit answer at the beginning of the decision section counts.
     match = re.search(
-        r"(?im)^[ \t]*\**(?:1[.)][ \t]*)?(?:decyzja:[* \t]*)?\**(TAK|NIE)\b", text
+        r"(?im)^[ \t]*\**(?:1[.)][ \t]*)?(?:decyzja[:.][* \t]*)?\**(TAK|NIE)\b", text
     )
     return match[1].lower() if match and match.start() < 100 else "unknown"
 
@@ -82,7 +82,8 @@ def local_rows(data: State, prompts: set[str]) -> list[State]:
                 **base,
                 role=role,
                 passed=valid and all(checks.values()),
-                values=valid and diagnostic(case, result["text"], patch=role == "B2"),
+                values=base["issue"] in (None, "invalid_response_format")
+                and diagnostic(case, result["text"], patch=role == "B2"),
             )
         )
     return output

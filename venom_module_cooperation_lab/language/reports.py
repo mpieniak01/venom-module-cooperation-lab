@@ -58,8 +58,16 @@ def _row(
     patch = b2.get("text", "")
     read_error = b1.get("error") or (None if interpretation.strip() else "empty_read")
     patch_error = b2.get("error") or (None if patch.strip() else "empty_patch")
-    read = {} if error or read_error else case.interpret(interpretation)
-    checks = {} if error or patch_error else case.grade(patch)
+    read = (
+        {}
+        if error or read_error not in (None, "invalid_response_format")
+        else case.interpret(interpretation)
+    )
+    checks = (
+        {}
+        if error or patch_error not in (None, "invalid_response_format")
+        else case.grade(patch)
+    )
     return {
         **{k: step[k] for k in ("case", "sender", "receiver", "variant", "source")},
         "message": message,
@@ -88,8 +96,8 @@ def _row(
         "patch_values": bool(checks) and diagnostic(case, patch, patch=True),
         "interpret_checks": read,
         "patch_checks": checks,
-        "understood": bool(read) and all(read.values()),
-        "passed": bool(checks) and all(checks.values()),
+        "understood": not read_error and bool(read) and all(read.values()),
+        "passed": not patch_error and bool(checks) and all(checks.values()),
         "error": error or read_error or patch_error,
         "errors": {"A": error, "B1": read_error, "B2": patch_error},
         "tokens": _cost(path),

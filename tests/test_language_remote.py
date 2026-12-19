@@ -150,6 +150,7 @@ async def test_uncertain(config, tmp_path, fault):
         await run_campaign(**{**opts, "execute": broken})
     report = report_campaign(directory=tmp_path, campaign_id="test")
     if fault == "price":
+        assert report["issue"] == "estimate_exceeded"
         assert report["status"] == "blocked" and report["cost_usd"] == "0.02"
         with pytest.raises(RemoteError, match="estimate_exceeded"):
             await run_campaign(**opts)
@@ -453,6 +454,11 @@ async def test_sender_record(config, fmt, answer):
 
     options["execute"] = reply
     result = await run_campaign(**options)
+    assert set(result["by_role"]) == {"A"}
+    if fmt == "toon":
+        assert all(
+            grade("queue", "bench_toon", answer.replace("zone,", '"zone",')).values()
+        )
     assert result["rows"][0]["passed"]
     evidence = report_campaign(
         directory=options["directory"], campaign_id="test", evidence=True
@@ -557,6 +563,13 @@ async def test_resume_legacy_reduced_with_new_approval(config):
             **{**opts, "approved_hash": legacy["plan_hash"]}, stage="full"
         )
     assert len(calls) == 1
+    from venom_module_cooperation_lab.language.remote import resume_quote
+
+    with pytest.raises(RemoteError, match="campaign_not_approved"):
+        await run_campaign(**opts, stage="full")
+    opts["approved_hash"] = resume_quote(opts["directory"], "test", plan, None)[
+        "plan_hash"
+    ]
     result = await run_campaign(**opts, stage="full")
     assert result["status"] == "completed"
     assert len(calls) == len({r["request_id"] for r in calls}) == 24
@@ -592,6 +605,9 @@ async def test_explicit_rate_limit_replacement(config):
         await run_campaign(**{**opts, "execute": limited}, stage="full")
     rid = calls[-1]["request_id"]
     opts.update(stage="full", replace_429=rid)
+    with pytest.raises(RemoteError, match="campaign_not_approved"):
+        await run_campaign(**opts)
+    opts["approved_hash"] = "invalid"
     with pytest.raises(RemoteError, match="openrouter_host_upgrade_required"):
         await run_campaign(**opts)
     opts["verify_limit"] = lambda **kwargs: None

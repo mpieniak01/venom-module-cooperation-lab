@@ -40,9 +40,11 @@ export default function CooperationLabPage() {
   const languageLink=useSyncExternalStore(subscribeHash,()=>["#w1-openrouter","#w1-hypotheses"].includes(window.location.hash),()=>false);
   const [selectedTab,setTab]=useState<Tab>();
   const tab=selectedTab??(languageLink?"language":"conversation");
+  const [languageOpened,setLanguageOpened]=useState(false);
   const [opened, setOpened] = useState(false);
   const page = texts(language);
   const selectTab = (value: Tab) => {
+    if (value === "language" || tab === "language") setLanguageOpened(true);
     if (value === "evaluation") setOpened(true);
     setTab(value);
   };
@@ -62,7 +64,7 @@ export default function CooperationLabPage() {
     </div>
     <div id="coop-panel-conversation" role="tabpanel" aria-labelledby="coop-tab-conversation" hidden={tab !== "conversation"}><ConversationWorkspace title={t.conversationTab}/></div>
     <div id="coop-panel-evaluation" role="tabpanel" aria-labelledby="coop-tab-evaluation" hidden={tab !== "evaluation"}>{opened && <EvaluationWorkspace language={language}/>}</div>
-    <div id="coop-panel-language" role="tabpanel" aria-labelledby="coop-tab-language" hidden={tab !== "language"}>{tab === "language" && <LanguageWorkspace language={language}/>}</div>
+    <div id="coop-panel-language" role="tabpanel" aria-labelledby="coop-tab-language" hidden={tab !== "language"}>{(languageOpened || tab === "language") && <LanguageWorkspace language={language}/>}</div>
   </div>;
 }
 

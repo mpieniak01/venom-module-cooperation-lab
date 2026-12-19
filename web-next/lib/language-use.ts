@@ -29,10 +29,16 @@ export function useLanguageRun() {
   const initialized=useRef(false);
   const [config,setConfig]=useState<Selection>({models:[],cases:[],variants:[]});
   const [run,storeRun]=useState<Run>();
+  const refreshSelection=useRef(false);
+  const selected=useRef<string|undefined>(undefined);
+  const revision=useRef(0);
+  const loadingActive=useRef(false);
   const [plan,setPlan]=useState<Plan>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   function setRun(snapshot?:Run){
+    revision.current++;
+    selected.current=snapshot?.id;
     storeRun(snapshot);
     if(snapshot)setCaps(prev=>{
       if(!prev)return prev;
@@ -65,14 +71,20 @@ export function useLanguageRun() {
           setConfig({models:[],cases:[task.id],variants});
         }
       }
-      const current=data.runs.find(item=>active(item.status));
-      if(current){
-        const snapshot=await read(current.id,signal);
-        if(!signal.aborted)setRun(snapshot);
+      const current=!data.read_only && data.runs.find(item=>active(item.status));
+      const id=current?current.id:refreshSelection.current?selected.current:undefined;
+      refreshSelection.current=false;
+      if(id){
+        const token=++revision.current;
+        loadingActive.current=!!current;
+        try{
+          const snapshot=await read(id,signal);
+          if(!signal.aborted&&token===revision.current)setRun(snapshot);
+        }finally{if(!signal.aborted)loadingActive.current=false;}
       }
     }
     load().catch(e=>{if(!signal.aborted)setError(failureCode(e));});
-    return ()=>controller.abort();
+    return ()=>{controller.abort();loadingActive.current=false;};
   },[version]);
 
   useEffect(()=>{
@@ -107,7 +119,10 @@ export function useLanguageRun() {
           setRun(undefined);
           setCaps(prev=>prev && {...prev,runs:prev.runs.filter(r=>r.id!==id)});
         }else if(action==="open"){
-          setRun(run?.id===id?undefined:await read(id));
+          if(loadingActive.current || (running&&!caps?.read_only))return;
+          const token=++revision.current;
+          const snapshot=run?.id===id?undefined:await read(id);
+          if(token===revision.current)setRun(snapshot);
           return;
         }else setRun(await request<Run>(runPath(id)+"/"+action,{method:"POST"}));
       }
@@ -115,7 +130,7 @@ export function useLanguageRun() {
     }catch(e){setError(failureCode(e));}
     finally{setBusy(false);}
   }
-  function refresh(){setError("");setCaps(undefined);setPlan(undefined);setVersion(v=>v+1);}
+  function refresh(){refreshSelection.current=true;setError("");setCaps(undefined);setPlan(undefined);setVersion(v=>v+1);}
   const saved=caps?.runs??[];
   const history=run&&!saved.some(r=>r.id===run.id)?[run,...saved]:saved;
   return {hypothesis,setHypothesis,caps,history,run,config,plan,busy,error,running,edit,act,refresh};
