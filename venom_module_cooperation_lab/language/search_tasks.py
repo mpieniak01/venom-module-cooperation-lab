@@ -104,14 +104,15 @@ def trace(key: str) -> dict[str, object]:
     if key == "utf8":
         return {"method": "direct"}
     before, probe, left = narrow(EXAMPLES[key])
-    return dict(
-        method="local" if len(left) > 1 else "adaptive" if probe else "unique",
-        total=len(CANDIDATES),
-        initial=len(before),
-        probe=list(probe) if probe else None,
-        remaining=len(left),
-        candidates=list(left),
-    )
+    method = "adaptive" if probe else "unique"
+    return {
+        "method": "local" if len(left) > 1 else method,
+        "total": len(CANDIDATES),
+        "initial": len(before),
+        "probe": list(probe) if probe else None,
+        "remaining": len(left),
+        "candidates": list(left),
+    }
 
 
 def passed(key: str, text: str) -> bool:

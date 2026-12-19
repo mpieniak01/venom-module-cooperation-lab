@@ -17,17 +17,17 @@ def verdict(
 ) -> dict[str, str]:
     value = validator(task, text)
     if value is None:
-        return dict(action="escalate", reason="contract", text="")
+        return {"action": "escalate", "reason": "contract", "text": ""}
     if value == text:
-        return dict(action="accept", reason="valid", text=value)
-    return dict(action="repair", reason="normalized", text=value)
+        return {"action": "accept", "reason": "valid", "text": value}
+    return {"action": "repair", "reason": "normalized", "text": value}
 
 
 def measure(task: str) -> State:
     start = time.perf_counter()
     answer = coding_tasks.baseline(task)
     seconds = time.perf_counter() - start
-    return dict(passed=coding_tasks.passed(task, answer), seconds=seconds)
+    return {"passed": coding_tasks.passed(task, answer), "seconds": seconds}
 
 
 def strategies(rows: list[State]) -> list[State]:
@@ -39,14 +39,14 @@ def strategies(rows: list[State]) -> list[State]:
         usd = sum(
             (Decimal(a["cost_usd"]) for a in calls if "cost_usd" in a), Decimal(0)
         )
-        return dict(
-            name=name,
-            passed=wins,
-            total=len(rows),
-            seconds=round(seconds, 7),
-            calls=len(calls),
-            usd=str(usd),
-        )
+        return {
+            "name": name,
+            "passed": wins,
+            "total": len(rows),
+            "seconds": round(seconds, 7),
+            "calls": len(calls),
+            "usd": str(usd),
+        }
 
     def duration(batch: list[State]) -> float:
         return sum(a["seconds"] + a["validation_ms"] / 1000 for a in batch)

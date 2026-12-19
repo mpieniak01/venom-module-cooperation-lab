@@ -26,7 +26,7 @@ def matrices(goal: str, models: list[str]) -> list[Matrix]:
     batches = []
     for model in models:
         request = campaign.Campaign.model_validate(
-            dict(goal=goal, model=model, budget=120)
+            {"goal": goal, "model": model, "budget": 120}
         )
         matrix = campaign.target(request)
         if goal == "exchange":
@@ -44,12 +44,12 @@ def _exchange(report: State, batch: Matrix) -> State:
         or {(r["case"], r["variant"]) for r in rows} != expected
     ):
         return {}
-    return dict(
-        planned=len(rows),
-        understood=sum(r["understood"] for r in rows),
-        passed=sum(r["passed"] for r in rows),
-        joint=sum(r["understood"] and r["passed"] for r in rows),
-    )
+    return {
+        "planned": len(rows),
+        "understood": sum(r["understood"] for r in rows),
+        "passed": sum(r["passed"] for r in rows),
+        "joint": sum(r["understood"] and r["passed"] for r in rows),
+    }
 
 
 def _judge(report: State, model: str) -> State:
@@ -83,11 +83,11 @@ def _metrics(goal: str, batch: Matrix, snapshot: State, model: str) -> State:
         return _judge(report, model)
     elif goal == "channel":
         channels = [r["channels"] for r in report["channel"]]
-        values = dict(
-            planned=sum(c["pair"]["planned"] for c in channels),
-            pair=sum(c["pair"]["passed"] for c in channels),
-            reference=sum(c["reference"]["passed"] for c in channels),
-        )
+        values = {
+            "planned": sum(c["pair"]["planned"] for c in channels),
+            "pair": sum(c["pair"]["passed"] for c in channels),
+            "reference": sum(c["reference"]["passed"] for c in channels),
+        }
     elif goal == "laws":
         counts = report["laws"]["overall"]
         values = {
@@ -124,11 +124,11 @@ def decision(goal: str, models: list[str], snapshots: list[State]) -> State:
         snapshot = snapshots[slot] if slot < len(snapshots) else {}
         sides.append(_metrics(goal, batches[slot], snapshot, model))
     first, second = sides
-    return dict(
-        recommendation=_recommend(goal, first, second),
-        metrics=[
-            dict(key=k, first=first.get(k), second=second.get(k))
+    return {
+        "recommendation": _recommend(goal, first, second),
+        "metrics": [
+            {"key": k, "first": first.get(k), "second": second.get(k)}
             for k in first | second
         ],
-        limitation=goal,
-    )
+        "limitation": goal,
+    }

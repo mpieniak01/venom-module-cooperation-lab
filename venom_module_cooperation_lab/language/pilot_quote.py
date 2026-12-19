@@ -5,7 +5,7 @@ from decimal import ROUND_CEILING, Decimal
 
 from ..storage import LabStore
 from . import l2, path_budget, read_probe, remote_path, split_probe
-from .remote import Record, RemoteError, _digest, _usd
+from .remote import Record, RemoteError, _digest, _usd, receipt_id
 
 MODELS = ("qwen/qwen4-35b-a3b", "openai/gpt-oss-120b")
 SEED = 20261224
@@ -16,13 +16,13 @@ def _steps(model: str, csv: bool) -> list[remote_path.Step]:
     steps = []
     for n, key in enumerate(keys[:4]):
         for fmt in ("en", "kv") if n % 2 == 0 else ("kv", "en"):
-            data = dict(key=key, variant=fmt, role="B", channel="reference")
+            data = {"key": key, "variant": fmt, "role": "B", "channel": "reference"}
             prompt = l2.render(data, "") if n else read_probe.render(data, "")
             steps.append(
                 remote_path.Step(model, "C" if n else "B", f"r2d-v1-{n}-{fmt}", prompt)
             )
     if csv:
-        data = dict(key=keys[4], variant="csv", task="route_only")
+        data = {"key": keys[4], "variant": "csv", "task": "route_only"}
         steps.append(
             remote_path.Step(model, "D", "r2d-v1-csv", split_probe.render(data, ""))
         )
@@ -46,15 +46,26 @@ def next_action(passed: list[bool], *, csv: bool = False) -> str:
     return "diagnose_csv" if csv and len(passed) == 8 else "complete"
 
 
-def quote(model: str, store: LabStore | None = None, *, csv: bool = False) -> Record:
+def quote(
+    model: str,
+    store: LabStore | None = None,
+    *,
+    csv: bool = False,
+    evidence: list[Record] | None = None,
+) -> Record:
     """Non-binding preview. Requote and check actual shared budget before dispatch."""
     if model not in MODELS:
         raise RemoteError("invalid_pilot_model")
-    steps = _steps(model, csv)
+    prefix = evidence or []
+    if prefix and not review(model, prefix)["next_ticket"]:
+        raise RemoteError("pilot_already_stopped")
+    steps = _steps(model, csv)[len(prefix) :]
+    if store and path_budget.used_tickets(store, model, [s.ticket for s in steps]):
+        raise RemoteError("path_ticket_used")
     offers = [
         dict(ticket=s.ticket, stage=s.stage, **remote_path.quote_step(s)) for s in steps
     ]
-    if len({o["provider"] for o in offers}) != 1:
+    if len({o["provider"] for o in offers + prefix}) != 1:
         raise RemoteError("unstable_route")
     amounts = [
         _usd(o["estimated_usd"]).quantize(Decimal("1e-12"), rounding=ROUND_CEILING)
@@ -70,6 +81,7 @@ def quote(model: str, store: LabStore | None = None, *, csv: bool = False) -> Re
         if (
             budget["pending"]
             or budget["blocked"]
+            or budget["usd"] >= budget["max_usd"]
             or _usd(str(budget["usd"])) + maximum > Decimal("0.10")
             or tokens + budget["tokens"] > budget["max_tokens"]
             or any(
@@ -78,19 +90,21 @@ def quote(model: str, store: LabStore | None = None, *, csv: bool = False) -> Re
             )
         ):
             raise RemoteError("pilot_budget_exhausted")
-    result = dict(
-        model=model,
-        provider=offers[0]["provider"],
-        seed=SEED,
-        offers=offers,
-        calls=len(offers),
-        read_usd=str(sum(amounts[:2])),
-        maximum_usd=str(maximum),
-        max_tokens=tokens,
-        budget_checked=store is not None,
-        retries=0,
-        csv=csv,
-    )
+    result = {
+        "model": model,
+        "provider": offers[0]["provider"],
+        "seed": SEED,
+        "offers": offers,
+        "calls": len(offers),
+        "read_usd": str(sum(amounts[: max(0, 2 - len(prefix))])),
+        "maximum_usd": str(maximum),
+        "max_tokens": tokens,
+        "budget_checked": store is not None,
+        "retries": 0,
+        "csv": csv,
+    }
+    if prefix:
+        result["prefix_digest"] = _digest(prefix)
     return dict(result, digest=_digest(result))
 
 
@@ -112,17 +126,17 @@ def review(model: str, evidence: list[Record]) -> Record:
             receipt.get("model") != model
             or not provider
             or receipt.get("provider") != provider
-            or receipt.get("receipt_id") != _digest(["r2b-v1", model, step.ticket])[:32]
+            or receipt.get("receipt_id") != receipt_id(model, step.ticket)
             or receipt.get("error")
             or not receipt.get("text")
         ):
             raise RemoteError("invalid_pilot_evidence")
-        case = dict(
-            key=keys[i // 2],
-            variant=step.ticket.rsplit("-", 1)[1],
-            role="B",
-            channel="reference",
-        )
+        case = {
+            "key": keys[i // 2],
+            "variant": step.ticket.rsplit("-", 1)[1],
+            "role": "B",
+            "channel": "reference",
+        }
         grade = (read_probe if i < 2 else l2).score(case, receipt)
         grades.append(dict(ticket=step.ticket, **grade))
         passed.append(grade["passed"])
@@ -132,4 +146,4 @@ def review(model: str, evidence: list[Record]) -> Record:
         if action in {"stop_read", "stop_both_failed", "complete"}
         else steps[len(passed)].ticket
     )
-    return dict(action=action, next_ticket=ticket, grades=grades)
+    return {"action": action, "next_ticket": ticket, "grades": grades}

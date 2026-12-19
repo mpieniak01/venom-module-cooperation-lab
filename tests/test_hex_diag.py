@@ -22,7 +22,8 @@ def test_independent_paired_hex_inputs():
         assert hex_diag.score(step, {"text": response})["passed"]
         assert not hex_diag.score(step, {"text": "wrong"})["passed"]
         failed = hex_diag.score(step, {"text": response, "error": "timeout"})
-        assert failed["issue"] == "timeout" and not failed["passed"]
+        assert failed["issue"] == "timeout"
+        assert not failed["passed"]
 
 
 def test_hex_grading_and_partial_report():
@@ -39,7 +40,8 @@ def test_hex_grading_and_partial_report():
         row = dict(text=step["key"], input_tokens=8, output_tokens=2)
         results[step["id"]] = dict(**row, original=hex_diag.score(step, row))
     report = hex_diag.report(steps, results)
-    assert report["complete"] and report["actual_tokens"] == 120
+    assert report["complete"]
+    assert report["actual_tokens"] == 120
     assert len(report["hex_diagnostic"]) == 4
     for group in report["hex_diagnostic"]:
         assert group["scorable"] == group["passed"] == group["planned"] == 3
@@ -47,5 +49,6 @@ def test_hex_grading_and_partial_report():
     results.pop(a["id"])
     results[b["id"]]["output_tokens"] = None
     partial = hex_diag.report(steps, results)
-    assert not partial["complete"] and partial["actual_tokens"] is None
+    assert not partial["complete"]
+    assert partial["actual_tokens"] is None
     assert partial["hex_diagnostic"][0]["attempted"] == 2

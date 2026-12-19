@@ -14,75 +14,75 @@ def schedule(model: str, seed: int) -> list[dict[str, str]]:
     if seed != 14:
         raise ValueError("invalid_coding_seed")
     return [
-        dict(
-            protocol=PROTOCOL,
-            model=model,
-            id=f"coding01-{task}",
-            case=CASES[0],
-            cluster=task,
-            repeat="1",
-            variant=FORMATS[0],
-            task=task,
-            stage=stage,
-            channel="reference",
-            role="B",
-            source="",
-        )
+        {
+            "protocol": PROTOCOL,
+            "model": model,
+            "id": f"coding01-{task}",
+            "case": CASES[0],
+            "cluster": task,
+            "repeat": "1",
+            "variant": FORMATS[0],
+            "task": task,
+            "stage": stage,
+            "channel": "reference",
+            "role": "B",
+            "source": "",
+        }
         for task, stage in zip(coding_tasks.TASKS, "BBCC", strict=True)
     ]
 
 
 def freeze(model: str, seed: int) -> Record:
-    return dict(
-        version=PROTOCOL,
-        mode="development",
-        profile="Diagnostic",
-        seed=seed,
-        population=dict(models=[model], cases=CASES.copy()),
-        hypothesis="R14",
-        repeats=1,
-        baseline="baseline",
-        exploratory=["local", "repair", "escalate"],
-        metric="functional_pass",
-        unit="task",
-        controls=["reference"],
-        qualification=dict(tasks=list(coding_tasks.TASKS), exact=True),
-        stop=dict(
-            manual=True,
-            timeout_seconds=LOCAL_SECONDS,
-            max_calls=len(coding_tasks.TASKS),
-            policy="infrastructure_or_truncation",
-        ),
-    )
+    return {
+        "version": PROTOCOL,
+        "mode": "development",
+        "profile": "Diagnostic",
+        "seed": seed,
+        "population": {"models": [model], "cases": CASES.copy()},
+        "hypothesis": "R14",
+        "repeats": 1,
+        "baseline": "baseline",
+        "exploratory": ["local", "repair", "escalate"],
+        "metric": "functional_pass",
+        "unit": "task",
+        "controls": ["reference"],
+        "qualification": {"tasks": list(coding_tasks.TASKS), "exact": True},
+        "stop": {
+            "manual": True,
+            "timeout_seconds": LOCAL_SECONDS,
+            "max_calls": len(coding_tasks.TASKS),
+            "policy": "infrastructure_or_truncation",
+        },
+    }
 
 
-def render(step: Record, message: str) -> str:
+def render(step: Record, _message: str) -> str:
     return coding_tasks.TASKS[step["task"]]
 
 
 def score(step: Record, receipt: Record) -> Record:
     issue = receipt.get("error")
     ok = not issue and coding_tasks.passed(step["task"], receipt["text"])
-    return dict(
-        checks=dict(functional=ok),
-        passed=ok,
-        issue=issue or (None if ok else "incorrect"),
-    )
+    return {
+        "checks": {"functional": ok},
+        "passed": ok,
+        "issue": issue or (None if ok else "incorrect"),
+    }
 
 
 def report(steps: list[Record], results: Record) -> Record:
-    return dict(
-        coding=[
+    return {
+        "coding": [
             dict(task=s["task"], **results[s["id"]]["original"])
             for s in steps
             if s["id"] in results
         ],
-        complete=results.keys() == {s["id"] for s in steps},
-        descriptive_only=True,
-        rows=[],
-        groups=[],
-        recognition=[],
-    )
+        "complete": results.keys() == {s["id"] for s in steps},
+        "descriptive_only": True,
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }
 
 
 def blocked(budget: Record, remaining: list[dict[str, str]], context: int) -> bool:

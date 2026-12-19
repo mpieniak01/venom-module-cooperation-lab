@@ -63,35 +63,35 @@ def passed(key: str, text: str) -> bool:
 
 
 def qualification() -> State:
-    return dict(
-        codes=CODES,
-        policies={
+    return {
+        "codes": CODES,
+        "policies": {
             key: [
-                dict(
-                    policy=p,
-                    trace=pool_tasks.trace(key, p),
-                    solution=pool_tasks.solve(key, p),
-                )
+                {
+                    "policy": p,
+                    "trace": pool_tasks.trace(key, p),
+                    "solution": pool_tasks.solve(key, p),
+                }
                 for p in POLICIES
             ]
             for key in pool_tasks.TASKS
         },
-    )
+    }
 
 
 def _answer(key: str, fmt: str, receipt: State) -> State:
     task = f"{key}_{fmt}"
     text = receipt["text"]
     accepted = validate(task, text) is not None
-    return dict(
-        format=fmt,
-        valid=decode(fmt, text) is not None,
-        accepted=accepted,
-        passed=accepted and passed(task, text),
-        seconds=receipt["seconds"],
-        input_tokens=receipt["input_tokens"],
-        output_tokens=receipt["output_tokens"],
-    )
+    return {
+        "format": fmt,
+        "valid": decode(fmt, text) is not None,
+        "accepted": accepted,
+        "passed": accepted and passed(task, text),
+        "seconds": receipt["seconds"],
+        "input_tokens": receipt["input_tokens"],
+        "output_tokens": receipt["output_tokens"],
+    }
 
 
 def _policy(key: str, item: State) -> State:
@@ -112,18 +112,18 @@ def metrics(receipts: State) -> State:
             if policies[-1]["passed"] is not None
             else [_answer(key, fmt, receipts[f"{key}_{fmt}"]) for fmt in FORMATS]
         )
-        rows.append(dict(task=key, policies=policies, answers=answers))
+        rows.append({"task": key, "policies": policies, "answers": answers})
     pools = []
     for i, policy in enumerate(POLICIES):
         decisions = [row["policies"][i] for row in rows]
         pools.append(
-            dict(
-                policy=policy,
-                solved=sum(d["passed"] is not None for d in decisions),
-                correct=sum(d["passed"] is True for d in decisions),
-                wrong=sum(d["passed"] is False for d in decisions),
-                expanded=sum(d["expanded"] for d in decisions),
-            )
+            {
+                "policy": policy,
+                "solved": sum(d["passed"] is not None for d in decisions),
+                "correct": sum(d["passed"] is True for d in decisions),
+                "wrong": sum(d["passed"] is False for d in decisions),
+                "expanded": sum(d["expanded"] for d in decisions),
+            }
         )
     formats = []
     for fmt in FORMATS:
@@ -146,11 +146,11 @@ def metrics(receipts: State) -> State:
                 final=pools[-1]["correct"] + totals["passed"],
             )
         )
-    return dict(
-        rows=rows,
-        pools=pools,
-        formats=formats,
-        algorithm=pools[-1]["solved"],
-        local_calls=len(receipts),
-        codes=CODES,
-    )
+    return {
+        "rows": rows,
+        "pools": pools,
+        "formats": formats,
+        "algorithm": pools[-1]["solved"],
+        "local_calls": len(receipts),
+        "codes": CODES,
+    }

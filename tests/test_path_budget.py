@@ -27,8 +27,10 @@ def test_shared_pending_and_restart(base):
     base.close()
     base.open()
     current = summary(base, OR, "m")
-    assert current["calls"] == 1 and current["tokens"] == 8192
-    assert current["pending"] and current["usd"] == 0.08
+    assert current["calls"] == 1
+    assert current["tokens"] == 8192
+    assert current["pending"]
+    assert current["usd"] == 0.08
     with pytest.raises(LabError, match="pending"):
         reserve(base, OR, "m", "C", "other", 10, 0)
     with pytest.raises(LabError, match="ticket_missing"):
@@ -130,7 +132,8 @@ def test_r13_validation(tmp_path):
     ):
         assert validate(prompt, canonical)["action"] == "accept"
         result = validate(prompt, raw)
-        assert result["action"] == "repair" and result["text"] == canonical
+        assert result["action"] == "repair"
+        assert result["text"] == canonical
     changed = workers.replace("index,8", "index,4")
     assert validate(changed, "4 4 2")["action"] == "repair"
     assert validate(changed, "4 8 2")["reason"] == "mismatch"
@@ -157,3 +160,34 @@ def test_r13_validation(tmp_path):
         workers.replace("key,value", "bad"),
     ):
         assert validate(prompt, "4 8 2")["reason"] == "contract"
+
+
+def test_rejected_receipt_survives_restart(base):
+    import json
+
+    from venom_module_cooperation_lab.language import remote_path
+
+    step = remote_path.Step("m", "B", "first", "prompt")
+    reserve(base, OR, "m", "B", "first", 8192, "0.01")
+    receipt = dict(
+        model="m",
+        provider="p",
+        confirmed_model=True,
+        confirmed_provider=True,
+        receipt_id="r",
+        text="partial",
+        finish_reason="length",
+        cost_usd="0.001",
+        usage=dict(prompt_tokens=5, completion_tokens=8),
+    )
+    with pytest.raises(remote_path.RemoteError, match="token_limit"):
+        remote_path._settle(base, step, receipt, "r", "p")
+    base.close()
+    base.open()
+    assert summary(base, OR, "m")["usd"] == 0.001
+    row = (
+        base._connection()
+        .execute("SELECT evidence FROM language_rejected_v1")
+        .fetchone()
+    )
+    assert json.loads(row[0])["receipt"] == receipt

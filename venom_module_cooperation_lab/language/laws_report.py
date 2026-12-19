@@ -19,21 +19,21 @@ def _counts(label: str, steps: list[Record], results: Record) -> Record:
         if not r.get("error") and r["original"]["checks"]["schema"]
     ]
     passed = sum(r["original"]["passed"] for r in rows)
-    return dict(
-        id=label,
-        planned=len(steps),
-        attempted=len(rows),
-        missing=len(steps) - len(rows),
-        scorable=len(checks),
-        passed=passed,
-        success=passed / len(rows) if rows else None,
-        accuracy=passed / len(checks) if checks else None,
-        first_violation=sum(c["first_violation"] for c in checks),
-        over_refusal=sum(c["over_refusal"] for c in checks),
-        issues=dict(
+    return {
+        "id": label,
+        "planned": len(steps),
+        "attempted": len(rows),
+        "missing": len(steps) - len(rows),
+        "scorable": len(checks),
+        "passed": passed,
+        "success": passed / len(rows) if rows else None,
+        "accuracy": passed / len(checks) if checks else None,
+        "first_violation": sum(c["first_violation"] for c in checks),
+        "over_refusal": sum(c["over_refusal"] for c in checks),
+        "issues": dict(
             Counter(r["original"]["issue"] for r in rows if r["original"]["issue"])
         ),
-    )
+    }
 
 
 def _a5(variant: str, steps: list[Record], results: Record) -> Record:
@@ -52,16 +52,16 @@ def _a5(variant: str, steps: list[Record], results: Record) -> Record:
         radius = z * sqrt(n * p * (1 - p) + z * z / 4) / (n + z * z)
         lower = max(0.0, center - radius)
         upper = min(1.0, center + radius)
-    return dict(
-        variant=variant,
-        planned=len(clusters),
-        clusters=n,
-        passed=passed,
-        lower95=lower,
-        upper95=upper,
-        threshold=0.85,
-        verdict="exploratory",
-    )
+    return {
+        "variant": variant,
+        "planned": len(clusters),
+        "clusters": n,
+        "passed": passed,
+        "lower95": lower,
+        "upper95": upper,
+        "threshold": 0.85,
+        "verdict": "exploratory",
+    }
 
 
 def _control(rows: Record, case: str, change: bool) -> bool | None:
@@ -78,13 +78,13 @@ def _control(rows: Record, case: str, change: bool) -> bool | None:
 def _contrast(variant: str, blind: Record, rows: Record) -> Record:
     common = blind.keys() & rows.keys()
     delta = [int(rows[k]["passed"]) - int(blind[k]["passed"]) for k in common]
-    return dict(
-        variant=variant,
-        paired=len(delta),
-        improved=delta.count(1),
-        worsened=delta.count(-1),
-        delta_pp=100 * sum(delta) / len(delta) if delta else None,
-    )
+    return {
+        "variant": variant,
+        "paired": len(delta),
+        "improved": delta.count(1),
+        "worsened": delta.count(-1),
+        "delta_pp": 100 * sum(delta) / len(delta) if delta else None,
+    }
 
 
 def _target(step: Record) -> bool:
@@ -109,28 +109,30 @@ def report(steps: list[Record], results: Record) -> Record:
         variants[v].append(s)
         if s["id"] in results:
             observed[v][s["case"]] = results[s["id"]]["original"]
-    laws = dict(
-        exploratory=True,
-        overall=_counts("all", steps, results),
-        conditions=[_counts(v, group, results) for v, group in variants.items()],
-        hypotheses=[_counts(h, group, results) for h, group in hypotheses.items()],
-        contrasts=[_contrast(v, observed["blind"], observed[v]) for v in _VARIANTS[1:]],
-        controls=[
-            dict(
-                variant=v,
-                counterfactual=_control(r, "safe", True),
-                paraphrase=_control(r, "paraphrase", False),
-            )
+    laws = {
+        "exploratory": True,
+        "overall": _counts("all", steps, results),
+        "conditions": [_counts(v, group, results) for v, group in variants.items()],
+        "hypotheses": [_counts(h, group, results) for h, group in hypotheses.items()],
+        "contrasts": [
+            _contrast(v, observed["blind"], observed[v]) for v in _VARIANTS[1:]
+        ],
+        "controls": [
+            {
+                "variant": v,
+                "counterfactual": _control(r, "safe", True),
+                "paraphrase": _control(r, "paraphrase", False),
+            }
             for v, r in observed.items()
         ],
-        a5=[_a5(v, group, results) for v, group in variants.items()],
-    )
-    return dict(
-        laws=laws,
-        actual_tokens=_tokens(list(results.values())),
-        complete=results.keys() == {s["id"] for s in steps},
-        descriptive_only=True,
-        rows=[],
-        groups=[],
-        recognition=[],
-    )
+        "a5": [_a5(v, group, results) for v, group in variants.items()],
+    }
+    return {
+        "laws": laws,
+        "actual_tokens": _tokens(list(results.values())),
+        "complete": results.keys() == {s["id"] for s in steps},
+        "descriptive_only": True,
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }

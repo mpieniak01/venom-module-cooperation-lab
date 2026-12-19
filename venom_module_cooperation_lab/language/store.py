@@ -45,7 +45,7 @@ class LanguageStore:
                 (OWNER, model),
             )
             return [
-                dict(id=row["id"], config=json.loads(row["config"])) for row in rows
+                {"id": row["id"], "config": json.loads(row["config"])} for row in rows
             ]
 
     def history(self, *, with_names: bool = False) -> list[State]:

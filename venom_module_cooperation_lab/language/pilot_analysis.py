@@ -39,7 +39,8 @@ def paired(rows: list[Record]) -> Record:
         raise ValueError("complete_verified_pilot_required")
     clusters = []
     stability = {
-        fmt: dict(all_passed=0, mixed=0, distinct_outputs=0) for fmt in PILOT_FORMATS
+        fmt: {"all_passed": 0, "mixed": 0, "distinct_outputs": 0}
+        for fmt in PILOT_FORMATS
     }
     for case in PILOT_CASES:
         totals = []
@@ -70,17 +71,17 @@ def paired(rows: list[Record]) -> Record:
     rng = random.Random(42)
     draws = [_delta(rng.choices(clusters, k=len(clusters))) for _ in range(10000)]
     diff, saving = _delta(clusters)
-    return dict(
-        cases=len(clusters),
-        stability=stability,
-        json_minus_en_pp=diff,
-        paired_interval_pp=_interval([d for d, _ in draws]),
-        json_saving_pct=saving,
-        paired_interval_pct=_interval([s for _, s in draws]),
-        resamples=len(draws),
-        seed=42,
-        descriptive_only=True,
-    )
+    return {
+        "cases": len(clusters),
+        "stability": stability,
+        "json_minus_en_pp": diff,
+        "paired_interval_pp": _interval([d for d, _ in draws]),
+        "json_saving_pct": saving,
+        "paired_interval_pct": _interval([s for _, s in draws]),
+        "resamples": len(draws),
+        "seed": 42,
+        "descriptive_only": True,
+    }
 
 
 if __name__ == "__main__":

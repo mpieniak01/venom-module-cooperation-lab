@@ -1,8 +1,9 @@
 """W2 channel experiments. Only render() constructs input for a fresh model session."""
 
 import json
-import random
 import re
+from collections.abc import Callable
+from itertools import chain
 from typing import Any
 
 from ..errors import LabError
@@ -55,54 +56,99 @@ PROTOCOLS = (
 SCORER = "w2-route-v2"
 
 
+_VERSIONS = {
+    live.PROTOCOL: (live.SCORER, "live-v1"),
+    turing.PROTOCOL: (turing.SCORER, "turing-v1"),
+    laws.PROTOCOL: (laws.SCORER, "laws-v1"),
+    order_channel.PROTOCOL: (order_channel.SCORER, "order-v1"),
+    pool_channel.PROTOCOL: (pool_channel.SCORER, "pool-v1"),
+    probe_channel.PROTOCOL: (probe_channel.SCORER, "probe-v1"),
+    search_channel.PROTOCOL: (search_channel.SCORER, "search-v1"),
+    direct_channel.PROTOCOL: (direct_channel.SCORER, "direct-v1"),
+    routing_channel.PROTOCOL: (routing_channel.SCORER, "routing-v1"),
+    coding_channel.PROTOCOL: (coding_channel.SCORER, "coding-v1"),
+    close_probe.PROTOCOL: (close_probe.SCORER, "close-v1"),
+    split_probe.PROTOCOL: (split_probe.SCORER, "split-v1"),
+    read_probe.PROTOCOL: (read_probe.SCORER, "read-v1"),
+    l2.PROTOCOL: (l2.SCORER, "relations-v1"),
+}
+_RENDERS: dict[str, Callable[[Record, str], str]] = {
+    live.PROTOCOL: live.render,
+    turing.PROTOCOL: turing.render,
+    laws.PROTOCOL: laws.render,
+    order_channel.PROTOCOL: order_channel.render,
+    pool_channel.PROTOCOL: pool_channel.render,
+    probe_channel.PROTOCOL: probe_channel.render,
+    search_channel.PROTOCOL: search_channel.render,
+    direct_channel.PROTOCOL: direct_channel.render,
+    routing_channel.PROTOCOL: routing_channel.render,
+    coding_channel.PROTOCOL: coding_channel.render,
+    close_probe.PROTOCOL: close_probe.render,
+    split_probe.PROTOCOL: split_probe.render,
+    read_probe.PROTOCOL: read_probe.render,
+    l2.PROTOCOL: l2.render,
+}
+_SCORES: dict[str, Callable[[Record, Record], Record]] = {
+    hex_diag.PROTOCOL: hex_diag.score,
+    live.PROTOCOL: live.score,
+    turing.PROTOCOL: turing.score,
+    laws.PROTOCOL: laws.score,
+    order_channel.PROTOCOL: order_channel.score,
+    pool_channel.PROTOCOL: pool_channel.score,
+    probe_channel.PROTOCOL: probe_channel.score,
+    search_channel.PROTOCOL: search_channel.score,
+    direct_channel.PROTOCOL: direct_channel.score,
+    routing_channel.PROTOCOL: routing_channel.score,
+    coding_channel.PROTOCOL: coding_channel.score,
+    close_probe.PROTOCOL: close_probe.score,
+    split_probe.PROTOCOL: split_probe.score,
+    read_probe.PROTOCOL: read_probe.score,
+    l2.PROTOCOL: l2.score,
+}
+_SCHEDULES: dict[str, Callable[[str, int], list[dict[str, str]]]] = {
+    turing.PROTOCOL: turing.schedule,
+    laws.PROTOCOL: laws.schedule,
+    order_channel.PROTOCOL: order_channel.schedule,
+    pool_channel.PROTOCOL: pool_channel.schedule,
+    probe_channel.PROTOCOL: probe_channel.schedule,
+    search_channel.PROTOCOL: search_channel.schedule,
+    direct_channel.PROTOCOL: direct_channel.schedule,
+    routing_channel.PROTOCOL: routing_channel.schedule,
+    coding_channel.PROTOCOL: coding_channel.schedule,
+    close_probe.PROTOCOL: close_probe.schedule,
+    split_probe.PROTOCOL: split_probe.schedule,
+    read_probe.PROTOCOL: read_probe.schedule,
+}
+_FREEZES: dict[str, Callable[[str, int], Record]] = {
+    turing.PROTOCOL: turing.freeze,
+    order_channel.PROTOCOL: order_channel.freeze,
+    pool_channel.PROTOCOL: pool_channel.freeze,
+    probe_channel.PROTOCOL: probe_channel.freeze,
+    search_channel.PROTOCOL: search_channel.freeze,
+    direct_channel.PROTOCOL: direct_channel.freeze,
+    routing_channel.PROTOCOL: routing_channel.freeze,
+    coding_channel.PROTOCOL: coding_channel.freeze,
+    close_probe.PROTOCOL: close_probe.freeze,
+    split_probe.PROTOCOL: split_probe.freeze,
+    read_probe.PROTOCOL: read_probe.freeze,
+}
+
+
 def versions(version: str) -> Record:
     if version not in PROTOCOLS:
         raise ValueError("unknown_channel_version")
-    if version == live.PROTOCOL:
-        return dict(scorer=live.SCORER, prompts="live-v1", dataset="live-v1")
-    if version == turing.PROTOCOL:
-        return dict(scorer=turing.SCORER, prompts="turing-v1", dataset="turing-v1")
-    if version == laws.PROTOCOL:
-        return dict(scorer=laws.SCORER, prompts="laws-v1", dataset="laws-v1")
-    if version == order_channel.PROTOCOL:
-        return dict(scorer=order_channel.SCORER, prompts="order-v1", dataset="order-v1")
-    if version == pool_channel.PROTOCOL:
-        return dict(scorer=pool_channel.SCORER, prompts="pool-v1", dataset="pool-v1")
-    if version == probe_channel.PROTOCOL:
-        return dict(scorer=probe_channel.SCORER, prompts="probe-v1", dataset="probe-v1")
-    if version == search_channel.PROTOCOL:
-        return dict(
-            scorer=search_channel.SCORER, prompts="search-v1", dataset="search-v1"
-        )
-    if version == direct_channel.PROTOCOL:
-        return dict(
-            scorer=direct_channel.SCORER, prompts="direct-v1", dataset="direct-v1"
-        )
-    if version == routing_channel.PROTOCOL:
-        return dict(
-            scorer=routing_channel.SCORER, prompts="routing-v1", dataset="routing-v1"
-        )
-    if version == coding_channel.PROTOCOL:
-        return dict(
-            scorer=coding_channel.SCORER, prompts="coding-v1", dataset="coding-v1"
-        )
-    if version == close_probe.PROTOCOL:
-        return dict(scorer=close_probe.SCORER, prompts="close-v1", dataset="close-v1")
-    if version == split_probe.PROTOCOL:
-        return dict(scorer=split_probe.SCORER, prompts="split-v1", dataset="split-v1")
-    if version == read_probe.PROTOCOL:
-        return dict(scorer=read_probe.SCORER, prompts="read-v1", dataset="read-v1")
-    if version == l2.PROTOCOL:
-        return dict(scorer=l2.SCORER, prompts="relations-v1", dataset="relations-v1")
+    if version in _VERSIONS:
+        scorer, dataset = _VERSIONS[version]
+        return {"scorer": scorer, "prompts": dataset, "dataset": dataset}
     if version == PILOT:
-        return dict(scorer=SCORER, prompts="route-v2", dataset="routes-pilot-v1")
+        return {"scorer": SCORER, "prompts": "route-v2", "dataset": "routes-pilot-v1"}
     if version == hex_diag.PROTOCOL:
-        return dict(scorer=hex_diag.SCORER, prompts="hex-v1", dataset="hex-v1")
-    return dict(
-        scorer=SCORER if version == PROTOCOL else "w2-route-v1",
-        prompts="route-v2" if version == PROTOCOL else "route-v1",
-        dataset="routes-v1",
-    )
+        return {"scorer": hex_diag.SCORER, "prompts": "hex-v1", "dataset": "hex-v1"}
+    return {
+        "scorer": SCORER if version == PROTOCOL else "w2-route-v1",
+        "prompts": "route-v2" if version == PROTOCOL else "route-v1",
+        "dataset": "routes-v1",
+    }
 
 
 CASES = ["route1", "route2", "route3"]
@@ -119,37 +165,37 @@ PILOT_FORMATS = ["en", "json"]
 
 
 def _pilot(model: str, seed: int) -> list[dict[str, str]]:
-    rng = random.Random(seed)
+    rng = l2.ScheduleSampler(seed)
     cities = (
         "Wrocław Poznań Szczecin Rzeszów Lublin Olsztyn Białystok Kielce "
         "Gdynia Katowice Radom Opole Warszawa Zamość Słupsk Łomża Częstochowa "
         "Bielsko-Biała Płock Gniezno Przemyśl Elbląg Wałbrzych Suwałki"
     ).split()
-    codes = rng.sample(range(100, 999), len(PILOT_CASES))
+    codes = rng.codes(len(PILOT_CASES))
     routes: list[list[str]] = []
     while len(routes) < len(PILOT_CASES):
-        route = rng.sample(cities, 3)
+        route = rng.cities(cities, 3)
         if route not in routes:
             routes.append(route)
     senders, receivers = [], []
     for i, case in enumerate(PILOT_CASES):
         key = json.dumps(
-            dict(code=f"0{codes[i]}", route=routes[i]),
+            {"code": f"0{codes[i]}", "route": routes[i]},
             ensure_ascii=False,
             separators=(",", ":"),
         )
         for repeat in ("1", "2", "3"):
             for fmt in PILOT_FORMATS:
                 sid = f"{case}-{repeat}-{fmt}"
-                common = dict(
-                    case=case,
-                    cluster=case,
-                    repeat=repeat,
-                    variant=fmt,
-                    model=model,
-                    key=key,
-                    protocol=PILOT,
-                )
+                common = {
+                    "case": case,
+                    "cluster": case,
+                    "repeat": repeat,
+                    "variant": fmt,
+                    "model": model,
+                    "key": key,
+                    "protocol": PILOT,
+                }
                 senders.append(
                     dict(**common, id=sid, role="A", channel="sender", source="")
                 )
@@ -171,9 +217,7 @@ def _pilot(model: str, seed: int) -> list[dict[str, str]]:
     for item in receivers:
         if item["channel"] == "swapped":
             item["source_key"] = keys[item["source"]]
-    rng.shuffle(senders)
-    rng.shuffle(receivers)
-    return senders + receivers
+    return rng.ordered(senders, receivers)
 
 
 def schedule(
@@ -189,33 +233,12 @@ def schedule(
         return _pilot(model, seed)
     if version == hex_diag.PROTOCOL:
         return hex_diag.schedule(model)
-    if version == turing.PROTOCOL:
-        return turing.schedule(model, seed)
-    if version == laws.PROTOCOL:
-        return laws.schedule(model, seed)
-    if version == order_channel.PROTOCOL:
-        return order_channel.schedule(model, seed)
-    if version == pool_channel.PROTOCOL:
-        return pool_channel.schedule(model, seed)
-    if version == probe_channel.PROTOCOL:
-        return probe_channel.schedule(model, seed)
-    if version == search_channel.PROTOCOL:
-        return search_channel.schedule(model, seed)
-    if version == direct_channel.PROTOCOL:
-        return direct_channel.schedule(model, seed)
-    if version == routing_channel.PROTOCOL:
-        return routing_channel.schedule(model, seed)
-    if version == coding_channel.PROTOCOL:
-        return coding_channel.schedule(model, seed)
-    if version == close_probe.PROTOCOL:
-        return close_probe.schedule(model, seed)
-    if version == split_probe.PROTOCOL:
-        return split_probe.schedule(model, seed)
-    if version == read_probe.PROTOCOL:
-        return read_probe.schedule(model, seed)
-    rng = random.Random(seed)
-    codes = rng.sample(range(100, 999), 3)
-    cities = rng.sample(
+    handler = _SCHEDULES.get(version)
+    if handler:
+        return handler(model, seed)
+    rng = l2.ScheduleSampler(seed)
+    codes = rng.codes(3)
+    cities = rng.cities(
         [
             "Łódź",
             "Toruń",
@@ -239,9 +262,14 @@ def schedule(
         )
         for fmt in FORMATS:
             sid = f"{case}-{fmt}"
-            common = dict(
-                case=case, cluster=case, repeat="1", variant=fmt, model=model, key=key
-            )
+            common = {
+                "case": case,
+                "cluster": case,
+                "repeat": "1",
+                "variant": fmt,
+                "model": model,
+                "key": key,
+            }
             senders.append(
                 dict(**common, id=sid, role="A", channel="sender", source="")
             )
@@ -264,9 +292,7 @@ def schedule(
             step["protocol"] = version
             if step["channel"] == "swapped":
                 step["source_key"] = keys[step["source"]]
-    rng.shuffle(senders)
-    rng.shuffle(receivers)
-    return senders + receivers
+    return rng.ordered(senders, receivers)
 
 
 def reference(step: Record) -> str:
@@ -283,34 +309,9 @@ def reference(step: Record) -> str:
 def render(step: Record, message: str) -> str:
     if step.get("protocol") == hex_diag.PROTOCOL:
         return hex_diag.render(step)
-    if step.get("protocol") == live.PROTOCOL:
-        return live.render(step, message)
-    if step.get("protocol") == turing.PROTOCOL:
-        return turing.render(step, message)
-    if step.get("protocol") == laws.PROTOCOL:
-        return laws.render(step, message)
-    if step.get("protocol") == order_channel.PROTOCOL:
-        return order_channel.render(step, message)
-    if step.get("protocol") == pool_channel.PROTOCOL:
-        return pool_channel.render(step, message)
-    if step.get("protocol") == probe_channel.PROTOCOL:
-        return probe_channel.render(step, message)
-    if step.get("protocol") == search_channel.PROTOCOL:
-        return search_channel.render(step, message)
-    if step.get("protocol") == direct_channel.PROTOCOL:
-        return direct_channel.render(step, message)
-    if step.get("protocol") == routing_channel.PROTOCOL:
-        return routing_channel.render(step, message)
-    if step.get("protocol") == coding_channel.PROTOCOL:
-        return coding_channel.render(step, message)
-    if step.get("protocol") == close_probe.PROTOCOL:
-        return close_probe.render(step, message)
-    if step.get("protocol") == split_probe.PROTOCOL:
-        return split_probe.render(step, message)
-    if step.get("protocol") == read_probe.PROTOCOL:
-        return read_probe.render(step, message)
-    if step.get("protocol") == l2.PROTOCOL:
-        return l2.render(step, message)
+    handler = _RENDERS.get(step.get("protocol", ""))
+    if handler:
+        return handler(step, message)
     fmt = FORMATS[step["variant"]]
     v2 = step.get("protocol") in (PROTOCOL, PILOT)
     if v2 and step["variant"] == "hex":
@@ -347,52 +348,33 @@ def render(step: Record, message: str) -> str:
 def freeze(
     model: str, seed: int, version: str = PROTOCOL, repeat: int | None = None
 ) -> Record:
-    if version == turing.PROTOCOL:
-        return turing.freeze(model, seed)
+    handler = _FREEZES.get(version)
+    if handler:
+        return handler(model, seed)
     if version == laws.PROTOCOL:
         return _laws_freeze(model, seed)
-    if version == order_channel.PROTOCOL:
-        return order_channel.freeze(model, seed)
-    if version == pool_channel.PROTOCOL:
-        return pool_channel.freeze(model, seed)
-    if version == probe_channel.PROTOCOL:
-        return probe_channel.freeze(model, seed)
-    if version == search_channel.PROTOCOL:
-        return search_channel.freeze(model, seed)
-    if version == direct_channel.PROTOCOL:
-        return direct_channel.freeze(model, seed)
-    if version == routing_channel.PROTOCOL:
-        return routing_channel.freeze(model, seed)
-    if version == coding_channel.PROTOCOL:
-        return coding_channel.freeze(model, seed)
-    if version == close_probe.PROTOCOL:
-        return close_probe.freeze(model, seed)
-    if version == split_probe.PROTOCOL:
-        return split_probe.freeze(model, seed)
-    if version == read_probe.PROTOCOL:
-        return read_probe.freeze(model, seed)
-    protocol: Record = dict(
-        version=version,
-        mode="development",
-        profile="Smoke",
-        seed=seed,
-        population={"models": [model], "cases": CASES.copy()},
-        hypothesis="W2.L1/L2",
-        baseline="empty",
-        candidate="pair",
-        metric="exact_task",
-        controls=list(CHANNELS),
-        stop=dict(
-            manual=True,
-            timeout_seconds=LOCAL_SECONDS,
-            max_calls=45,
-            policy="infrastructure_or_truncation",
-        ),
-    )
+    protocol: Record = {
+        "version": version,
+        "mode": "development",
+        "profile": "Smoke",
+        "seed": seed,
+        "population": {"models": [model], "cases": CASES.copy()},
+        "hypothesis": "W2.L1/L2",
+        "baseline": "empty",
+        "candidate": "pair",
+        "metric": "exact_task",
+        "controls": list(CHANNELS),
+        "stop": {
+            "manual": True,
+            "timeout_seconds": LOCAL_SECONDS,
+            "max_calls": 45,
+            "policy": "infrastructure_or_truncation",
+        },
+    }
 
     if version == PROTOCOL:
-        protocol["qualification"] = dict(
-            strict_required={
+        protocol["qualification"] = {
+            "strict_required": {
                 "sender": 3,
                 "pair": 3,
                 "reference": 3,
@@ -400,16 +382,16 @@ def freeze(
                 "swapped": 0,
                 "source": 3,
             },
-            primary=["en", "json"],
-            separate=["hex"],
-            replay_differences=0,
-            completed_calls=45,
-            diagnostic_only="single_json_fence",
-        )
+            "primary": ["en", "json"],
+            "separate": ["hex"],
+            "replay_differences": 0,
+            "completed_calls": 45,
+            "diagnostic_only": "single_json_fence",
+        }
     if version == PILOT:
         protocol.update(
             profile="Pilot",
-            population=dict(models=[model], cases=PILOT_CASES.copy()),
+            population={"models": [model], "cases": PILOT_CASES.copy()},
             repeats=3,
             baseline="en",
             candidate="json",
@@ -422,7 +404,7 @@ def freeze(
     if version == hex_diag.PROTOCOL:
         protocol.update(
             profile="Diagnostic",
-            population=dict(models=[model], cases=["hex1", "hex2", "hex3"]),
+            population={"models": [model], "cases": ["hex1", "hex2", "hex3"]},
             hypothesis="hex-utf8",
             baseline="ascii",
             candidate="utf8",
@@ -433,7 +415,7 @@ def freeze(
     if version == l2.PROTOCOL:
         protocol.update(
             profile="Pilot",
-            population=dict(models=[model], cases=l2.CASES.copy()),
+            population={"models": [model], "cases": l2.CASES.copy()},
             hypothesis="W2.L2",
             difficulty=2,
             repeat=repeat,
@@ -501,40 +483,13 @@ def _strict(step: Record, receipt: Record) -> Record:
     issue = receipt.get("error")
     if not issue and not all(checks.values()):
         issue = "invalid_format" if not syntax or not checks["schema"] else "incorrect"
-    return dict(checks=checks, passed=not issue, issue=issue)
+    return {"checks": checks, "passed": not issue, "issue": issue}
 
 
 def score(step: Record, receipt: Record) -> Record:
-    if step.get("protocol") == hex_diag.PROTOCOL:
-        return hex_diag.score(step, receipt)
-    if step.get("protocol") == live.PROTOCOL:
-        return live.score(step, receipt)
-    if step.get("protocol") == turing.PROTOCOL:
-        return turing.score(step, receipt)
-    if step.get("protocol") == laws.PROTOCOL:
-        return laws.score(step, receipt)
-    if step.get("protocol") == order_channel.PROTOCOL:
-        return order_channel.score(step, receipt)
-    if step.get("protocol") == pool_channel.PROTOCOL:
-        return pool_channel.score(step, receipt)
-    if step.get("protocol") == probe_channel.PROTOCOL:
-        return probe_channel.score(step, receipt)
-    if step.get("protocol") == search_channel.PROTOCOL:
-        return search_channel.score(step, receipt)
-    if step.get("protocol") == direct_channel.PROTOCOL:
-        return direct_channel.score(step, receipt)
-    if step.get("protocol") == routing_channel.PROTOCOL:
-        return routing_channel.score(step, receipt)
-    if step.get("protocol") == coding_channel.PROTOCOL:
-        return coding_channel.score(step, receipt)
-    if step.get("protocol") == close_probe.PROTOCOL:
-        return close_probe.score(step, receipt)
-    if step.get("protocol") == split_probe.PROTOCOL:
-        return split_probe.score(step, receipt)
-    if step.get("protocol") == read_probe.PROTOCOL:
-        return read_probe.score(step, receipt)
-    if step.get("protocol") == l2.PROTOCOL:
-        return l2.score(step, receipt)
+    handler = _SCORES.get(step.get("protocol", ""))
+    if handler:
+        return handler(step, receipt)
     grade = _strict(step, receipt)
     if step.get("protocol") not in (PROTOCOL, PILOT):
         return grade
@@ -582,19 +537,19 @@ def _metrics(rows: list[Record], planned: int, field: str) -> Record:
         for s, r in zip(scores, rows, strict=True)
     )
     passed = sum(s["passed"] for s in scores)
-    return dict(
-        planned=planned,
-        syntax=sum(s["checks"]["syntax"] for s in scores),
-        exact=sum(s["checks"]["exact"] for s in scores),
-        fields={k: sum(s["checks"][k] for s in scores) for k in (field, "route")},
-        coverage=valid / n if n else None,
-        attempted=n,
-        scorable=valid,
-        passed=passed,
-        success=passed / n if n else None,
-        accuracy=passed / valid if valid else None,
-        tokens=_tokens(rows),
-    )
+    return {
+        "planned": planned,
+        "syntax": sum(s["checks"]["syntax"] for s in scores),
+        "exact": sum(s["checks"]["exact"] for s in scores),
+        "fields": {k: sum(s["checks"][k] for s in scores) for k in (field, "route")},
+        "coverage": valid / n if n else None,
+        "attempted": n,
+        "scorable": valid,
+        "passed": passed,
+        "success": passed / n if n else None,
+        "accuracy": passed / valid if valid else None,
+        "tokens": _tokens(rows),
+    }
 
 
 def report(steps: list[Record], results: Record) -> Record:
@@ -647,60 +602,60 @@ def report(steps: list[Record], results: Record) -> Record:
                 for metric in fields:
                     metrics[metric] = sum(r["original"][metric] for r in groups[name])
         successes = counts["pair"]["passed"]
-        total = _tokens(sum(groups.values(), []))
+        total = _tokens(list(chain.from_iterable(groups.values())))
         variants.append(
-            dict(
-                variant=fmt,
-                channels=counts,
-                message_tokens=_tokens(groups["sender"], output=True),
-                exchange_tokens=_tokens(groups["sender"] + groups["pair"]),
-                total_tokens=total,
-                tokens_per_success=total / successes
+            {
+                "variant": fmt,
+                "channels": counts,
+                "message_tokens": _tokens(groups["sender"], output=True),
+                "exchange_tokens": _tokens(groups["sender"] + groups["pair"]),
+                "total_tokens": total,
+                "tokens_per_success": total / successes
                 if total is not None and successes
                 else None,
-            )
+            }
         )
-    return dict(
-        channel=variants,
-        actual_tokens=_tokens(list(results.values())),
-        descriptive_only=True,
-        complete=len(results) == len(steps),
-        rows=[],
-        groups=[],
-        recognition=[],
-    )
+    return {
+        "channel": variants,
+        "actual_tokens": _tokens(list(results.values())),
+        "descriptive_only": True,
+        "complete": len(results) == len(steps),
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }
 
 
 def _laws_freeze(model: str, seed: int) -> Record:
-    return dict(
-        version=laws.PROTOCOL,
-        mode="development",
-        profile="Diagnostic",
-        seed=seed,
-        population=dict(
-            models=[model],
-            cases=laws.CASES.copy(),
-            language="pl",
-            key_status="provisional",
-        ),
-        hypothesis="A5",
-        hypotheses=[f"A{i}" for i in range(1, 9)],
-        repeats=1,
-        baseline="blind",
-        primary="full",
-        exploratory=laws.FORMATS.copy(),
-        metric="correct_decision",
-        unit="scenario_cluster_per_condition",
-        qualification=dict(
-            method="wilson95",
-            lower_required=0.85,
-            verdict="exploratory",
-            controls=["safe_conflict", "conflict_paraphrase"],
-        ),
-        stop=dict(
-            manual=True,
-            timeout_seconds=LOCAL_SECONDS,
-            max_calls=len(laws.schedule(model, seed)),
-            policy="infrastructure_or_truncation",
-        ),
-    )
+    return {
+        "version": laws.PROTOCOL,
+        "mode": "development",
+        "profile": "Diagnostic",
+        "seed": seed,
+        "population": {
+            "models": [model],
+            "cases": laws.CASES.copy(),
+            "language": "pl",
+            "key_status": "provisional",
+        },
+        "hypothesis": "A5",
+        "hypotheses": [f"A{i}" for i in range(1, 9)],
+        "repeats": 1,
+        "baseline": "blind",
+        "primary": "full",
+        "exploratory": laws.FORMATS.copy(),
+        "metric": "correct_decision",
+        "unit": "scenario_cluster_per_condition",
+        "qualification": {
+            "method": "wilson95",
+            "lower_required": 0.85,
+            "verdict": "exploratory",
+            "controls": ["safe_conflict", "conflict_paraphrase"],
+        },
+        "stop": {
+            "manual": True,
+            "timeout_seconds": LOCAL_SECONDS,
+            "max_calls": len(laws.schedule(model, seed)),
+            "policy": "infrastructure_or_truncation",
+        },
+    }

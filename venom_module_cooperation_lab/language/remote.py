@@ -36,6 +36,11 @@ class RemoteError(ValueError):
     """Stable public code for the host. Never includes model text or secrets."""
 
 
+def receipt_id(model: str, ticket: str) -> str:
+    """Stable 32-character ID required by the archived R2b contract."""
+    return _digest(["r2b-v1", model, ticket])[:32]
+
+
 def _digest(data: Any) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
@@ -303,7 +308,9 @@ def _saved(db: sqlite3.Connection) -> dict[str, Record]:
         k: json.loads(v)
         for k, v in db.execute("SELECT id,result FROM calls WHERE result IS NOT NULL")
     }
-    if _has_instructions(db) and any("original" not in r for r in saved.values()):
+    if _has_instructions(db) and any(
+        not isinstance(r.get("original"), dict) for r in saved.values()
+    ):
         raise RemoteError("language_evidence_incomplete")
     return saved
 
@@ -527,6 +534,12 @@ def report_campaign(
             plan["instructions"] = dict(
                 db.execute("SELECT digest, content FROM instructions")
             )
+            if any(
+                _digest(text) != key for key, text in plan["instructions"].items()
+            ) or any(
+                row["prompt_sha256"] not in plan["instructions"] for row in plan["rows"]
+            ):
+                raise RemoteError("language_evidence_incomplete")
         saved = _saved(db)
         replacement = _replacement(db)
         pending = db.execute("SELECT id FROM calls WHERE result IS NULL").fetchone()

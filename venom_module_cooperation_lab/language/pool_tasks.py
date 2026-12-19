@@ -1,6 +1,7 @@
 """R19. Bounded guard search with independent expansion policies."""
 
 from dataclasses import dataclass
+from functools import partial
 
 from .probe_tasks import _INPUTS, _matches
 from .search_tasks import CANDIDATES, Probe, remaining
@@ -92,7 +93,7 @@ def _search(key: str, policy: str) -> Search:
             left = tuple(c for c in FULL if _matches(c, seed + probes))
         if len(left) <= 1 or len(probes) == 2:
             break
-        chosen = max(_INPUTS, key=lambda row: _gain(left, row))
+        chosen = max(_INPUTS, key=partial(_gain, left))
         if not _gain(left, chosen):
             break
         probe = _observe(key, *chosen)
@@ -109,16 +110,16 @@ def solve(key: str, policy: str = "checked") -> str | None:
 def trace(key: str, policy: str = "checked") -> dict[str, object]:
     result = _search(key, policy)
     count = len(result.left)
-    return dict(
-        initial=result.initial,
-        remaining=count,
-        method="missing" if not count else "unique" if count == 1 else "ambiguous",
-        expanded=result.expansion is not None,
-        expansion=result.expansion,
-        probes=[list(p) for p in result.probes],
-        seed=[list(p) for p in result.seed],
-        candidates=list(result.left),
-    )
+    return {
+        "initial": result.initial,
+        "remaining": count,
+        "method": {0: "missing", 1: "unique"}.get(count, "ambiguous"),
+        "expanded": result.expansion is not None,
+        "expansion": result.expansion,
+        "probes": [list(p) for p in result.probes],
+        "seed": [list(p) for p in result.seed],
+        "candidates": list(result.left),
+    }
 
 
 def validate(key: str, text: str) -> str | None:

@@ -114,7 +114,8 @@ async def test_controls(client, monkeypatch):
     archive = await client.get(path)
     assert archive.status_code == 200, archive.text[:150]
     (trial,) = archive.json()
-    assert trial["response"]["text"] == "8 2 4" and trial["instruction"]
+    assert trial["response"]["text"] == "8 2 4"
+    assert trial["instruction"]
     assert trial["provider"] == "mock"
     from venom_module_cooperation_lab.language.replay import replay
 
@@ -408,7 +409,8 @@ async def test_discovery_free(client, monkeypatch, count):
         export = await client.get("../trials/openrouter/compare?fmt=" + fmt)
         summary = replay(decode(export.text, fmt))
         assert summary["outcome"] == result.json()["outcome"]
-        assert summary["originals"] == count and summary["differences"] == 0
+        assert summary["originals"] == count
+        assert summary["differences"] == 0
     overview = (await client.get("../hypotheses")).json()
     rows = overview["groups"][0]["rows"]
     assert len(rows) == count
@@ -606,7 +608,8 @@ async def test_remote_path_dispatch(rig, monkeypatch, outcome):
             await dispatch(replace(step, ticket="retry"))
         assert len(calls) == 1
     if outcome in ("ok", "truncated"):
-        assert budget()["usd"] == 0.05 and budget()["tokens"] == 3
+        assert budget()["usd"] == 0.05
+        assert budget()["tokens"] == 3
 
 
 async def test_r2e(client, monkeypatch):
@@ -644,7 +647,8 @@ async def test_r2e(client, monkeypatch):
     monkeypatch.setattr(remote_api, "_host", lambda: host)
     cfg = dict(model=pilot_quote.MODELS[0])
     plan = (await client.post("r2e", json=cfg)).json()
-    assert plan["calls"] == 8 and not calls
+    assert plan["calls"] == 8
+    assert not calls
     assert (
         await client.post("r2e", json=dict(cfg, approved_hash="0" * 64))
     ).status_code == 409

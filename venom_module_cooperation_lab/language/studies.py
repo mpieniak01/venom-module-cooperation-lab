@@ -80,22 +80,24 @@ def _decision(
     if p.backend == "local":
         return comparison_studies.decision(p.goal, [p.local, p.peer], sources)
     if not sources[0] or paid["reused"] != paid["total"]:
-        return dict(
-            recommendation="insufficient", metrics=[], limitation="remote_subset"
-        )
+        return {
+            "recommendation": "insufficient",
+            "metrics": [],
+            "limitation": "remote_subset",
+        }
     data = comparison_remote.metrics(
         service.store.base, batch, p.peer, sources[0]["results"]
     )
-    return dict(
-        recommendation="descriptive",
-        limitation="remote_subset",
-        metrics=[
-            dict(key=k, first=data["local_" + k], second=data["remote_" + k])
+    return {
+        "recommendation": "descriptive",
+        "limitation": "remote_subset",
+        "metrics": [
+            {"key": k, "first": data["local_" + k], "second": data["remote_" + k]}
             for k in ("passed", "tokens")
         ]
-        + [dict(key="total", first=data["total"], second=data["total"])],
-        evidence=data,
-    )
+        + [{"key": "total", "first": data["total"], "second": data["total"]}],
+        "evidence": data,
+    }
 
 
 def _plan(
@@ -115,17 +117,17 @@ def _plan(
         reason = "calls"
     elif reason == "complete" and missing:
         reason = "ready"
-    data = dict(
-        version="study-v1",
-        request=p.model_dump(exclude={"digest"}),
-        calls=calls if reason == "ready" else 0,
-        maximum_usd=paid.get("maximum_usd", "0"),
-        reused=sum(s.get("done", 0) for s in sources) + paid.get("reused", 0),
-        reason=reason,
-        decision=_decision(service, p, batches[0], sources, paid),
-        sources=[s.get("id") for s in sources],
-        plans=[c["digest"] for c in checks],
-    )
+    data = {
+        "version": "study-v1",
+        "request": p.model_dump(exclude={"digest"}),
+        "calls": calls if reason == "ready" else 0,
+        "maximum_usd": paid.get("maximum_usd", "0"),
+        "reused": sum(s.get("done", 0) for s in sources) + paid.get("reused", 0),
+        "reason": reason,
+        "decision": _decision(service, p, batches[0], sources, paid),
+        "sources": [s.get("id") for s in sources],
+        "plans": [c["digest"] for c in checks],
+    }
     return dict(
         **data,
         digest=fingerprint(
@@ -157,7 +159,14 @@ async def _run(
                 request,
             )
     sources = _sources(service, batches)
-    if not all(sources) or [s["digest"] for s in sources] != plan["plans"]:
+    if (
+        not all(sources)
+        or [s["digest"] for s in sources] != plan["plans"]
+        or any(
+            expected and expected != source["id"]
+            for expected, source in zip(plan["sources"], sources, strict=True)
+        )
+    ):
         raise LabError("language_plan_changed")
     if paid.get("calls"):
         await comparison_remote.execute(

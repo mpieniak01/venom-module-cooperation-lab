@@ -20,20 +20,20 @@ def schedule(model: str) -> list[dict[str, str]]:
                 channel = "encode" if encode else "decode"
                 case = f"hex{i}"
                 steps.append(
-                    dict(
-                        protocol=PROTOCOL,
-                        model=model,
-                        id=f"{case}-{variant}-{channel}",
-                        case=case,
-                        cluster=case,
-                        repeat="1",
-                        variant=variant,
-                        channel=channel,
-                        role="A" if encode else "B",
-                        source="",
-                        payload=text if encode else encoded,
-                        key=encoded if encode else text,
-                    )
+                    {
+                        "protocol": PROTOCOL,
+                        "model": model,
+                        "id": f"{case}-{variant}-{channel}",
+                        "case": case,
+                        "cluster": case,
+                        "repeat": "1",
+                        "variant": variant,
+                        "channel": channel,
+                        "role": "A" if encode else "B",
+                        "source": "",
+                        "payload": text if encode else encoded,
+                        "key": encoded if encode else text,
+                    }
                 )
     return steps
 
@@ -63,11 +63,11 @@ def score(step: Record, receipt: Record) -> Record:
     issue = receipt.get("error")
     if not issue and not exact:
         issue = "incorrect" if syntax else "invalid_format"
-    return dict(
-        checks=dict(syntax=syntax, schema=syntax, exact=exact),
-        passed=not issue,
-        issue=issue,
-    )
+    return {
+        "checks": {"syntax": syntax, "schema": syntax, "exact": exact},
+        "passed": not issue,
+        "issue": issue,
+    }
 
 
 def _tokens(rows: list[Record]) -> int | None:
@@ -88,25 +88,26 @@ def report(steps: list[Record], results: Record) -> Record:
             ]
             rows = [results[k] for k in ids if k in results]
             groups.append(
-                dict(
-                    variant=variant,
-                    channel=channel,
-                    planned=len(ids),
-                    attempted=len(rows),
-                    passed=sum(r["original"]["passed"] for r in rows),
-                    scorable=sum(
+                {
+                    "variant": variant,
+                    "channel": channel,
+                    "planned": len(ids),
+                    "attempted": len(rows),
+                    "passed": sum(r["original"]["passed"] for r in rows),
+                    "scorable": sum(
                         not r.get("error") and r["original"]["checks"]["syntax"]
                         for r in rows
                     ),
-                    tokens=_tokens(rows),
-                )
+                    "tokens": _tokens(rows),
+                }
             )
-    return dict(
-        hex_diagnostic=groups,
-        actual_tokens=_tokens(list(results.values())),
-        complete=len(results) == len(steps) and all(s["id"] in results for s in steps),
-        descriptive_only=True,
-        rows=[],
-        groups=[],
-        recognition=[],
-    )
+    return {
+        "hex_diagnostic": groups,
+        "actual_tokens": _tokens(list(results.values())),
+        "complete": len(results) == len(steps)
+        and all(s["id"] in results for s in steps),
+        "descriptive_only": True,
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }

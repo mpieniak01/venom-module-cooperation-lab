@@ -29,9 +29,9 @@ def test_search_candidates(key, answer, method):
 def test_search_disagreement(monkeypatch):
     example = tasks.EXAMPLES["suite"]
     before, probe, left = tasks.narrow(example)
-    assert (
-        before == ("or >", "or >=") and probe == (False, 0, False) and left == ("or >",)
-    )
+    assert before == ("or >", "or >=")
+    assert probe == (False, 0, False)
+    assert left == ("or >",)
     assert tasks.narrow(tasks.Examples(example.initial, ((False, 0, True),)))[2] == (
         "or >=",
     )

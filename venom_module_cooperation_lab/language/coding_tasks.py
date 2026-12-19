@@ -4,6 +4,7 @@ Only fixed Python operators run. No submitted program is compiled or executed.
 """
 
 import itertools
+import math
 import operator
 import re
 
@@ -54,7 +55,7 @@ def _extract(key: str) -> str:
     fields = {}
     for line in _FIELDS.splitlines():
         name = line.partition(":")[0]
-        for attr, value in re.findall(r"(\w+)=(\d+)", line):
+        for attr, value in re.findall(r"\b(\w+)=(\d+)", line):
             fields[f"{name}.{attr}"] = value
     return " ".join(fields[field] for field in _READ[key].split())
 
@@ -64,7 +65,7 @@ def _example(key: str, a: str, b: str) -> bool:
         return (
             a in _EXTREMA
             and b in _EXTREMA
-            and _EXTREMA[a](0.1, _EXTREMA[b](1.0, 0.4)) == 0.4
+            and math.isclose(_EXTREMA[a](0.1, _EXTREMA[b](1.0, 0.4)), 0.4)
         )
     return (
         key == "stream_stop"
@@ -91,7 +92,7 @@ def validate(key: str, text: str) -> str | None:
     raw = text.strip()
     if raw.startswith("`") and raw.endswith("`"):
         raw = raw[1:-1].strip()
-    parts = re.split(r"\s*,\s*|\s+", raw)
+    parts = [token for group in raw.split(",") for token in (group.split() or [""])]
     normalized = " ".join(parts)
     if key in _READ:
         return normalized if normalized == _extract(key) else None

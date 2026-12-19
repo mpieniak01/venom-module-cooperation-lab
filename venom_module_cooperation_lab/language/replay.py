@@ -4,6 +4,7 @@ import argparse
 import csv
 import io
 import json
+import threading
 from pathlib import Path
 
 from ..errors import LabError
@@ -13,6 +14,8 @@ from .reports import report
 from .research import outcome
 from .trials import Record, replay_trial
 
+_CSV_LOCK = threading.Lock()
+
 
 def decode(text: str, fmt: str) -> list[Record]:
     if fmt == "json":
@@ -21,10 +24,33 @@ def decode(text: str, fmt: str) -> list[Record]:
         return [json.loads(line) for line in text.split("\n") if line.strip()]
     if fmt != "csv":
         raise ValueError("unsupported_export")
-    return [
-        {k: json.loads(v) for k, v in row.items()}
-        for row in csv.DictReader(io.StringIO(text))
+    with _CSV_LOCK:
+        limit = csv.field_size_limit()
+        try:
+            csv.field_size_limit(max(limit, min(len(text), 64 * 1024**2)))
+            return [
+                {k: json.loads(v) for k, v in row.items()}
+                for row in csv.DictReader(io.StringIO(text))
+            ]
+        finally:
+            csv.field_size_limit(limit)
+
+
+def _pair_differences(ordered: list[Record], compared: list[Record]) -> int:
+    saved = [
+        r.get("comparison")
+        for r in ordered
+        if r["step"]["role"] == "B2"
+        and r["step"].get("last", "1") == "1"
+        and r["step"]["variant"] != "recognition"
     ]
+    if len(saved) != len(compared):
+        raise ValueError("incomplete_export")
+    return sum(
+        pair != {k: v for k, v in row.items() if k not in ("interpretation", "patch")}
+        for pair, row in zip(saved, compared, strict=True)
+        if pair is not None
+    )
 
 
 def replay(rows: list[Record]) -> Record:
@@ -65,14 +91,17 @@ def replay(rows: list[Record]) -> Record:
     ]
     b2 = [r for r in compared if r.get("role", "B2") == "B2"]
     protocol = first["research"]
-    return dict(
-        scorer=versions()["scorer"],
-        receipts=len(rows),
-        originals=len(original),
-        differences=original.count(False) if original else None,
-        b2=len(b2),
-        passed_b2=sum(r["passed"] for r in b2),
-        outcome=outcome(
+    return {
+        "scorer": versions()["scorer"],
+        "receipts": len(rows),
+        "originals": len(original),
+        "differences": original.count(False)
+        + (_pair_differences(ordered, compared) if local else 0)
+        if original
+        else None,
+        "b2": len(b2),
+        "passed_b2": sum(r["passed"] for r in b2),
+        "outcome": outcome(
             protocol,
             compared,
             completed=first["snapshot"]["completed"] and len(rows) == first["planned"],
@@ -81,7 +110,7 @@ def replay(rows: list[Record]) -> Record:
         )
         if protocol
         else None,
-    )
+    }
 
 
 def _channel_replay(rows: list[Record], scores: list[Record]) -> Record:
@@ -93,7 +122,7 @@ def _channel_replay(rows: list[Record], scores: list[Record]) -> Record:
 
     if version == live.PROTOCOL:
         identities = {
-            m: dict(architecture=a)
+            m: {"architecture": a}
             for m, a in protocol["population"]["architectures"].items()
         }
         if protocol != live.freeze(
@@ -119,12 +148,12 @@ def _channel_replay(rows: list[Record], scores: list[Record]) -> Record:
         }
         differences += score != r["original"]
     channel.verify(steps, receipts, instructions)
-    return dict(
-        scorer=channel.versions(version)["scorer"],
-        receipts=len(rows),
-        differences=differences,
-        report=channel.report(steps, receipts),
-    )
+    return {
+        "scorer": channel.versions(version)["scorer"],
+        "receipts": len(rows),
+        "differences": differences,
+        "report": channel.report(steps, receipts),
+    }
 
 
 def main() -> None:

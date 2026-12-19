@@ -21,23 +21,23 @@ def schedule(model: str, seed: int) -> list[dict[str, str]]:
     rows = json.loads(l2._keys(seed)[0])
     case = CASES[0]
     steps = [
-        dict(
-            protocol=PROTOCOL,
-            model=model,
-            id=f"{case}-{fmt}-{task}-reference",
-            case=case,
-            cluster=case,
-            repeat="1",
-            variant=fmt,
-            task=task,
-            stage="D" if offset else "C",
-            channel="reference",
-            role="B",
-            source="",
-            key=json.dumps(
+        {
+            "protocol": PROTOCOL,
+            "model": model,
+            "id": f"{case}-{fmt}-{task}-reference",
+            "case": case,
+            "cluster": case,
+            "repeat": "1",
+            "variant": fmt,
+            "task": task,
+            "stage": "D" if offset else "C",
+            "channel": "reference",
+            "role": "B",
+            "source": "",
+            "key": json.dumps(
                 rows[offset:] + rows[:offset], ensure_ascii=False, separators=(",", ":")
             ),
-        )
+        }
         for offset, (task, formats) in enumerate(TASKS.items())
         for fmt in formats
     ]
@@ -51,7 +51,7 @@ def freeze(model: str, seed: int) -> Record:
         version=PROTOCOL,
         exploratory=FORMATS[1:],
         metric="strict_combined_and_rotated_route",
-        qualification=dict(tasks=list(TASKS), exact=True, rotations=[1, 2]),
+        qualification={"tasks": list(TASKS), "exact": True, "rotations": [1, 2]},
     )
     plan["population"]["cases"] = CASES.copy()
     plan["stop"]["max_calls"] = sum(map(len, TASKS.values()))

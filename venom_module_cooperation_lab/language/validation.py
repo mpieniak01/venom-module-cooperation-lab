@@ -45,7 +45,7 @@ def _contract(prompt: str) -> tuple[tuple[str, ...], str, str, dict[str, str]]:
         if (
             key in values
             or not re.fullmatch("[a-z][a-z0-9_]*", key)
-            or not re.fullmatch("0|[1-9][0-9]*", value)
+            or not re.fullmatch(r"0|[1-9]\d*", value, re.ASCII)
         ):
             raise ValueError
         values[key] = value
@@ -80,19 +80,19 @@ def validate(prompt: str, text: str) -> dict[str, str]:
     try:
         names, unit, suffix, values = _contract(prompt)
     except (KeyError, ValueError):
-        return dict(action="escalate", text="", reason="contract")
+        return {"action": "escalate", "text": "", "reason": "contract"}
     try:
         if len(text) > 512:
             raise ValueError
         numbers = _numbers(text.strip(), names, unit, not suffix)
     except (KeyError, ValueError):
-        return dict(action="escalate", text="", reason="format")
+        return {"action": "escalate", "text": "", "reason": "format"}
     if numbers != [values[key] for key in names]:
-        return dict(action="escalate", text="", reason="mismatch")
+        return {"action": "escalate", "text": "", "reason": "mismatch"}
     tokens = [number + suffix for number in numbers]
     strict = tokens == text.split()
-    return dict(
-        action="accept" if strict else "repair",
-        text=" ".join(tokens),
-        reason="valid" if strict else "normalized",
-    )
+    return {
+        "action": "accept" if strict else "repair",
+        "text": " ".join(tokens),
+        "reason": "valid" if strict else "normalized",
+    }

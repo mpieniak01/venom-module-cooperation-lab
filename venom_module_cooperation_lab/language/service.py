@@ -54,6 +54,9 @@ PARAMS = GenerationParameters(
 )
 
 
+RAW_MESSAGE = "<raw>"
+
+
 class Matrix(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     models: list[str] = Field(min_length=1, max_length=2)
@@ -115,6 +118,8 @@ class Matrix(BaseModel):
             raise ValueError("missing_channel_seed")
         if version == live.PROTOCOL:
             return live.freeze(self.models, self.w2_seed, identities)
+        if version == split_probe.PROTOCOL:
+            return split_probe.freeze(self.models[0], self.w2_seed, self.variants)
         return channel.freeze(self.models[0], self.w2_seed, version, self.w2_repeat)
 
     def steps(
@@ -161,7 +166,7 @@ class Matrix(BaseModel):
                 "direct": (direct_channel.CASES, direct_channel.FORMATS),
                 "routing": (routing_channel.CASES, routing_channel.FORMATS),
                 "close": (close_probe.CASES, close_probe.FORMATS),
-                "split": (split_probe.CASES, split_probe.FORMATS),
+                "split": (split_probe.CASES, self.variants),
                 "read": (read_probe.CASES, read_probe.FORMATS),
                 "relations": (l2.CASES, l2.FORMATS),
                 "smoke": (channel.CASES, list(channel.FORMATS)),
@@ -199,6 +204,8 @@ class Matrix(BaseModel):
                 )
             ):
                 raise ValueError("invalid_channel_plan")
+            if version == split_probe.PROTOCOL:
+                return split_probe.schedule(self.models[0], self.w2_seed, self.variants)
             return channel.schedule(
                 self.models[0], self.w2_seed, version, self.w2_repeat
             )
@@ -241,6 +248,17 @@ class LanguageService:
             if m["provider"] == "ollama" and m.get("can_run", m["qualified"])
         ]
 
+    def _ticket_prefix(self, version: str, model: str, digest: str) -> str:
+        if version == pool_channel.PROTOCOL:
+            from . import validation_pilot
+
+            prior = validation_pilot.latest(
+                self.store.base, model, version=validation_pilot.POOL
+            )
+            if prior and not self.store.find(prior["source"]):
+                return fingerprint([digest, prior["approval"]])
+        return digest
+
     def preview(
         self,
         matrix: Matrix,
@@ -263,19 +281,22 @@ class LanguageService:
         except ValueError as exc:
             raise LabError("invalid_language_matrix", 422) from exc
         if matrix.w2_seed is not None:
-            frozen = dict(
-                protocol=version,
-                config=config,
-                identities=identities,
-                versions=channel.versions(version),
-                parameters=asdict(
+            frozen = {
+                "protocol": version,
+                "config": config,
+                "identities": identities,
+                "versions": channel.versions(version),
+                "parameters": asdict(
                     replace(PARAMS, max_new_tokens=matrix.max_new_tokens)
                 ),
-                research=matrix.protocol_details(version, identities),
-                prompts=fingerprint(
-                    [(s, instruction(s, "<raw>", self.store.base.root)) for s in steps]
+                "research": matrix.protocol_details(version, identities),
+                "prompts": fingerprint(
+                    [
+                        (s, instruction(s, RAW_MESSAGE, self.store.base.root))
+                        for s in steps
+                    ]
                 ),
-            )
+            }
             if version == close_probe.PROTOCOL:
                 return adaptive.close_preview(self, frozen, steps, done)
             if version == split_probe.PROTOCOL:
@@ -295,12 +316,22 @@ class LanguageService:
                 budget = path_budget.summary(
                     self.store.base, "ollama", matrix.models[0]
                 )
-                limits = dict(
-                    budget=budget,
-                    blocked=coding_channel.blocked(
-                        budget, steps[done:], PARAMS.max_context_tokens
-                    ),
+                prefix = self._ticket_prefix(
+                    version, matrix.models[0], fingerprint(frozen)
                 )
+                limits = {
+                    "ticket_prefix": prefix,
+                    "budget": budget,
+                    "blocked": coding_channel.blocked(
+                        budget, steps[done:], PARAMS.max_context_tokens
+                    )
+                    or path_budget.used_tickets(
+                        self.store.base,
+                        matrix.models[0],
+                        [prefix + "-" + s["id"] for s in steps[done:]],
+                        provider="ollama",
+                    ),
+                }
             return {
                 **limits,
                 **frozen,
@@ -316,7 +347,7 @@ class LanguageService:
             "identities": identities,
             "parameters": asdict(replace(PARAMS, max_new_tokens=matrix.max_new_tokens)),
             "fixtures": fingerprint([asdict(CASES[c]) for c in matrix.cases]),
-            "prompts": fingerprint([(s, prompt(s, "<raw>")) for s in steps]),
+            "prompts": fingerprint([(s, prompt(s, RAW_MESSAGE)) for s in steps]),
         }
         if not legacy:
             try:
@@ -360,13 +391,12 @@ class LanguageService:
                 self.store.base, "ollama", state["config"]["models"][0]
             )
             if state["status"] == "completed":
-                state["decision"] = (
-                    adaptive.close_decision(state)
-                    if state["protocol"] == close_probe.PROTOCOL
-                    else adaptive.split_decision(state)
-                    if state["protocol"] == split_probe.PROTOCOL
-                    else adaptive.next_plan(state["basis"], state)
-                )
+                if state["protocol"] == close_probe.PROTOCOL:
+                    state["decision"] = adaptive.close_decision(state)
+                elif state["protocol"] == split_probe.PROTOCOL:
+                    state["decision"] = adaptive.split_decision(state)
+                else:
+                    state["decision"] = adaptive.next_plan(state["basis"], state)
         if state["protocol"] in channel.PROTOCOLS:
             if live.can_continue_judging(state):
                 state = {**state, "can_continue_judging": True}
@@ -438,19 +468,26 @@ class LanguageService:
         if campaign is not None:
             state["campaign"] = campaign
         templates = {
-            s["id"]: instruction(s, "<raw>", self.store.base.root)
+            s["id"]: instruction(s, RAW_MESSAGE, self.store.base.root)
             for s in state["steps"]
         }
         state["templates"] = {k: fingerprint(v) for k, v in templates.items()}
         state["instructions"] = {fingerprint(v): v for v in templates.values()}
         return self._launch(state, key)
 
+    @staticmethod
+    def _blocking_error(state: State, result: State) -> bool:
+        error = result.get("error")
+        return bool(error) and not (
+            state["config"].get("screen") and error == "invalid_response_format"
+        )
+
     def resume(self, rid: str) -> State:
         state = self.store.get(rid)
         if state["status"] not in {"stopped", "failed"}:
             raise LabError("invalid_state")
         if any(
-            r.get("error") for r in state["results"].values()
+            self._blocking_error(state, r) for r in state["results"].values()
         ) and not live.can_continue_judging(state):
             raise LabError("invalid_receipt_requires_new_plan")
         if reached_limit(state, state["done"]):
@@ -486,7 +523,7 @@ class LanguageService:
 
     def _verify_evidence(self, state: State, preview: State) -> None:
         templates = {
-            s["id"]: fingerprint(instruction(s, "<raw>", self.store.base.root))
+            s["id"]: fingerprint(instruction(s, RAW_MESSAGE, self.store.base.root))
             for s in state["steps"]
         }
         instructions = state["instructions"]
@@ -635,8 +672,11 @@ class LanguageService:
                 direct_channel.PROTOCOL,
                 routing_channel.PROTOCOL,
             )
-            ticket = state["digest"] + "-" + step["id"]
+            ticket = (state.get("ticket_prefix") or state["digest"]) + "-" + step["id"]
             if probe:
+                default_stage = (
+                    "C" if state["protocol"] == split_probe.PROTOCOL else "B"
+                )
                 path_budget.reserve(
                     self.store.base,
                     "ollama",
@@ -653,9 +693,7 @@ class LanguageService:
                         direct_channel.PROTOCOL,
                         routing_channel.PROTOCOL,
                     )
-                    else "C"
-                    if state["protocol"] == split_probe.PROTOCOL
-                    else "B",
+                    else default_stage,
                     ticket,
                     parameters.max_context_tokens,
                 )
@@ -680,14 +718,10 @@ class LanguageService:
                 state["instructions"][result["prompt_sha256"]] = content
                 if not w2:
                     freeze_receipt(state, step, state["results"][step["id"]])
-            if result["error"] and not (
-                state["config"].get("screen")
-                and result["error"] == "invalid_response_format"
-            ):
+            if self._blocking_error(state, result):
                 state.update(status="stopped", error=result["error"])
             elif reached_limit(state, state["done"]):
                 state.update(status="stopped", error="research_limit_reached")
-            self.store.save(state)
             if (
                 probe
                 and result["input_tokens"] is not None
@@ -700,6 +734,7 @@ class LanguageService:
                     ticket,
                     result["input_tokens"] + result["output_tokens"],
                 )
+            self.store.save(state)
             if state["status"] == "stopped":
                 break
 

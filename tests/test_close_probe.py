@@ -43,5 +43,6 @@ def test_close_probe():
         assert not probe.score(s, dict(receipt, error="stop"))["passed"]
         results[s["id"]] = dict(receipt, original=grade)
     summary = probe.report(steps, results)
-    assert summary["complete"] and summary["actual_tokens"] == 120
+    assert summary["complete"]
+    assert summary["actual_tokens"] == 120
     assert all(r["passed"] == 1 for r in summary["read_probe"])

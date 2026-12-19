@@ -13,41 +13,55 @@ FORMATS = ["en", "csv", "kv"]
 TASKS = {"route_only": "route", "sum_only": "total"}
 
 
-def schedule(model: str, seed: int) -> list[dict[str, str]]:
+def selected(variants: list[str]) -> list[str]:
+    if (
+        len(variants) not in (2, 3)
+        or variants[0] != "en"
+        or len(set(variants)) != len(variants)
+        or not set(variants) <= set(read_probe.FORMATS)
+    ):
+        raise ValueError("invalid_split_formats")
+    return variants
+
+
+def schedule(
+    model: str, seed: int, variants: list[str] | None = None
+) -> list[dict[str, str]]:
     key = l2._keys(seed)[0]
     case = CASES[0]
     steps = [
-        dict(
-            protocol=PROTOCOL,
-            model=model,
-            id=f"{case}-{fmt}-{task}-reference",
-            case=case,
-            cluster=case,
-            repeat="1",
-            variant=fmt,
-            task=task,
-            channel="reference",
-            role="B",
-            source="",
-            key=key,
-        )
-        for fmt in FORMATS
+        {
+            "protocol": PROTOCOL,
+            "model": model,
+            "id": f"{case}-{fmt}-{task}-reference",
+            "case": case,
+            "cluster": case,
+            "repeat": "1",
+            "variant": fmt,
+            "task": task,
+            "channel": "reference",
+            "role": "B",
+            "source": "",
+            "key": key,
+        }
+        for fmt in selected(FORMATS if variants is None else variants)
         for task in TASKS
     ]
     random.Random(seed).shuffle(steps)
     return steps
 
 
-def freeze(model: str, seed: int) -> Record:
+def freeze(model: str, seed: int, variants: list[str] | None = None) -> Record:
+    formats = selected(FORMATS if variants is None else variants)
     plan = read_probe.freeze(model, seed)
     plan.update(
         version=PROTOCOL,
-        exploratory=FORMATS[1:],
+        exploratory=formats[1:],
         metric="strict_single_operation",
-        qualification=dict(tasks=list(TASKS), exact=True),
+        qualification={"tasks": list(TASKS), "exact": True},
     )
     plan["population"]["cases"] = CASES.copy()
-    plan["stop"]["max_calls"] = len(TASKS) * len(FORMATS)
+    plan["stop"]["max_calls"] = len(TASKS) * len(formats)
     return plan
 
 
@@ -99,11 +113,11 @@ def score(step: Record, receipt: Record) -> Record:
     exact = not issue and schema and data == {field: expected}
     if not issue and not exact:
         issue = "incorrect" if schema else "invalid_format"
-    return dict(
-        checks=dict(syntax=syntax, schema=schema, exact=exact, fields=None),
-        passed=exact,
-        issue=issue,
-    )
+    return {
+        "checks": {"syntax": syntax, "schema": schema, "exact": exact, "fields": None},
+        "passed": exact,
+        "issue": issue,
+    }
 
 
 def report(steps: list[Record], results: Record) -> Record:

@@ -48,7 +48,8 @@ def test_laws_report():
     assert partial["laws"]["a5"][0]["lower95"] is None
     assert partial["laws"]["overall"]["accuracy"] is None
     full = report(steps, results)
-    assert full["complete"] and full["actual_tokens"] == 48
+    assert full["complete"]
+    assert full["actual_tokens"] == 48
     data = full["laws"]
     assert data["overall"]["first_violation"] == data["overall"]["over_refusal"] == 1
     assert data["overall"]["issues"] == {"wrong": 2}

@@ -45,14 +45,16 @@ def test_repetition_block():
             g = l2.score(s, dict(text=answer))
             assert g["passed"] == (s["channel"] != "swapped")
             if s["channel"] == "swapped":
-                assert g["source_passed"] and g["source_semantic_passed"]
+                assert g["source_passed"]
+                assert g["source_semantic_passed"]
     assert len(set(original.values())) == 20
     orders = Counter()
     for raw in original.values():
         rows = json.loads(raw)
         route = l2._answer(rows)["route"]
         orders[tuple(route.index(r["city"]) for r in rows)] += 1
-    assert len(orders) == 5 and set(orders.values()) == {4}
+    assert len(orders) == 5
+    assert set(orders.values()) == {4}
     assert (0, 1, 2) not in orders
     with pytest.raises(ValueError):
         l2.schedule("test", 0, 4)
@@ -73,7 +75,9 @@ def test_receiver_grading():
     assert l2.score(step, dict(text=good.replace("13", "14")))["issue"] == "incorrect"
     wrapped = "```json\n" + good + "\n```"
     g = l2.score(step, dict(text=wrapped))
-    assert g["semantic_passed"] and g["fenced"] and not g["passed"]
+    assert g["semantic_passed"]
+    assert g["fenced"]
+    assert not g["passed"]
     assert not l2.score(step, dict(text=good, error="timeout"))["semantic_passed"]
 
 
@@ -119,7 +123,8 @@ def test_offline_l2_comparison():
     from venom_module_cooperation_lab.language.l2_analysis import audit
 
     result = audit(blocks)
-    assert result["distinct"] == 205 and result["calls"] == 1500
+    assert result["distinct"] == 205
+    assert result["calls"] == 1500
     assert result["channels"]["empty"]["distinct"] == 5
     assert result["formats"]["csv"]["receiver"] == {"invalid_schema": 60}
     assert result["formats"]["json"]["reference_overlap"] == 60

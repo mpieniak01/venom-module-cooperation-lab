@@ -14,7 +14,7 @@ from ..runner import OWNER
 from ..storage import LabStore
 from . import campaign, path_budget, remote_api, remote_path
 from .evidence import versions
-from .remote import RemoteError, _digest, _usd
+from .remote import RemoteError, _usd, receipt_id
 from .reports import local_issue, report
 from .service import LanguageService, Matrix, Start, fingerprint, instruction
 from .store import State
@@ -36,13 +36,16 @@ class Consent(Comparison):
     digest: str = Field(pattern="^[a-f0-9]{64}$")
 
 
+SAVE_ACTION = "language.save"
+
+
 def _archive(store: LabStore, model: str, entry: State | None = None) -> State:
-    store._access(OWNER, "language.save" if entry else "language.read")
+    store._access(OWNER, SAVE_ACTION if entry else "language.read")
     with store._lock:
         db = store._connection()
         if entry:
             encoded = json.dumps(entry)
-            with store._transaction("language.save", len(encoded.encode()) + 16384):
+            with store._transaction(SAVE_ACTION, len(encoded.encode()) + 16384):
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS language_r9 ("
                     "owner TEXT, model TEXT, ticket TEXT, evidence TEXT,"
@@ -82,13 +85,13 @@ def _step(store: LabStore, step: State, limit: int) -> remote_path.Step:
 
 def _result(step: State, receipt: State, limit: int) -> State:
     usage = receipt["usage"]
-    result = dict(
-        text=receipt["text"],
-        stop_reason=receipt.get("finish_reason"),
-        input_tokens=usage["prompt_tokens"],
-        output_tokens=usage["completion_tokens"],
-        error=receipt.get("error"),
-    )
+    result = {
+        "text": receipt["text"],
+        "stop_reason": receipt.get("finish_reason"),
+        "input_tokens": usage["prompt_tokens"],
+        "output_tokens": usage["completion_tokens"],
+        "error": receipt.get("error"),
+    }
     issue = local_issue(step, result, limit)
     if issue == "invalid_response_format":
         result["error"] = issue
@@ -99,7 +102,7 @@ def _result(step: State, receipt: State, limit: int) -> State:
 
 def _scores(rows: list[State], case: str) -> State:
     return {
-        r["variant"]: dict(read=r["understood"], patch=r["passed"])
+        r["variant"]: {"read": r["understood"], "patch": r["passed"]}
         for r in rows
         if r["case"] == case
     }
@@ -124,8 +127,7 @@ def _remote(store: LabStore, batch: Matrix, archive: State, limit: int) -> State
             or receipt["model"] != call.model
             or saved["versions"] != versions()
             or receipt["provider"] != saved["offer"]["provider"]
-            or receipt["receipt_id"]
-            != _digest(["r2b-v1", call.model, call.ticket])[:32]
+            or receipt["receipt_id"] != receipt_id(call.model, call.ticket)
             or saved["receipt_digest"] != fingerprint(receipt)
         ):
             raise LabError("language_plan_changed")
@@ -133,16 +135,16 @@ def _remote(store: LabStore, batch: Matrix, archive: State, limit: int) -> State
         providers.add(receipt["provider"])
         ids.append(receipt["receipt_id"])
         costs += _usd(receipt["cost_usd"])
-    return dict(
-        missing=missing,
-        providers=sorted(providers),
-        ids=ids,
-        cost=str(costs),
-        remote_tokens=report(steps, results)["actual_tokens"] if results else None,
-        remote=_scores(report(steps, results)["rows"], batch.cases[0])
+    return {
+        "missing": missing,
+        "providers": sorted(providers),
+        "ids": ids,
+        "cost": str(costs),
+        "remote_tokens": report(steps, results)["actual_tokens"] if results else None,
+        "remote": _scores(report(steps, results)["rows"], batch.cases[0])
         if not missing
         else {},
-    )
+    }
 
 
 def _success(scores: State) -> list[str]:
@@ -151,7 +153,11 @@ def _success(scores: State) -> list[str]:
 
 def _decision(rounds: list[State]) -> State:
     paired = [r for r in rounds if r["local"] and r["remote"]]
-    result: State = dict(paired=len(paired), recommendation="insufficient", formats={})
+    result: State = {
+        "paired": len(paired),
+        "recommendation": "insufficient",
+        "formats": {},
+    }
     if not paired:
         return result
     for side in ("local", "remote"):
@@ -159,12 +165,8 @@ def _decision(rounds: list[State]) -> State:
             set.intersection(*(set(_success(r[side])) for r in paired))
         )
     if len(paired) == 2:
-        result["recommendation"] = (
-            "local"
-            if result["formats"]["local"]
-            else "remote"
-            if result["formats"]["remote"]
-            else "neither"
+        result["recommendation"] = next(
+            (name for name in ("local", "remote") if result["formats"][name]), "neither"
         )
     elif any(not _success(paired[0][s]) for s in ("local", "remote")):
         result["recommendation"] = "stop_quality"
@@ -245,6 +247,7 @@ def _allocate(store: LabStore, p: Comparison, rounds: list[State]) -> State:
             len(providers) != 1
             or ledger["pending"]
             or ledger["blocked"]
+            or ledger["usd"] >= ledger["max_usd"]
             or any(
                 n + ledger["stages"][k] > ledger["stage_limits"][k]
                 for k, n in paid.items()
@@ -259,17 +262,25 @@ def _allocate(store: LabStore, p: Comparison, rounds: list[State]) -> State:
             break
         calls += needed
         cost += amount
-        selected.append(dict(case=row["case"], offers=offers))
-    data = dict(
-        version=VERSION,
-        request=p.model_dump(exclude={"digest"}),
-        rounds=rounds,
-        decision=decision,
-        selected=selected,
-        calls=calls,
-        maximum_usd=str(cost),
-        reason=reason,
-    )
+        selected.append({"case": row["case"], "offers": offers})
+    data = {
+        "version": VERSION,
+        "request": p.model_dump(exclude={"digest"}),
+        "rounds": rounds,
+        "decision": decision,
+        "selected": selected,
+        "calls": calls,
+        "maximum_usd": str(cost),
+        "reason": reason,
+    }
+    if not selected and decision["paired"]:
+        data["can_finalize"] = not any(
+            r.get("version") == VERSION
+            and r["request"]["local"] == p.local
+            and r["request"]["remote"] == p.remote
+            and r["rounds"] == rounds
+            for r in history(store, retained=True)
+        )
     return dict(**data, digest=fingerprint(data))
 
 
@@ -327,12 +338,15 @@ async def _execute(
 ) -> State:
     store = service.store.base
     rows = {r["case"]: r for r in plan["rounds"]}
+    used = 0
+    current = plan["rounds"]
     for item in plan["selected"]:
         row = rows[item["case"]]
         if stop.is_set() or await request.is_disconnected():
             raise LabError("campaign_stopped")
         if not row["local"]:
             await _local(service, p, row, stop, request)
+            used += 8
         for step, offer in zip(row["missing"], item["offers"], strict=True):
             if stop.is_set():
                 raise LabError("campaign_stopped")
@@ -343,32 +357,32 @@ async def _execute(
             _archive(
                 store,
                 p.remote,
-                dict(
-                    ticket=call.ticket,
-                    receipt=receipt,
-                    receipt_digest=fingerprint(receipt),
-                    prompt=call.user,
-                    versions=versions(),
-                    offer=offer,
-                    approval=p.digest,
-                    created=time.time(),
-                ),
+                {
+                    "ticket": call.ticket,
+                    "receipt": receipt,
+                    "receipt_digest": fingerprint(receipt),
+                    "prompt": call.user,
+                    "versions": versions(),
+                    "offer": offer,
+                    "approval": p.digest,
+                    "created": time.time(),
+                },
             )
             _result(step, receipt, call.max_tokens)
+            used += 1
         current = _baseline(service, p)
         if _decision(current)["recommendation"] != "insufficient":
             break
-    return dict(
-        rounds=current,
-        decision=_decision(current),
-        approval=plan["digest"],
-        spent_usd=str(
+    return {
+        "rounds": current,
+        "decision": _decision(current),
+        "approval": plan["digest"],
+        "spent_usd": str(
             sum(Decimal(r["cost"]) for r in current)
             - sum(Decimal(r["cost"]) for r in plan["rounds"])
         ),
-        used=sum(len(r["ids"]) + 8 * bool(r["local"]) for r in current)
-        - sum(len(r["ids"]) + 8 * bool(r["local"]) for r in plan["rounds"]),
-    )
+        "used": used,
+    }
 
 
 async def compare(service: LanguageService, request: Request, p: Comparison) -> State:
@@ -398,7 +412,7 @@ async def compare(service: LanguageService, request: Request, p: Comparison) -> 
                 return plan
             if plan["digest"] != p.digest:
                 raise LabError("language_plan_changed")
-            if not plan["selected"]:
+            if not plan["selected"] and not plan.get("can_finalize"):
                 raise LabError("research_limit_reached")
             result = await _execute(service, p, plan, request, stop)
             result.update(
@@ -425,14 +439,16 @@ async def compare(service: LanguageService, request: Request, p: Comparison) -> 
         state.sal_remote_active = None
 
 
-def history(store: LabStore, result: State | None = None) -> list[State]:
+def history(
+    store: LabStore, result: State | None = None, *, retained: bool = False
+) -> list[State]:
     """Reports expose only scores, sources, limits and billing, never messages."""
-    store._access(OWNER, "language.save" if result else "language.read")
+    store._access(OWNER, SAVE_ACTION if result else "language.read")
     with store._lock:
         db = store._connection()
         if result:
             encoded = json.dumps(result)
-            with store._transaction("language.save", len(encoded.encode()) + 16384):
+            with store._transaction(SAVE_ACTION, len(encoded.encode()) + 16384):
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS language_r9_reports "
                     "(owner TEXT, approval TEXT, body TEXT,"
@@ -457,7 +473,7 @@ def history(store: LabStore, result: State | None = None) -> list[State]:
             json.loads(row[0])
             for row in db.execute(
                 "SELECT body FROM language_r9_reports WHERE owner=?"
-                " ORDER BY rowid DESC LIMIT 50",
-                (OWNER,),
+                " ORDER BY rowid DESC LIMIT ?",
+                (OWNER, store.limits.max_runs if retained else 50),
             )
         ]

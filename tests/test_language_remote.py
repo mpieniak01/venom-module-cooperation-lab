@@ -589,7 +589,8 @@ async def test_resume_legacy_reduced_with_new_approval(config):
     result = await run_campaign(**opts, stage="full")
     assert result["status"] == "completed"
     assert len(calls) == len({r["request_id"] for r in calls}) == 24
-    assert "research" not in result and "outcome" not in result
+    assert "research" not in result
+    assert "outcome" not in result
     with closing(sqlite3.connect(path)) as db:
         assert (
             json.loads(db.execute("SELECT data FROM prior_plan").fetchone()[0])
@@ -721,7 +722,8 @@ async def test_remote_original_scores_and_instructions(config, monkeypatch):
         instruction = evidence["instructions"][row["prompt_sha256"]]
         assert instruction == call["user"]
         assert remote._digest(instruction) == row["prompt_sha256"]
-        assert row["passed"] and all(row["checks"].values())
+        assert row["passed"]
+        assert all(row["checks"].values())
     assert await run_campaign(**opts) == pilot
     assert len(calls) == 2
     import sqlite3
@@ -757,7 +759,8 @@ async def test_pre_r1b_remote_read_is_non_mutating(config):
     report = report_campaign(
         directory=opts["directory"], campaign_id="test", evidence=True
     )
-    assert "versions" not in report and "instructions" not in report
+    assert "versions" not in report
+    assert "instructions" not in report
     assert report["passed"] == pilot["passed"]
     assert path.read_bytes() == before
     assert len(calls) == 2
