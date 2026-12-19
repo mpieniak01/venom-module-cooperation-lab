@@ -90,9 +90,9 @@ function EvaluationReport({snapshot, language}: {snapshot: EvaluationSnapshot; l
 }
 export function EvaluationWorkspace({language}: {language:string}) {
   const t = evaluationTexts(language);
-  const lab = useEvaluations();
   const viewport = useWorkspaceViewport();
   const [draft, setDraft] = useState<Partial<EvaluationRequest>>({});
+  const lab = useEvaluations(setDraft);
   const [settings, setSettings] = useState(true);
   const models = lab.capabilities?.models ?? [];
   const cases = lab.capabilities?.cases ?? [];
@@ -124,7 +124,6 @@ export function EvaluationWorkspace({language}: {language:string}) {
       <button className={button} disabled={lab.pending || !lab.selected || lab.active || !(lab.selected.can_resume ?? ["cancelled","interrupted","failed"].includes(lab.selected.status))} onClick={()=>{void lab.mutate("resume");}} title={t.resumeHelp}>{t.resume}</button>
       {lab.selected && (lab.selected.status === "cleanup_pending" || (lab.selected.status === "interrupted" && lab.capabilities?.runtime?.owner === "cooperation_lab" && lab.capabilities.runtime.run_id === `evaluation-${lab.selected.id}`)) && <button className={button} disabled={lab.pending} onClick={()=>{void lab.recover();}}>{t.recoverQuiescent}</button>}
       <button className={button} aria-expanded={settings} onClick={()=>setSettings(value=>!value)}>{t.settings}</button>
-      <button className={button+" coop-danger"} disabled={lab.pending || !lab.selected || lab.active || ownsRuntime} onClick={()=>{void lab.remove();}}>{t.remove}</button>
       {lab.selected && ["json","jsonl","csv"].map(format=><a className={button} key={format} href={apiUrl(`/evaluations/${encodeURIComponent(lab.selected!.id)}/export?format=${format}`)} download>{t.export} {format.toUpperCase()}</a>)}
       <span className="coop-run-state">{t.status}: {lab.selected ? evaluationLabel(t, lab.selected.status) : t.draft}</span>
     </div>
@@ -209,7 +208,9 @@ export function EvaluationWorkspace({language}: {language:string}) {
         const restored = selected ? savedEvaluationRequest(selected.config) : null;
         if (restored) setDraft(restored);
         lab.select(event.target.value);
-      }}><option value="">{t.draft}</option>{lab.evaluations.map(item=><option key={item.id} value={item.id}>{item.id.slice(0,8)} · {evaluationLabel(t,item.status)}</option>)}</select></Field><span className="coop-message-meta">{t.version}: {lab.capabilities?.manifest_version ?? t.noData}</span>{lab.capabilities?.storage&&<span className="coop-message-meta">{t.stored}: {lab.capabilities.storage.series_used}/{lab.capabilities.storage.max_series} · {t.retention}: {lab.capabilities.storage.retention_days}</span>}</div>
+      }}><option value="">{t.draft}</option>{lab.evaluations.map(item=><option key={item.id} value={item.id}>{item.id.slice(0,8)} · {evaluationLabel(t,item.status)}</option>)}</select></Field><span className="coop-message-meta">{t.version}: {lab.capabilities?.manifest_version ?? t.noData}</span>{lab.capabilities?.storage&&<span className="coop-message-meta">{t.stored}: {lab.capabilities.storage.series_used}/{lab.capabilities.storage.max_series} · {t.retention}: {lab.capabilities.storage.retention_days}</span>}
+      <button className={button+" coop-danger"} disabled={lab.pending || !lab.selected || lab.active || ownsRuntime} onClick={()=>{void lab.remove();}}>{t.remove}</button>
+      </div>
       <div className="coop-panel evaluation-counts" aria-label={t.plan}>
         {(["planned","started","terminal","success","skipped"] as const).map(key=><span key={key}>{t[key]}: <strong data-counter={key}>{counts[key]}</strong></span>)}
       </div>

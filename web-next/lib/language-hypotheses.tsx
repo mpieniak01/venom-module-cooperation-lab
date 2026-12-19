@@ -1,3 +1,4 @@
+import {useTrials} from "./language-trials";
 import { reasonLabel, texts } from "./i18n";
 import {useEffect,useState} from "react";
 import {ApiError,failureCode,request} from "./api";
@@ -97,7 +98,9 @@ function verdict(series:Series[],h:number){
   return rows.every(r=>r.passed&&((h!==5&&h!==7)||r.read))?"pass":"partial";
 }
 
-function ModelTable({models,groups,c,lang}:{models:string[];groups:Series[];c:Copy;lang:string}){
+function ModelTable({models,groups,c,lang,operator}:{operator:boolean;models:string[];groups:Series[];c:Copy;lang:string}){
+  const [picked,pick]=useState<{model:string;h:number}>();
+  const current=picked&&models.includes(picked.model)?picked:undefined;
   const symbols={pass:"✓",fail:"✗",missing:"—",partial:"…"};
   return <div className="w1-grid">
     <table aria-label={c.tests}>
@@ -112,16 +115,25 @@ function ModelTable({models,groups,c,lang}:{models:string[];groups:Series[];c:Co
         return <tr key={model}>
           <th scope="row">{model}<small>{stamp(latest,lang)}</small></th>
           {c.titles.map((title,i)=>{
-            const state=verdict(splitSeries(entries,i+1,model),i+1);
+            const series=splitSeries(entries,i+1,model);
+            const state=verdict(series,i+1);
             const label=title+" · "+c.states[state];
             return <td key={title} title={label}><small>H{i+1}</small>
-              <span className={"w1-mark "+state} role="img" aria-label={label}>{symbols[state]}</span>
+              <button type="button" disabled={!series.length} aria-label={model+" · H"+(i+1)+" · "+label}
+                aria-expanded={current?.model===model&&current.h===i+1}
+                onClick={()=>pick(current?.model===model&&current.h===i+1?undefined:{model,h:i+1})}>
+                <span className={"w1-mark "+state} role="img" aria-label={label}>{symbols[state]}</span>
+              </button>
             </td>;
           })}
           <td><small>{c.other}</small>{extra.length?score(extra):"—"}</td>
         </tr>;
       })}</tbody>
     </table>
+    {current&&<div className="coop-panel">
+      <b>{current.model} · H{current.h} · {c.titles[current.h-1]}</b>
+      {splitSeries(groups,current.h,current.model).map(g=><SeriesDetails key={JSON.stringify([current.h,current.model,g.remote,g.id,g.rows[0].sender])} group={g} c={c} h={current.h} lang={lang} operator={operator}/>)}
+    </div>}
   </div>;
 }
 
@@ -163,7 +175,8 @@ function checkSummary(r:Trial){
   return Object.entries(r.checks??{}).map(([field,ok])=>field+" "+(ok?"✓":"✗")).join(" · ");
 }
 
-function SeriesDetails({group,h,c,lang}:{group:Series;h:number;c:Copy;lang:string}){
+function SeriesDetails({group,h,c,lang,operator}:{operator:boolean;group:Series;h:number;c:Copy;lang:string}){
+  const trials=useTrials(languageLabels(lang),group.remote?"openrouter":"local",group.id,operator);
   const {rows}=group;
   const first=rows[0];
   return <details className="w1-series">
@@ -177,14 +190,16 @@ function SeriesDetails({group,h,c,lang}:{group:Series;h:number;c:Copy;lang:strin
         <b>{format(items[0].variant)} · {score(items)} · {tokens(items)??"—"} tok.
           {items.every(x=>x.cost_usd!=null) && " · $"+items.reduce((s,x)=>s+Number(x.cost_usd),0).toFixed(8)}</b>
         {items.map(r=><div key={JSON.stringify([r.role,r.case,r.control])}>
+          {trials.button({variant:r.variant,case:r.case,modelName:r.model,senderName:r.sender,role:h===5||h===7?undefined:r.role})}
           {trialLabel(r)} {r.passed?"✓":"✗"} · {r.case.replace(/^paired_/,"")} · {r.tokens??"—"} tok. {r.issue}
         </div>)}
       </div>)}
     <small>{group.id}</small>
+    {trials.panel}
   </details>;
 }
 
-export function Hypotheses({language}:{language:string}){
+export function Hypotheses({language,operator}:{language:string;operator:boolean}){
   const c=hypothesisCopy(language);
   const t=languageLabels(language);
   const [data,setData]=useState<Dataset>();
@@ -224,6 +239,9 @@ export function Hypotheses({language}:{language:string}){
       .w1-study .w1-variant {margin:8px 0;padding:10px;border-radius:8px;background:#0f172a}
       .w1-study .w1-variant div {line-height:1.75}
       .w1-grid {container-type:inline-size}
+      .w1-grid td button {padding:0;width:100%;min-height:44px;background:transparent;border:none}
+      .w1-grid td button:enabled {cursor:pointer}
+      .w1-grid td button[aria-expanded=true] .w1-mark {outline:2px solid #5eead4}
       .w1-grid table {width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
       .w1-grid th,.w1-grid td {padding:8px 2px;text-align:center;border-bottom:1px solid #334155;vertical-align:middle}
       .w1-grid th:first-child {width:35%;text-align:left;overflow-wrap:anywhere}
@@ -258,7 +276,7 @@ export function Hypotheses({language}:{language:string}){
         {models.map(m=><option key={m} value={m}>{m}</option>)}
       </select>
       {data.skipped>0 && <p role="alert">{t.skippedRuns} {data.skipped}</p>}
-      <ModelTable models={filter?[filter]:models} groups={data.groups} c={c} lang={language}/>
+      <ModelTable operator={operator} models={filter?[filter]:models} groups={data.groups} c={c} lang={language}/>
       <details>
       <summary><strong>{c.more}</strong></summary>
       <p>{c.intro} {c.dates}</p>
@@ -280,7 +298,7 @@ export function Hypotheses({language}:{language:string}){
             <summary>{c.tests} · {series.length}</summary>
             {h<=4 && <small>{c.plan} · {seriesPlan(h)}</small>}
             {h===7 && <small>{c.transfer}</small>}
-            {series.map(g=><SeriesDetails key={JSON.stringify([g.id,g.rows[0].model,g.rows[0].sender])} group={g} c={c} h={h} lang={language}/>)}
+            {series.map(g=><SeriesDetails operator={operator} key={JSON.stringify([g.id,g.rows[0].model,g.rows[0].sender])} group={g} c={c} h={h} lang={language}/>)}
           </details>}
           {batches.map(({title:label,info,items})=>items.length>0&&<div key={label}>
             <h3>{label}</h3>

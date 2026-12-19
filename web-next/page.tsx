@@ -1,5 +1,5 @@
 "use client";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { FlaskConical, MessageSquare, Gamepad2, Languages } from "lucide-react";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Button } from "@/components/ui/button";
@@ -37,21 +37,43 @@ function subscribeHash(update:()=>void) {
 export default function CooperationLabPage() {
   const { language } = useLanguage();
   const t = evaluationTexts(language);
-  const languageLink=useSyncExternalStore(subscribeHash,()=>["#w1-openrouter","#w1-hypotheses"].includes(window.location.hash),()=>false);
+  const languageLink=useSyncExternalStore(subscribeHash,()=>["#research-compare","#w1-openrouter","#w1-hypotheses","#r6-profiles","#r7-datasets","#research-local"].includes(window.location.hash),()=>false);
   const [selectedTab,setTab]=useState<Tab>();
   const tab=selectedTab??(languageLink?"language":"conversation");
   const [languageOpened,setLanguageOpened]=useState(false);
   const [opened, setOpened] = useState(false);
   const page = texts(language);
+  const lastResearch=useRef("");
+  const navigate=(hash:string)=>{
+    lastResearch.current=hash;
+    window.history.replaceState(window.history.state,"",hash);
+  };
   const selectTab = (value: Tab) => {
     if (value === "language" || tab === "language") setLanguageOpened(true);
     if (value === "evaluation") setOpened(true);
+    if(value==="language")navigate(lastResearch.current||window.location.hash||"#research-local");
+    else if(tab==="language"){
+      lastResearch.current=window.location.hash;
+      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+    }
     setTab(value);
   };
-  const tabs = [["conversation", t.conversationTab, MessageSquare], ["evaluation", t.evaluationTab, Gamepad2], ["language", languageLabels(language).title, Languages]] as const;
+  const short=languageLabels(language);
+  const tabs = [["conversation", t.conversationTab, MessageSquare], ["evaluation", t.evaluationTab, Gamepad2], ["language", "Research Lab", Languages]] as const;
   return <div className="space-y-6 pb-48 sm:pb-12">
-    <SectionHeading eyebrow={page.title} title={page.title} description={page.description} as="h1" size="lg" rightSlot={<FlaskConical className="page-heading-icon" />} />
-    <div role="tablist" aria-label={page.title} className={THEME_TAB_BAR_CLASS + " flex-wrap md:flex-nowrap"}>
+    <style>{`
+      .coop-short {display:none}
+      @media(max-width:639px){
+        .coop-heading .page-heading-title {font-size:22px;line-height:1.2}
+        .coop-heading .page-heading-desc {display:none}
+        .coop-tabs[role=tablist] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%}
+        .coop-tabs [role=tab] {min-height:44px;padding-inline:3px;white-space:normal;line-height:1.15}
+        .coop-tabs .coop-long {display:none}
+        .coop-tabs .coop-short {display:inline}
+      }
+    `}</style>
+    <SectionHeading className="coop-heading" title={page.title} description={page.description} as="h1" size="lg" rightSlot={<FlaskConical className="page-heading-icon" />} />
+    <div role="tablist" aria-label={page.title} className={THEME_TAB_BAR_CLASS + " coop-tabs flex-wrap md:flex-nowrap"}>
       {tabs.map(([value, label, Icon], index) => <Button key={value} id={`coop-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`coop-panel-${value}`} tabIndex={tab === value ? 0 : -1}
         onClick={() => selectTab(value)} onKeyDown={event => {
           let next: Tab;
@@ -60,11 +82,11 @@ export default function CooperationLabPage() {
           else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length][0];
           else return;
           event.preventDefault(); selectTab(next); document.getElementById(`coop-tab-${next}`)?.focus();
-        }} variant="ghost" size="sm" className={getThemeTabClass(tab === value)}><Icon className="h-4 w-4" />{label}</Button>)}
+        }} variant="ghost" size="sm" className={getThemeTabClass(tab === value)}><Icon className="h-4 w-4" /><span className="coop-long">{label}</span><span className="coop-short">{[short.researchChat,short.researchGame,short.researchTitle][index]}</span></Button>)}
     </div>
     <div id="coop-panel-conversation" role="tabpanel" aria-labelledby="coop-tab-conversation" hidden={tab !== "conversation"}><ConversationWorkspace title={t.conversationTab}/></div>
     <div id="coop-panel-evaluation" role="tabpanel" aria-labelledby="coop-tab-evaluation" hidden={tab !== "evaluation"}>{opened && <EvaluationWorkspace language={language}/>}</div>
-    <div id="coop-panel-language" role="tabpanel" aria-labelledby="coop-tab-language" hidden={tab !== "language"}>{(languageOpened || tab === "language") && <LanguageWorkspace language={language}/>}</div>
+    <div id="coop-panel-language" role="tabpanel" aria-labelledby="coop-tab-language" hidden={tab !== "language"}>{(languageOpened || tab === "language") && <LanguageWorkspace language={language} onNavigate={navigate}/>}</div>
   </div>;
 }
 
@@ -182,7 +204,7 @@ function useConversationWorkspace() {
           </select>
         </label>
         {lab.run && <><button type="button" className={button} disabled={lab.pending} onClick={() => { void lab.exportRun(); }}>{t.export}</button>
-          <button type="button" className={button} disabled={lab.active || lab.pending} onClick={() => { void lab.remove(); }}>{t.remove}</button></>}
+          <button type="button" className={button+" coop-danger"} disabled={lab.active || lab.pending} onClick={() => { void lab.remove(); }}>{t.remove}</button></>}
       </div>);
   return { language, t, lab, viewport, settings, setSettings, form, setForm, runId, models, selectedEngine, engineModels, missingSavedModel, chosen, selected, engines, setEngineFilter, scenario, mode, turns, tokens, seed, communicationLanguage, gameCount, rememberGames, reflectionTokens, numSteps, qualifying, policy, availableModes, strategicGame, englishTask, huginnTask, canStart, noticeCode, notice, appliedNotice, blocked, isGame, gameEvent, currentGameEvents, currentMessages, isReview, operatorChat, operatorWaiting, resultMode, computation, usage, organizations, start, historyControl };
 }

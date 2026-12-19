@@ -397,6 +397,12 @@ async def test_phone_history_only(rig, monkeypatch):
         summary = await phone.get("hypotheses")
         assert summary.json() == {"groups": [], "pending": [], "skipped": 0}
         assert summary.headers["cache-control"] == "no-store"
+        assert (await phone.get("datasets")).status_code == 200
+        missing = "datasets/v1-" + "0" * 64 + "/report.md"
+        assert (await phone.get(missing)).status_code == 404
+        assert (
+            await phone.get("datasets", headers={"sec-fetch-site": "cross-site"})
+        ).status_code == 403
         assert (await phone.get("openrouter/runs")).status_code == 200
         assert (await phone.get("openrouter/runs/missing/evidence")).status_code == 404
         assert (await phone.get("runs/missing")).status_code == 404
@@ -1355,6 +1361,18 @@ async def test_r5_live(api, monkeypatch, cut):
         saved = (await client.get("runs/" + rid)).json()
         assert sum(r["errors"] for r in saved["report"]["live_summary"]) == 1
     assert saved["status"] == "completed", (saved["error"], len(calls))
+    response = await client.get("profiles")
+    assert response.headers["cache-control"] == "no-store"
+    cards = response.json()["profiles"]
+    assert len(cards) == 2
+    assert "_samples" not in response.text
+    assert "_scope" not in response.text
+    for card in cards:
+        metrics = {e["metric"]: e for e in card["evidence"]}
+        assert metrics["r5_valid"]["total"] == 12
+        assert metrics["r5_human"]["common"][0]["total"] == 12 - int(cut)
+        assert metrics["r5_repeat"]["units"] == 2
+        assert metrics["r5_human"]["value"] == 0
     assert len(calls) == 64
     assert all(
         r["ties"] == r["valid"] and r["brier"] == 0.25
@@ -1368,6 +1386,48 @@ async def test_r5_live(api, monkeypatch, cut):
         ("23 1 1", None),
     ]:
         assert live.score(steps[-1], {"text": text})["issue"] == issue
+
+
+async def test_r7_archive_downloads(api):
+    from venom_module_cooperation_lab.language import snapshots
+
+    client, _, _ = api
+    data = await client.get("profiles/dataset.json")
+    report = await client.get("profiles/report.md")
+    bundle = data.json()
+    assert report.content == snapshots.markdown(bundle)
+    for response in (data, report):
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["content-disposition"].startswith("attachment")
+        assert response.headers["x-dataset-sha256"] == bundle["manifest"]["sha256"]
+    assert (await client.get("profiles/other")).status_code == 422
+
+
+async def test_persisted_profiles(api, rig, monkeypatch):
+    from venom_module_cooperation_lab.language import profiles, snapshots
+
+    client, _, _ = api
+    root = rig[0].store.root / "datasets"
+    assert (await client.get("datasets")).json() == {"items": [], "skipped": 0}
+    assert not root.exists()
+    bundle = snapshots.freeze(dict(profiles=[], skipped=2))
+    version = snapshots.save(root, bundle)
+    monkeypatch.setattr(profiles, "collect", lambda _: pytest.fail("live read"))
+    result = await client.get("datasets")
+    assert result.headers["cache-control"] == "no-store"
+    (entry,) = result.json()["items"]
+    assert entry["downloadable"]
+    assert entry["records"] == 0
+    assert entry["version"] == version
+    base = f"datasets/{version}/"
+    assert (await client.get(base + "report.md")).content == snapshots.markdown(bundle)
+    assert (await client.get(base + "dataset.json")).json() == bundle
+    assert (await client.get("datasets/v1/report.md")).status_code == 422
+    assert (await client.get(base + "arbitrary")).status_code == 422
+    next(root.glob("*.r7")).write_bytes(b"bad")
+    assert (await client.get("datasets")).json() == {"items": [], "skipped": 1}
+    assert (await client.get(base + "dataset.json")).status_code == 409
 
 
 async def test_campaign_budget_and_reuse(api, rig):

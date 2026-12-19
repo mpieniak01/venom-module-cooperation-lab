@@ -58,6 +58,8 @@ export function MatrixControls({caps,h,setH,config,edit,t,language}:{
   }
   return <div className="w1-matrix" key={h}>
     <label className="coop-setting">{t.studyQuestion}
+      <span className="research-question">
+      <span aria-hidden="true" className="coop-field">{h?"H"+h+" · "+hypothesisCopy(language).titles[h-1]:t.manualMatrix}</span>
       <select className="coop-field" data-hypothesis value={h} onChange={e=>choose(Number(e.target.value))}>
         {hypothesisCopy(language).titles.map((title,i)=>{
           const group=scopeFor(caps,i+1);
@@ -65,6 +67,7 @@ export function MatrixControls({caps,h,setH,config,edit,t,language}:{
         })}
         <option value={0}>{t.manualMatrix}</option>
       </select>
+      </span>
     </label>
     {h===6?<p>{t.discoveryTask}</p>:<>
       {h!==0&&<div className="coop-controls">{levels.map(n=>{

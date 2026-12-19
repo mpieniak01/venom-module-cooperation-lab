@@ -165,6 +165,19 @@
       ],
       "domain": "cooperation_lab",
       "intent": "regression",
+      "path": "tests/test_datasets.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
       "path": "tests/test_dialogue_language.py",
       "primary_lane": "new-code",
       "rationale": "Module CPU regression and changed-code coverage.",
@@ -737,6 +750,45 @@
       ],
       "domain": "cooperation_lab",
       "intent": "regression",
+      "path": "tests/test_profile_games.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
+      "path": "tests/test_profile_w1.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
+      "path": "tests/test_profiles.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
       "path": "tests/test_quality_gates.py",
       "primary_lane": "new-code",
       "rationale": "Module CPU regression and changed-code coverage.",
@@ -816,6 +868,19 @@
       "domain": "cooperation_lab",
       "intent": "regression",
       "path": "tests/test_search_tasks.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
+      "path": "tests/test_snapshots.py",
       "primary_lane": "new-code",
       "rationale": "Module CPU regression and changed-code coverage.",
       "test_type": "unit"

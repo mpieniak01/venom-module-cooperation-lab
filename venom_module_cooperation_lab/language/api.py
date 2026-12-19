@@ -25,6 +25,8 @@ from .service import LanguageService, Matrix, Start
 from .store import State
 from .trials import review, serialize, trials
 
+Version = Annotated[str, Path(pattern=r"^v1-[a-f0-9]{64}$")]
+Artifact = Literal["report.md", "dataset.json"]
 Source = Literal["local", "openrouter"]
 TrialId = Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")]
 RunId = Annotated[str, Path(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")]
@@ -121,6 +123,56 @@ def _trials(router: APIRouter, archive_store: Callable[[Request, Source], Any]) 
         return review(archive_store(request, source), source, rid, trial_id)
 
 
+def _datasets(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
+    @router.get("/language/profiles", name="w1_profiles")
+    def profiles(request: Request, response: Response) -> State:
+        from .profiles import collect
+
+        response.headers["Cache-Control"] = "no-store"
+        return collect(require_runner(request).store)
+
+    @router.get("/language/datasets", name="r7_datasets")
+    def version_list(request: Request, response: Response) -> State:
+        from .dataset_registry import inventory
+
+        response.headers["Cache-Control"] = "no-store"
+        return inventory(require_runner(request).store.root)
+
+    @router.get("/language/datasets/{version}/{artifact}", name="r7_frozen_export")
+    def frozen_export(
+        request: Request, version: Version, artifact: Artifact
+    ) -> Response:
+        from .dataset_registry import verified
+
+        bundle = verified(require_runner(request).store.root, version)
+        return attachment(bundle, artifact)
+
+    @router.get("/language/profiles/{artifact}", name="r7_export")
+    def export_profiles(request: Request, artifact: Artifact) -> Response:
+        from . import snapshots
+        from .profiles import collect
+
+        bundle = snapshots.freeze(collect(require_runner(request).store))
+        return attachment(bundle, artifact)
+
+    def attachment(bundle: State, artifact: Artifact) -> Response:
+        from . import snapshots
+
+        digest = bundle["manifest"]["sha256"]
+        report = artifact == "report.md"
+        filename = f"r7-{digest[:16]}-{artifact}"
+        return Response(
+            snapshots.markdown(bundle) if report else snapshots.encode(bundle),
+            media_type="text/markdown" if report else "application/json",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Dataset-SHA256": digest,
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+
 def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
     register_remote(router, require_runner)
 
@@ -146,6 +198,7 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
         return require_runner(request).store
 
     _trials(router, archive_store)
+    _datasets(router, require_runner)
 
     @router.get("/language/hypotheses", name="w1_hypotheses")
     def hypotheses(request: Request, response: Response) -> State:

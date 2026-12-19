@@ -11,6 +11,7 @@ tests/test_catalog.py
 tests/test_close_probe.py
 tests/test_coding_tasks.py
 tests/test_comparison_studies.py
+tests/test_datasets.py
 tests/test_dialogue_language.py
 tests/test_direct_tasks.py
 tests/test_experiments.py
@@ -55,6 +56,9 @@ tests/test_peer_review.py
 tests/test_pilot_quote.py
 tests/test_pool_tasks.py
 tests/test_probe_tasks.py
+tests/test_profile_games.py
+tests/test_profile_w1.py
+tests/test_profiles.py
 tests/test_quality_gates.py
 tests/test_read_probe.py
 tests/test_reflection.py
@@ -62,6 +66,7 @@ tests/test_routing_tasks.py
 tests/test_rule_reflection.py
 tests/test_runner.py
 tests/test_search_tasks.py
+tests/test_snapshots.py
 tests/test_split_probe.py
 tests/test_storage.py
 tests/test_tic_tac_toe.py
