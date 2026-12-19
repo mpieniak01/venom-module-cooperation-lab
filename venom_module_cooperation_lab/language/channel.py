@@ -164,6 +164,13 @@ PILOT_CASES = [f"pilot{i:02}" for i in range(1, 21)]
 PILOT_FORMATS = ["en", "json"]
 
 
+def _link_swapped(senders: list[Record], receivers: list[Record]) -> None:
+    keys = {s["id"]: s["key"] for s in senders}
+    for item in receivers:
+        if item["channel"] == "swapped":
+            item["source_key"] = keys[item["source"]]
+
+
 def _pilot(model: str, seed: int) -> list[dict[str, str]]:
     rng = l2.ScheduleSampler(seed)
     cities = (
@@ -213,29 +220,11 @@ def _pilot(model: str, seed: int) -> list[dict[str, str]]:
                             source=source,
                         )
                     )
-    keys = {s["id"]: s["key"] for s in senders}
-    for item in receivers:
-        if item["channel"] == "swapped":
-            item["source_key"] = keys[item["source"]]
+    _link_swapped(senders, receivers)
     return rng.ordered(senders, receivers)
 
 
-def schedule(
-    model: str, seed: int, version: str = PROTOCOL, repeat: int | None = None
-) -> list[dict[str, str]]:
-    if version not in PROTOCOLS:
-        raise ValueError("unknown_channel_version")
-    if version == l2.PROTOCOL:
-        if repeat not in (1, 2, 3):
-            raise ValueError("invalid_repeat")
-        return l2.schedule(model, seed, repeat)
-    if version == PILOT:
-        return _pilot(model, seed)
-    if version == hex_diag.PROTOCOL:
-        return hex_diag.schedule(model)
-    handler = _SCHEDULES.get(version)
-    if handler:
-        return handler(model, seed)
+def _standard_schedule(model: str, seed: int, version: str) -> list[dict[str, str]]:
     rng = l2.ScheduleSampler(seed)
     codes = rng.codes(3)
     cities = rng.cities(
@@ -293,6 +282,25 @@ def schedule(
             if step["channel"] == "swapped":
                 step["source_key"] = keys[step["source"]]
     return rng.ordered(senders, receivers)
+
+
+def schedule(
+    model: str, seed: int, version: str = PROTOCOL, repeat: int | None = None
+) -> list[dict[str, str]]:
+    if version not in PROTOCOLS:
+        raise ValueError("unknown_channel_version")
+    if version == l2.PROTOCOL:
+        if repeat not in (1, 2, 3):
+            raise ValueError("invalid_repeat")
+        return l2.schedule(model, seed, repeat)
+    if version == PILOT:
+        return _pilot(model, seed)
+    if version == hex_diag.PROTOCOL:
+        return hex_diag.schedule(model)
+    handler = _SCHEDULES.get(version)
+    if handler:
+        return handler(model, seed)
+    return _standard_schedule(model, seed, version)
 
 
 def reference(step: Record) -> str:
@@ -552,6 +560,61 @@ def _metrics(rows: list[Record], planned: int, field: str) -> Record:
     }
 
 
+def _variant_report(
+    steps: list[Record], results: Record, version: str | None
+) -> Record:
+    variants = []
+    formats = PILOT_FORMATS if version == PILOT else list(FORMATS)
+    if version == l2.PROTOCOL:
+        formats = l2.FORMATS
+    planned = len(steps) // (len(formats) * (1 + len(CHANNELS)))
+    field = "total" if version == l2.PROTOCOL else "code"
+    for fmt in formats:
+        groups = {
+            ch: [
+                results[s["id"]]
+                for s in steps
+                if s["variant"] == fmt and s["channel"] == ch and s["id"] in results
+            ]
+            for ch in ("sender", *CHANNELS)
+        }
+        counts = {k: _metrics(v, planned, field) for k, v in groups.items()}
+        if version in (PROTOCOL, PILOT, l2.PROTOCOL):
+            _semantic_metrics(counts, groups)
+        successes = counts["pair"]["passed"]
+        total = _tokens(list(chain.from_iterable(groups.values())))
+        variants.append(
+            {
+                "variant": fmt,
+                "channels": counts,
+                "message_tokens": _tokens(groups["sender"], output=True),
+                "exchange_tokens": _tokens(groups["sender"] + groups["pair"]),
+                "total_tokens": total,
+                "tokens_per_success": total / successes
+                if total is not None and successes
+                else None,
+            }
+        )
+    return {
+        "channel": variants,
+        "actual_tokens": _tokens(list(results.values())),
+        "descriptive_only": True,
+        "complete": len(results) == len(steps),
+        "rows": [],
+        "groups": [],
+        "recognition": [],
+    }
+
+
+def _semantic_metrics(counts: Record, groups: Record) -> None:
+    for name, metrics in counts.items():
+        fields = ["semantic_passed", "fenced"]
+        if name == "swapped":
+            fields.extend(["source_passed", "source_semantic_passed"])
+        for metric in fields:
+            metrics[metric] = sum(r["original"][metric] for r in groups[name])
+
+
 def report(steps: list[Record], results: Record) -> Record:
     version = steps[0].get("protocol")
     if version == hex_diag.PROTOCOL:
@@ -578,52 +641,7 @@ def report(steps: list[Record], results: Record) -> Record:
         return split_probe.report(steps, results)
     if version == read_probe.PROTOCOL:
         return read_probe.report(steps, results)
-    variants = []
-    formats = PILOT_FORMATS if version == PILOT else list(FORMATS)
-    if version == l2.PROTOCOL:
-        formats = l2.FORMATS
-    planned = len(steps) // (len(formats) * (1 + len(CHANNELS)))
-    field = "total" if version == l2.PROTOCOL else "code"
-    for fmt in formats:
-        groups = {
-            ch: [
-                results[s["id"]]
-                for s in steps
-                if s["variant"] == fmt and s["channel"] == ch and s["id"] in results
-            ]
-            for ch in ("sender", *CHANNELS)
-        }
-        counts = {k: _metrics(v, planned, field) for k, v in groups.items()}
-        if version in (PROTOCOL, PILOT, l2.PROTOCOL):
-            for name, metrics in counts.items():
-                fields = ["semantic_passed", "fenced"]
-                if name == "swapped":
-                    fields.extend(["source_passed", "source_semantic_passed"])
-                for metric in fields:
-                    metrics[metric] = sum(r["original"][metric] for r in groups[name])
-        successes = counts["pair"]["passed"]
-        total = _tokens(list(chain.from_iterable(groups.values())))
-        variants.append(
-            {
-                "variant": fmt,
-                "channels": counts,
-                "message_tokens": _tokens(groups["sender"], output=True),
-                "exchange_tokens": _tokens(groups["sender"] + groups["pair"]),
-                "total_tokens": total,
-                "tokens_per_success": total / successes
-                if total is not None and successes
-                else None,
-            }
-        )
-    return {
-        "channel": variants,
-        "actual_tokens": _tokens(list(results.values())),
-        "descriptive_only": True,
-        "complete": len(results) == len(steps),
-        "rows": [],
-        "groups": [],
-        "recognition": [],
-    }
+    return _variant_report(steps, results, version)
 
 
 def _laws_freeze(model: str, seed: int) -> Record:

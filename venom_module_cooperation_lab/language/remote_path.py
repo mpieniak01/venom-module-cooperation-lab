@@ -86,7 +86,8 @@ def _settle(
         inputs + outputs,
         cost,
         rejected_evidence=json.dumps(
-            dict(issue=issue, receipt=receipt, prompt=step.user), ensure_ascii=False
+            {"issue": issue, "receipt": receipt, "prompt": step.user},
+            ensure_ascii=False,
         )
         if issue
         else None,

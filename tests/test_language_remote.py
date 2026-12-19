@@ -550,7 +550,8 @@ async def test_reduced_operator_format_policy(config, bad, count, status):
     assert len(calls) == len({c["request_id"] for c in calls}) == count
 
 
-async def test_resume_legacy_reduced_with_new_approval(config):
+@pytest.mark.parametrize("versioned", [False, True])
+async def test_resume_legacy_reduced_with_new_approval(config, versioned):
     import sqlite3
     from contextlib import closing
 
@@ -566,12 +567,20 @@ async def test_resume_legacy_reduced_with_new_approval(config):
     await run_campaign(**opts)
     legacy = dict(plan)
     del legacy["format_policy"], legacy["plan_hash"], legacy["research"]
+    if not versioned:
+        del legacy["versions"]
     legacy["plan_hash"] = hashlib.sha256(
         json.dumps(legacy, sort_keys=True).encode()
     ).hexdigest()
     path = opts["directory"] / "test" / "receipts.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE plan SET data=?", (json.dumps(legacy),))
+        if not versioned:
+            db.execute("DROP TABLE instructions")
+            db.execute(
+                "UPDATE calls SET result=json_remove(result, '$.original') "
+                "WHERE result IS NOT NULL"
+            )
     with pytest.raises(RemoteError, match="campaign_plan_changed"):
         await run_campaign(**opts)
     with pytest.raises(RemoteError, match="campaign_not_approved"):
@@ -591,6 +600,7 @@ async def test_resume_legacy_reduced_with_new_approval(config):
     assert len(calls) == len({r["request_id"] for r in calls}) == 24
     assert "research" not in result
     assert "outcome" not in result
+    assert ("versions" in result) is versioned
     with closing(sqlite3.connect(path)) as db:
         assert (
             json.loads(db.execute("SELECT data FROM prior_plan").fetchone()[0])

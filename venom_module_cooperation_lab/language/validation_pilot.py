@@ -391,6 +391,141 @@ def _pool_baseline(service: LanguageService, local: str) -> tuple[State, State]:
     }, baseline
 
 
+def _probe_metrics(report: State, plan: State, state: State, rows: list[State]) -> None:
+    if plan["version"] in LOCAL:
+        for row in rows:
+            row["validation"] = (
+                "full" if row["attempts"][0]["model"] == "algorithm" else "partial"
+            )
+        report["rejected"] = sum(
+            row["attempts"][0]["action"] == "reject" for row in rows
+        )
+    if plan["version"] == SEARCH:
+        for row in rows:
+            row["search"] = search_tasks.trace(row["task"])
+            if row["search"]["method"] != "direct":
+                row["validation"] = "partial"
+        report["extra_probes"] = sum(
+            row["search"].get("probe") is not None for row in rows
+        )
+    if plan["version"] == PROBE:
+        _compare_probes(report, state)
+
+
+def _routing_metrics(
+    report: State, plan: State, state: State, rows: list[State]
+) -> None:
+    if plan["version"] == coding.VERSION:
+        report["strategies"] = coding.strategies(rows)
+    if plan["version"] in (ROUTING, *LOCAL):
+        if sorted(r["task"] for r in rows) != sorted(_tasks(state["steps"][0]).TASKS):
+            raise LabError("language_plan_changed")
+        report.update(
+            algorithm=len(rows) - len(state["steps"]),
+            local_calls=len(state["steps"]),
+            escalations=sum(len(r["attempts"]) > 1 for r in rows),
+        )
+
+
+async def _audit_step(
+    request: Request,
+    store: LabStore,
+    stop: asyncio.Event,
+    plan: State,
+    saved: State,
+    counts: State,
+    state: State,
+    step: State,
+) -> State:
+    result = state["results"][step["id"]]
+    prompt = state["instructions"][result["prompt_sha256"]]
+    if prompt != instruction(step, "", store.root):
+        raise LabError("language_plan_changed")
+    attempts = [
+        _attempt(
+            step,
+            prompt,
+            result["text"],
+            model="local",
+            id=step["id"],
+            seconds=result["seconds"],
+        )
+    ]
+    for call in _chain(step, prompt):
+        if attempts[-1]["action"] != "escalate":
+            break
+        if call.ticket in plan["routes"][call.model]["holds"]:
+            continue
+        cached = saved[call.model].get(call.ticket)
+        receipt = (
+            cached["receipt"]
+            if cached
+            else await _fetch(request, store, stop, call, plan, counts)
+        )
+        attempts.append(
+            _attempt(
+                step,
+                prompt,
+                receipt["text"],
+                model=call.model,
+                id=receipt["receipt_id"],
+                seconds=receipt["elapsed_ms"] / 1000,
+                cost_usd=receipt["cost_usd"],
+                reused=bool(cached),
+            )
+        )
+    row = _audit(step, attempts)
+    if plan["version"] in (ROUTING, *LOCAL):
+        row["task"] = step["task"]
+        if attempts[-1]["action"] == "escalate":
+            row["path"] += " → rejected"
+    elif "task" in step:
+        row.update(task=step["task"], baseline=coding.measure(step["task"]))
+    return row
+
+
+def _paired(
+    store: LabStore, plan: State, state: State, matrix: Matrix, saved: State
+) -> State:
+    local = matrix.models[0]
+    expected = (
+        order_channel.schedule(local, 20)
+        if plan["version"] == ORDER
+        else pool_channel.schedule(local, 19)
+    )
+    if state["steps"] != expected:
+        raise LabError("language_plan_changed")
+    receipts = {}
+    for step in state["steps"]:
+        result = state["results"][step["id"]]
+        if result.get("error") or state["instructions"][
+            result["prompt_sha256"]
+        ] != instruction(step, "", store.root):
+            raise LabError("language_plan_changed")
+        receipts[step["task"]] = result
+    metrics = (
+        dict(baseline=plan["baseline"], **order_tasks.metrics(receipts, saved))
+        if plan["version"] == ORDER
+        else pool_formats.metrics(receipts)
+    )
+    paired = dict(
+        version=plan["version"],
+        approval=plan["digest"],
+        created=time.time(),
+        local=local,
+        local_name=state["identities"][local]["artifact"],
+        source=state["id"],
+        local_digest=state["digest"],
+        used=0,
+        spent_usd="0",
+        held_usd="0",
+        maximum_usd="0",
+        **metrics,
+    )
+    comparison.history(store, paired)
+    return paired
+
+
 async def _dispatch(
     service: LanguageService,
     request: Request,
@@ -416,43 +551,7 @@ async def _dispatch(
         raise LabError("language_plan_changed")
     state = service.store.get(sources[0]["id"])
     if plan["version"] in (POOL, ORDER):
-        local = matrix.models[0]
-        expected = (
-            order_channel.schedule(local, 20)
-            if plan["version"] == ORDER
-            else pool_channel.schedule(local, 19)
-        )
-        if state["steps"] != expected:
-            raise LabError("language_plan_changed")
-        receipts = {}
-        for step in state["steps"]:
-            result = state["results"][step["id"]]
-            if result.get("error") or state["instructions"][
-                result["prompt_sha256"]
-            ] != instruction(step, "", store.root):
-                raise LabError("language_plan_changed")
-            receipts[step["task"]] = result
-        metrics = (
-            dict(baseline=plan["baseline"], **order_tasks.metrics(receipts, saved))
-            if plan["version"] == ORDER
-            else pool_formats.metrics(receipts)
-        )
-        paired = dict(
-            version=plan["version"],
-            approval=plan["digest"],
-            created=time.time(),
-            local=local,
-            local_name=state["identities"][local]["artifact"],
-            source=state["id"],
-            local_digest=state["digest"],
-            used=0,
-            spent_usd="0",
-            held_usd="0",
-            maximum_usd="0",
-            **metrics,
-        )
-        comparison.history(store, paired)
-        return paired
+        return _paired(store, plan, state, matrix, saved)
     for model, route in plan["routes"].items():
         for ticket in route["pending"]:
             path_budget.retain_rejection(store, model, ticket, route["holds"][ticket])
@@ -461,50 +560,7 @@ async def _dispatch(
     )
     counts: State = {"used": 0, "spent": Decimal(0)}
     for step in state["steps"]:
-        result = state["results"][step["id"]]
-        prompt = state["instructions"][result["prompt_sha256"]]
-        if prompt != instruction(step, "", store.root):
-            raise LabError("language_plan_changed")
-        attempts = [
-            _attempt(
-                step,
-                prompt,
-                result["text"],
-                model="local",
-                id=step["id"],
-                seconds=result["seconds"],
-            )
-        ]
-        for call in _chain(step, prompt):
-            if attempts[-1]["action"] != "escalate":
-                break
-            if call.ticket in plan["routes"][call.model]["holds"]:
-                continue
-            cached = saved[call.model].get(call.ticket)
-            receipt = (
-                cached["receipt"]
-                if cached
-                else await _fetch(request, store, stop, call, plan, counts)
-            )
-            attempts.append(
-                _attempt(
-                    step,
-                    prompt,
-                    receipt["text"],
-                    model=call.model,
-                    id=receipt["receipt_id"],
-                    seconds=receipt["elapsed_ms"] / 1000,
-                    cost_usd=receipt["cost_usd"],
-                    reused=bool(cached),
-                )
-            )
-        row = _audit(step, attempts)
-        if plan["version"] in (ROUTING, *LOCAL):
-            row["task"] = step["task"]
-            if attempts[-1]["action"] == "escalate":
-                row["path"] += " → rejected"
-        elif "task" in step:
-            row.update(task=step["task"], baseline=coding.measure(step["task"]))
+        row = await _audit_step(request, store, stop, plan, saved, counts, state, step)
         rows.append(row)
     attempts = [a for r in rows for a in r["attempts"]]
     report = {
@@ -531,36 +587,102 @@ async def _dispatch(
         "held_usd": plan["held_usd"],
         "maximum_usd": plan["maximum_usd"],
     }
-    if plan["version"] == coding.VERSION:
-        report["strategies"] = coding.strategies(rows)
-    if plan["version"] in (ROUTING, *LOCAL):
-        if sorted(r["task"] for r in rows) != sorted(_tasks(state["steps"][0]).TASKS):
-            raise LabError("language_plan_changed")
-        report.update(
-            algorithm=len(rows) - len(state["steps"]),
-            local_calls=len(state["steps"]),
-            escalations=sum(len(r["attempts"]) > 1 for r in rows),
-        )
-    if plan["version"] in LOCAL:
-        for row in rows:
-            row["validation"] = (
-                "full" if row["attempts"][0]["model"] == "algorithm" else "partial"
-            )
-        report["rejected"] = sum(
-            row["attempts"][0]["action"] == "reject" for row in rows
-        )
-    if plan["version"] == SEARCH:
-        for row in rows:
-            row["search"] = search_tasks.trace(row["task"])
-            if row["search"]["method"] != "direct":
-                row["validation"] = "partial"
-        report["extra_probes"] = sum(
-            row["search"].get("probe") is not None for row in rows
-        )
-    if plan["version"] == PROBE:
-        _compare_probes(report, state)
+    _routing_metrics(report, plan, state, rows)
+    _probe_metrics(report, plan, state, rows)
     comparison.history(store, report)
     return report
+
+
+async def _remote_plan(
+    service: LanguageService,
+    request: Request,
+    p: Selection,
+    stop: asyncio.Event,
+    basis: State,
+    matrix: Matrix,
+) -> State:
+    store = service.store.base
+    calls = [
+        c for s in matrix.steps() for c in _chain(s, instruction(s, "", store.root))
+    ]
+    saved = _saved(store, calls)
+    needed = [
+        m
+        for m in cross.MODELS
+        if any(c.model == m and c.ticket not in saved[m] for c in calls)
+    ]
+    async with remote_api._host().temporary_routes(needed) if needed else nullcontext():
+        plan = _plan(store, basis, calls, saved)
+        if not isinstance(p, Approval):
+            return plan
+        if plan["digest"] != p.digest:
+            raise LabError("language_plan_changed")
+        return await _dispatch(service, request, stop, plan, matrix, saved)
+
+
+async def _local_plan(
+    service: LanguageService,
+    request: Request,
+    p: Selection,
+    stop: asyncio.Event,
+    basis: State,
+    matrix: Matrix,
+) -> State:
+    version = basis["version"]
+    plan = dict(**basis, routes={}, calls=0, maximum_usd="0", held_usd="0")
+    baseline: State = {}
+    if version == ORDER:
+        plan["baseline"], baseline = _pool_baseline(service, p.local)
+    plan["digest"] = fingerprint(plan)
+    if not isinstance(p, Approval):
+        return plan
+    if plan["digest"] != p.digest:
+        raise LabError("language_plan_changed")
+    return await _dispatch(service, request, stop, plan, matrix, baseline)
+
+
+def _matrix(p: Selection, version: str) -> Matrix:
+    profiles: dict[
+        str,
+        tuple[
+            Literal["order", "pool", "probe", "search", "direct", "routing", "coding"],
+            int,
+        ],
+    ] = {
+        DIRECT: ("direct", 16),
+        ORDER: ("order", 20),
+        POOL: ("pool", 19),
+        PROBE: ("probe", 18),
+        SEARCH: ("search", 17),
+        ROUTING: ("routing", 15),
+    }
+    profile, seed = profiles.get(version, ("coding", 14))
+    matrix = (
+        Matrix(
+            models=[p.local],
+            cases=[profile + "01"],
+            variants=["python"],
+            w2_profile=profile,
+            w2_seed=seed,
+            max_new_tokens=768,
+        )
+        if version != VERSION
+        else Matrix(models=[p.local], cases=CASES, variants=["bench_csv"], screen=True)
+    )
+    return matrix
+
+
+def _completed(p: Selection, prior: State) -> State:
+    if isinstance(p, Approval):
+        raise LabError("language_plan_changed")
+    return {
+        "local_calls": 0,
+        "calls": 0,
+        "maximum_usd": "0",
+        "digest": prior["approval"],
+        "complete": True,
+        "report": prior,
+    }
 
 
 async def run(
@@ -578,50 +700,11 @@ async def run(
         raise LabError("campaign_busy")
     prior = latest(store, p.local, version=version)
     if prior and version != POOL:
-        if isinstance(p, Approval):
-            raise LabError("language_plan_changed")
-        return {
-            "local_calls": 0,
-            "calls": 0,
-            "maximum_usd": "0",
-            "digest": prior["approval"],
-            "complete": True,
-            "report": prior,
-        }
+        return _completed(p, prior)
     stop = asyncio.Event()
     state.sal_remote_active = (version.split("-")[0], stop)
     try:
-        profiles: dict[
-            str,
-            tuple[
-                Literal[
-                    "order", "pool", "probe", "search", "direct", "routing", "coding"
-                ],
-                int,
-            ],
-        ] = {
-            DIRECT: ("direct", 16),
-            ORDER: ("order", 20),
-            POOL: ("pool", 19),
-            PROBE: ("probe", 18),
-            SEARCH: ("search", 17),
-            ROUTING: ("routing", 15),
-        }
-        profile, seed = profiles.get(version, ("coding", 14))
-        matrix = (
-            Matrix(
-                models=[p.local],
-                cases=[profile + "01"],
-                variants=["python"],
-                w2_profile=profile,
-                w2_seed=seed,
-                max_new_tokens=768,
-            )
-            if version != VERSION
-            else Matrix(
-                models=[p.local], cases=CASES, variants=["bench_csv"], screen=True
-            )
-        )
+        matrix = _matrix(p, version)
         preview = service.preview(matrix)
         sources = campaign.evidence(service, matrix, exact=True)
         if (
@@ -630,16 +713,7 @@ async def run(
             and sources[0]["id"] == prior["source"]
             and sources[0]["digest"] == prior["local_digest"]
         ):
-            if isinstance(p, Approval):
-                raise LabError("language_plan_changed")
-            return dict(
-                local_calls=0,
-                calls=0,
-                maximum_usd="0",
-                digest=prior["approval"],
-                complete=True,
-                report=prior,
-            )
+            return _completed(p, prior)
         if not sources and preview.get("blocked"):
             raise LabError("pilot_budget_exhausted")
         basis = {
@@ -651,34 +725,8 @@ async def run(
         if prior:
             basis["supersedes"] = prior["approval"]
         if version in LOCAL:
-            plan = dict(**basis, routes={}, calls=0, maximum_usd="0", held_usd="0")
-            baseline: State = {}
-            if version == ORDER:
-                plan["baseline"], baseline = _pool_baseline(service, p.local)
-            plan["digest"] = fingerprint(plan)
-            if not isinstance(p, Approval):
-                return plan
-            if plan["digest"] != p.digest:
-                raise LabError("language_plan_changed")
-            return await _dispatch(service, request, stop, plan, matrix, baseline)
-        calls = [
-            c for s in matrix.steps() for c in _chain(s, instruction(s, "", store.root))
-        ]
-        saved = _saved(store, calls)
-        needed = [
-            m
-            for m in cross.MODELS
-            if any(c.model == m and c.ticket not in saved[m] for c in calls)
-        ]
-        async with (
-            remote_api._host().temporary_routes(needed) if needed else nullcontext()
-        ):
-            plan = _plan(store, basis, calls, saved)
-            if not isinstance(p, Approval):
-                return plan
-            if plan["digest"] != p.digest:
-                raise LabError("language_plan_changed")
-            return await _dispatch(service, request, stop, plan, matrix, saved)
+            return await _local_plan(service, request, p, stop, basis, matrix)
+        return await _remote_plan(service, request, p, stop, basis, matrix)
     except RemoteError as exc:
         raise LabError(str(exc)) from exc
     finally:

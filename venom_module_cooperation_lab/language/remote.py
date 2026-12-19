@@ -517,6 +517,27 @@ def _call_id(
     return _request_id(campaign_id, key)
 
 
+def _load_instructions(db: sqlite3.Connection, plan: Record) -> None:
+    plan["instructions"] = dict(db.execute("SELECT digest, content FROM instructions"))
+    if any(_digest(text) != key for key, text in plan["instructions"].items()) or any(
+        row["prompt_sha256"] not in plan["instructions"] for row in plan["rows"]
+    ):
+        raise RemoteError("language_evidence_incomplete")
+
+
+def _pending_failure(
+    db: sqlite3.Connection, pending: tuple[str] | None
+) -> tuple[str] | None:
+    if (
+        not pending
+        or not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='failures'"
+        ).fetchone()
+    ):
+        return None
+    return db.execute("SELECT code FROM failures WHERE id=?", pending).fetchone()
+
+
 def report_campaign(
     *, directory: Path, campaign_id: str, evidence: bool = False
 ) -> Record:
@@ -531,28 +552,11 @@ def report_campaign(
             raise RemoteError("campaign_not_found")
         plan = json.loads(db.execute("SELECT data FROM plan").fetchone()[0])
         if evidence and "versions" in plan:
-            plan["instructions"] = dict(
-                db.execute("SELECT digest, content FROM instructions")
-            )
-            if any(
-                _digest(text) != key for key, text in plan["instructions"].items()
-            ) or any(
-                row["prompt_sha256"] not in plan["instructions"] for row in plan["rows"]
-            ):
-                raise RemoteError("language_evidence_incomplete")
+            _load_instructions(db, plan)
         saved = _saved(db)
         replacement = _replacement(db)
         pending = db.execute("SELECT id FROM calls WHERE result IS NULL").fetchone()
-        failure = None
-        if (
-            pending
-            and db.execute(
-                "SELECT 1 FROM sqlite_master WHERE name='failures'"
-            ).fetchone()
-        ):
-            failure = db.execute(
-                "SELECT code FROM failures WHERE id=?", pending
-            ).fetchone()
+        failure = _pending_failure(db, pending)
     rows = [
         _score(row, saved[row["key"]]) for row in plan["rows"] if row["key"] in saved
     ]

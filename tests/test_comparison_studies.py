@@ -78,8 +78,11 @@ def test_exchange_requires_paired_correct_read_and_patch():
     assert verdict() == "descriptive"
     a[0]["understood"] = True
     assert verdict() == "first"
+    second = b[1]
     b[1] = b[0]
     assert verdict() == "insufficient"
+    b[1] = second
+    assert verdict() == "first"
     snapshots.reverse()
     assert verdict() == "insufficient"
     snapshots.clear()

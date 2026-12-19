@@ -56,56 +56,76 @@ def freeze(models: list[str], seed: int, identities: Record) -> Record:
     }
 
 
+def _judges(
+    base: dict[str, str], models: list[str], architectures: Record
+) -> list[dict[str, str]]:
+    judges = []
+    case, n, respondent = base["case"], base["turns"], base["respondent"]
+    for j, judge in enumerate(models):
+        a, b = architectures[respondent], architectures[judge]
+        family = "unknown"
+        if a and b:
+            family = "yes" if a == b else "no"
+        judges.append(
+            dict(
+                base,
+                id=f"{case}-{n}-judge{j}",
+                model=judge,
+                judge=judge,
+                task="judge",
+                role="B",
+                same_family=family,
+            )
+        )
+    return judges
+
+
+def _turn(
+    n: int,
+    task: str,
+    models: list[str],
+    architectures: Record,
+    steps: list[dict[str, str]],
+    judges: list[dict[str, str]],
+) -> None:
+    for i, respondent in enumerate(models):
+        model = models[1 - i] if task == "question" else respondent
+        for variant in FORMATS:
+            case = f"d{i}-{variant}"
+            base = {
+                "protocol": PROTOCOL,
+                "case": case,
+                "respondent": respondent,
+                "variant": variant,
+                "turns": str(n),
+                "source": "",
+                "channel": "live",
+                "repeat": "1",
+                "language": "pl",
+            }
+            steps.append(
+                dict(
+                    base,
+                    id=f"{case}-{n}-{task}",
+                    model=model,
+                    task=task,
+                    role="A",
+                    judge="",
+                )
+            )
+            if task == "answer" and n in CHECKPOINTS:
+                judges.extend(_judges(base, models, architectures))
+
+
 def schedule(protocol: Record) -> list[dict[str, str]]:
     models = protocol["population"]["models"]
     architectures = protocol["population"]["architectures"]
     rng = random.Random(protocol["seed"])
-    steps = []
-    judges = []
+    steps: list[dict[str, str]] = []
+    judges: list[dict[str, str]] = []
     for n in range(1, 6):
         for task in ("question", "answer"):
-            for i, respondent in enumerate(models):
-                model = models[1 - i] if task == "question" else respondent
-                for variant in FORMATS:
-                    case = f"d{i}-{variant}"
-                    base = {
-                        "protocol": PROTOCOL,
-                        "case": case,
-                        "respondent": respondent,
-                        "variant": variant,
-                        "turns": str(n),
-                        "source": "",
-                        "channel": "live",
-                        "repeat": "1",
-                        "language": "pl",
-                    }
-                    steps.append(
-                        dict(
-                            base,
-                            id=f"{case}-{n}-{task}",
-                            model=model,
-                            task=task,
-                            role="A",
-                            judge="",
-                        )
-                    )
-                    if task == "answer" and n in CHECKPOINTS:
-                        for j, judge in enumerate(models):
-                            a, b = architectures[respondent], architectures[judge]
-                            family = "unknown"
-                            if a and b:
-                                family = "yes" if a == b else "no"
-                            judges.append(
-                                dict(
-                                    base,
-                                    id=f"{case}-{n}-judge{j}",
-                                    model=judge,
-                                    judge=judge,
-                                    task="judge",
-                                    role="B",
-                                    same_family=family,
-                                )
-                            )
+            _turn(n, task, models, architectures, steps, judges)
     rng.shuffle(judges)
     return steps + sorted(judges, key=lambda s: s["model"])
 

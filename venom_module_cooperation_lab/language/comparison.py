@@ -206,6 +206,48 @@ def _baseline(service: LanguageService, p: Comparison) -> list[State]:
     return rounds
 
 
+def _can_finalize(store: LabStore, p: Comparison, rounds: list[State]) -> bool:
+    return not any(
+        r.get("version") == VERSION
+        and r["request"]["local"] == p.local
+        and r["request"]["remote"] == p.remote
+        and r["rounds"] == rounds
+        for r in history(store, retained=True)
+    )
+
+
+def _over_limit(
+    providers: set[str], ledger: State, paid: dict[str, int], tokens: int, cost: Decimal
+) -> bool:
+    return (
+        len(providers) != 1
+        or ledger["pending"]
+        or ledger["blocked"]
+        or ledger["usd"] >= ledger["max_usd"]
+        or any(
+            n + ledger["stages"][k] > ledger["stage_limits"][k] for k, n in paid.items()
+        )
+        or tokens + ledger["tokens"] > ledger["max_tokens"]
+        or cost + Decimal(str(ledger["usd"])) > Decimal("0.10")
+    )
+
+
+def _needed(row: State) -> int:
+    return (0 if row["local"] else 8) + len(row["missing"])
+
+
+def _decision_stop(decision: State) -> str | None:
+    if decision["recommendation"] != "insufficient":
+        reason = decision["recommendation"] if decision["paired"] == 1 else "complete"
+        return reason
+    return None
+
+
+def _count_paid(paid: dict[str, int], row: State) -> None:
+    for step in row["missing"]:
+        paid["B" if step["role"] == "B1" else "C"] += 1
+
+
 def _allocate(store: LabStore, p: Comparison, rounds: list[State]) -> State:
     decision = _decision(rounds)
     ledger = path_budget.summary(store, "openrouter", p.remote)
@@ -214,14 +256,10 @@ def _allocate(store: LabStore, p: Comparison, rounds: list[State]) -> State:
     paid = dict.fromkeys(("B", "C"), 0)
     cost = Decimal(0)
     selected = []
-    reason = "ready"
-    for row in rounds:
-        if decision["recommendation"] != "insufficient":
-            reason = (
-                decision["recommendation"] if decision["paired"] == 1 else "complete"
-            )
-            break
-        needed = (0 if row["local"] else 8) + len(row["missing"])
+    reason = _decision_stop(decision) or "ready"
+    pending = rounds if reason == "ready" else []
+    for row in pending:
+        needed = _needed(row)
         if not needed:
             continue
         if calls + needed > p.calls:
@@ -241,20 +279,8 @@ def _allocate(store: LabStore, p: Comparison, rounds: list[State]) -> State:
             Decimal(0),
         )
         tokens += sum(o["tokens"] for o in offers)
-        for step in row["missing"]:
-            paid["B" if step["role"] == "B1" else "C"] += 1
-        if offers and (
-            len(providers) != 1
-            or ledger["pending"]
-            or ledger["blocked"]
-            or ledger["usd"] >= ledger["max_usd"]
-            or any(
-                n + ledger["stages"][k] > ledger["stage_limits"][k]
-                for k, n in paid.items()
-            )
-            or tokens + ledger["tokens"] > ledger["max_tokens"]
-            or cost + amount + Decimal(str(ledger["usd"])) > Decimal("0.10")
-        ):
+        _count_paid(paid, row)
+        if offers and _over_limit(providers, ledger, paid, tokens, cost + amount):
             reason = "route_or_limit"
             break
         if cost + amount > Decimal(p.usd):
@@ -263,24 +289,34 @@ def _allocate(store: LabStore, p: Comparison, rounds: list[State]) -> State:
         calls += needed
         cost += amount
         selected.append({"case": row["case"], "offers": offers})
+    return _allocation_report(
+        store,
+        p,
+        rounds,
+        decision,
+        selected,
+        {"calls": calls, "maximum_usd": str(cost), "reason": reason},
+    )
+
+
+def _allocation_report(
+    store: LabStore,
+    p: Comparison,
+    rounds: list[State],
+    decision: State,
+    selected: list[State],
+    summary: State,
+) -> State:
     data = {
         "version": VERSION,
         "request": p.model_dump(exclude={"digest"}),
         "rounds": rounds,
         "decision": decision,
         "selected": selected,
-        "calls": calls,
-        "maximum_usd": str(cost),
-        "reason": reason,
+        **summary,
     }
     if not selected and decision["paired"]:
-        data["can_finalize"] = not any(
-            r.get("version") == VERSION
-            and r["request"]["local"] == p.local
-            and r["request"]["remote"] == p.remote
-            and r["rounds"] == rounds
-            for r in history(store, retained=True)
-        )
+        data["can_finalize"] = _can_finalize(store, p, rounds)
     return dict(**data, digest=fingerprint(data))
 
 

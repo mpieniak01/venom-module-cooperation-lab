@@ -37,30 +37,60 @@ FORMATS = {
 }
 
 
-def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
-    register_remote(router, require_runner)
+def _runs(
+    router: APIRouter,
+    service: Callable[[Request], LanguageService],
+    refreshed: Callable[[Request], Any],
+) -> None:
+    @router.get("/language/runs/{rid}", name="w1_result")
+    async def snapshot(request: Request, rid: str, response: Response) -> State:
+        response.headers["Cache-Control"] = "no-store"
+        data = service(request).snapshot(rid)
+        if getattr(request.state, "w1_reader", False):
+            return {
+                key: data[key]
+                for key in (
+                    "id",
+                    "status",
+                    "config",
+                    "created",
+                    "done",
+                    "calls",
+                    "report",
+                    "error",
+                    "results",
+                )
+            } | {
+                **{k: data[k] for k in ("campaign", "campaign_report") if k in data},
+                "identities": {
+                    mid: {"artifact": item.get("artifact", mid)}
+                    for mid, item in data["identities"].items()
+                },
+            }
+        return data
 
-    def service(request: Request) -> LanguageService:
-        runner = require_runner(request)
-        value = getattr(request.app.state, "cooperation_lab_language", None)
-        if value is None:
-            value = LanguageService(runner)
-            request.app.state.cooperation_lab_language = value
-        return value
+    @router.post("/language/runs/{rid}/stop", status_code=202)
+    async def stop(request: Request, rid: str) -> State:
+        return service(request).stop(rid)
 
-    async def refreshed(request: Request) -> LanguageService:
+    @router.post("/language/runs/{rid}/resume", status_code=202)
+    async def resume(request: Request, rid: str) -> State:
+        return (await refreshed(request)).resume(rid)
+
+    @router.post("/language/runs/{rid}/recover")
+    async def recover(request: Request, rid: str) -> State:
+        return await service(request).recover_quiescent(rid)
+
+    @router.delete("/language/runs/{rid}")
+    async def delete(request: Request, rid: str) -> dict[str, bool]:
         value = service(request)
-        if value.runner.catalog_service is not None:
-            await value.runner.catalog_service.refresh()
-        return value
+        if value.runner.admission.snapshot().get("run_id") == "language-" + rid:
+            raise LabError("runtime_busy", 409)
+        value.store.delete(rid)
+        return {"deleted": True}
 
-    def archive_store(request: Request, source: Source) -> Any:
-        if source == "openrouter" and not getattr(request.state, "w1_reader", False):
-            from venom_core.api.operator_origin import require_operator_origin
 
-            require_operator_origin(request, "openrouter_local_operator_required")
-        return require_runner(request).store
-
+def _trials(router: APIRouter, archive_store: Callable[[Request, Source], Any]) -> None:
     @router.get("/language/trials/{source}/{rid}", name="w1_trials")
     def archive(
         request: Request,
@@ -92,6 +122,8 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
         response.headers["Cache-Control"] = "no-store"
         return review(archive_store(request, source), source, rid, trial_id)
 
+
+def _datasets(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
     @router.get("/language/profiles", name="w1_profiles")
     def profiles(request: Request, response: Response) -> State:
         from .profiles import collect
@@ -139,6 +171,34 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+
+def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
+    register_remote(router, require_runner)
+
+    def service(request: Request) -> LanguageService:
+        runner = require_runner(request)
+        value = getattr(request.app.state, "cooperation_lab_language", None)
+        if value is None:
+            value = LanguageService(runner)
+            request.app.state.cooperation_lab_language = value
+        return value
+
+    async def refreshed(request: Request) -> LanguageService:
+        value = service(request)
+        if value.runner.catalog_service is not None:
+            await value.runner.catalog_service.refresh()
+        return value
+
+    def archive_store(request: Request, source: Source) -> Any:
+        if source == "openrouter" and not getattr(request.state, "w1_reader", False):
+            from venom_core.api.operator_origin import require_operator_origin
+
+            require_operator_origin(request, "openrouter_local_operator_required")
+        return require_runner(request).store
+
+    _trials(router, archive_store)
+    _datasets(router, require_runner)
 
     @router.get("/language/hypotheses", name="w1_hypotheses")
     def hypotheses(request: Request, response: Response) -> State:
@@ -383,49 +443,4 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
     ) -> State:
         return (await refreshed(request)).start(payload, idempotency_key)
 
-    @router.get("/language/runs/{rid}", name="w1_result")
-    async def snapshot(request: Request, rid: str, response: Response) -> State:
-        response.headers["Cache-Control"] = "no-store"
-        data = service(request).snapshot(rid)
-        if getattr(request.state, "w1_reader", False):
-            return {
-                key: data[key]
-                for key in (
-                    "id",
-                    "status",
-                    "config",
-                    "created",
-                    "done",
-                    "calls",
-                    "report",
-                    "error",
-                    "results",
-                )
-            } | {
-                **{k: data[k] for k in ("campaign", "campaign_report") if k in data},
-                "identities": {
-                    mid: {"artifact": item.get("artifact", mid)}
-                    for mid, item in data["identities"].items()
-                },
-            }
-        return data
-
-    @router.post("/language/runs/{rid}/stop", status_code=202)
-    async def stop(request: Request, rid: str) -> State:
-        return service(request).stop(rid)
-
-    @router.post("/language/runs/{rid}/resume", status_code=202)
-    async def resume(request: Request, rid: str) -> State:
-        return (await refreshed(request)).resume(rid)
-
-    @router.post("/language/runs/{rid}/recover")
-    async def recover(request: Request, rid: str) -> State:
-        return await service(request).recover_quiescent(rid)
-
-    @router.delete("/language/runs/{rid}")
-    async def delete(request: Request, rid: str) -> dict[str, bool]:
-        value = service(request)
-        if value.runner.admission.snapshot().get("run_id") == "language-" + rid:
-            raise LabError("runtime_busy", 409)
-        value.store.delete(rid)
-        return {"deleted": True}
+    _runs(router, service, refreshed)

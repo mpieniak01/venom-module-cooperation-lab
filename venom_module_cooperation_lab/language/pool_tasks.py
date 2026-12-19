@@ -41,6 +41,16 @@ _SEEDS = {
 }
 
 
+def _other(key: str, flag: bool, delta: int) -> bool:
+    if key == "model_name":
+        name = ["x"] * (256 + delta) if flag else "x" * (256 + delta)
+        result = not isinstance(name, str) or len(name) > 256
+    else:
+        turns = "3" if flag else "1"
+        result = turns == "3" and 50 + delta < 50
+    return result
+
+
 def _observe(key: str, flag: bool, delta: int) -> Probe:
     if key == "board_size":
         player = "X" if flag else "B"
@@ -53,12 +63,8 @@ def _observe(key: str, flag: bool, delta: int) -> Probe:
     elif key == "page_limit":
         after, limit = (-1 if flag else 0), 1 + delta
         result = after < 0 or not 1 <= limit <= 100
-    elif key == "model_name":
-        name = ["x"] * (256 + delta) if flag else "x" * (256 + delta)
-        result = not isinstance(name, str) or len(name) > 256
     else:
-        turns = "3" if flag else "1"
-        result = turns == "3" and 50 + delta < 50
+        result = _other(key, flag, delta)
     return flag, delta, result
 
 
@@ -76,6 +82,10 @@ def _gain(left: tuple[str, ...], row: tuple[bool, int]) -> int:
     return min(yes, len(left) - yes)
 
 
+def _expand(left: tuple[str, ...], policy: str) -> bool:
+    return (not left and policy != "base") or (len(left) == 1 and policy == "checked")
+
+
 def _search(key: str, policy: str) -> Search:
     if policy not in ("base", "empty", "checked"):
         raise ValueError("invalid_pool_policy")
@@ -86,9 +96,7 @@ def _search(key: str, policy: str) -> Search:
     expansion = None
     while True:
         # Even a singleton reached on the last probe must survive this check.
-        if expansion is None and (
-            (not left and policy != "base") or (len(left) == 1 and policy == "checked")
-        ):
+        if expansion is None and _expand(left, policy):
             expansion = "singleton" if left else "empty"
             left = tuple(c for c in FULL if _matches(c, seed + probes))
         if len(left) <= 1 or len(probes) == 2:

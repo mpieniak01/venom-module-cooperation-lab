@@ -39,6 +39,33 @@ def _verify_run(
     _verify_rows(run)
 
 
+def _candidate(
+    service: "LanguageService", item: State, model: str, frozen: State
+) -> State | None:
+    cfg = item["config"]
+    if (
+        item["status"] != "completed"
+        or cfg.get("models") != [model]
+        or cfg.get("w2_profile") not in {"relations", "read"}
+    ):
+        return None
+    run = service.store.get(item["id"])
+    if (
+        run["identities"] != frozen["identities"]
+        or run["parameters"] != frozen["parameters"]
+    ):
+        return None
+    return run
+
+
+def _skip_run(
+    run: State, read: bool, found: State | None, frozen: State, seen: set[str]
+) -> bool:
+    if read:
+        return found is not None or run["config"] != frozen["config"]
+    return run["protocol"] != l2.PROTOCOL or run["digest"] in seen
+
+
 def _evidence(
     service: "LanguageService", frozen: State, steps: list[dict[str, str]]
 ) -> tuple[list[State], State | None]:
@@ -48,25 +75,13 @@ def _evidence(
     prior = []
     found = None
     exposed = False
-    seen = set()
+    seen: set[str] = set()
     for item in service.store.history():
-        cfg = item["config"]
-        if (
-            item["status"] != "completed"
-            or cfg.get("models") != [model]
-            or cfg.get("w2_profile") not in {"relations", "read"}
-        ):
-            continue
-        run = service.store.get(item["id"])
-        if (
-            run["identities"] != frozen["identities"]
-            or run["parameters"] != frozen["parameters"]
-        ):
+        run = _candidate(service, item, model, frozen)
+        if not run:
             continue
         read = run["protocol"] == read_probe.PROTOCOL
-        if read and (found or run["config"] != frozen["config"]):
-            continue
-        if not read and (run["protocol"] != l2.PROTOCOL or run["digest"] in seen):
+        if _skip_run(run, read, found, frozen, seen):
             continue
         _verify_run(service, run, frozen, read)
         if read:

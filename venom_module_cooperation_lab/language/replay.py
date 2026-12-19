@@ -90,15 +90,17 @@ def replay(rows: list[Record]) -> Record:
         if r["original"] is not None
     ]
     b2 = [r for r in compared if r.get("role", "B2") == "B2"]
+    differences = None
+    if original:
+        differences = original.count(False)
+        if local:
+            differences += _pair_differences(ordered, compared)
     protocol = first["research"]
     return {
         "scorer": versions()["scorer"],
         "receipts": len(rows),
         "originals": len(original),
-        "differences": original.count(False)
-        + (_pair_differences(ordered, compared) if local else 0)
-        if original
-        else None,
+        "differences": differences,
         "b2": len(b2),
         "passed_b2": sum(r["passed"] for r in b2),
         "outcome": outcome(
