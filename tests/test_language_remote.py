@@ -652,3 +652,54 @@ async def test_explicit_rate_limit_replacement(config):
     assert report["requests"] == 24
     assert report["rate_limit_receipt"] == rid
     assert len(calls) == len({c["request_id"] for c in calls}) == 25
+
+
+async def test_rate_limit_hold_survives_stopped_resume(config):
+    from venom_module_cooperation_lab.language.remote import resume_quote
+
+    opts, calls = config
+    plan = plan_campaign(models=MODELS[:1], reduced=True, quote=quote)
+    opts.update(
+        models=MODELS[:1],
+        reduced=True,
+        approved_hash=plan["plan_hash"],
+        max_requests=1,
+        max_usd="0.01",
+    )
+
+    class RateLimit(RemoteError):
+        detail = "openrouter_http_429"
+
+    async def limited(**kwargs):
+        await opts["execute"](**kwargs)
+        raise RateLimit("limited")
+
+    with pytest.raises(RateLimit):
+        await run_campaign(**{**opts, "execute": limited})
+
+    def verify(**kwargs):
+        return "0.01"
+
+    preview = resume_quote(opts["directory"], "test", plan, verify)
+    stopped = await run_campaign(
+        **{
+            **opts,
+            "stage": "full",
+            "approved_hash": preview["plan_hash"],
+            "max_requests": preview["max_requests"],
+            "max_usd": preview["max_usd"],
+            "verify_limit": verify,
+            "replace_429": preview["replace_429"],
+            "stop": lambda: True,
+        }
+    )
+    assert stopped["requests"] == 0
+    assert stopped["rate_limit_receipt"] == calls[0]["request_id"]
+    for limits in ({"max_requests": 2}, {"max_usd": "0.02"}):
+        with pytest.raises(RemoteError, match="replacement_limit"):
+            await run_campaign(**{**opts, **limits})
+    assert len(calls) == 1
+    report = await run_campaign(**{**opts, "max_requests": 2, "max_usd": "0.02"})
+    assert report["status"] == "pilot_complete"
+    assert len(calls) == 2
+    assert calls[0]["request_id"] != calls[1]["request_id"]

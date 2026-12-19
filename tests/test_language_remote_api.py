@@ -94,12 +94,16 @@ async def test_controls(client, monkeypatch):
     assert (await client.post(RUN, json=wrong)).status_code == 409
     body.update(temporary=True, stage="series", max_requests=192)
     task = asyncio.create_task(client.post(RUN, json=body))
-    await asyncio.wait_for(started.wait(), 5)
-    assert active == MODELS
-    assert (await client.post(RUN, json=body)).status_code == 409
-    assert (await client.post(RUN + "/stop")).status_code == 202
-    release.set()
-    response = await task
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        assert active == MODELS
+        assert (await client.post(RUN, json=body)).status_code == 409
+        assert (await client.post(RUN + "/stop")).status_code == 202
+    finally:
+        release.set()
+        # Drain the request even on assertion failure, preserving the original error.
+        await asyncio.gather(asyncio.wait_for(task, 5), return_exceptions=True)
+    response = task.result()
     assert not active
     assert response.json()["status"] == "stopped"
     assert (await client.post(RUN + "/stop")).status_code == 404

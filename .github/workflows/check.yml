@@ -24,7 +24,7 @@ jobs:
         with:
           repository: mpieniak01/Venom
           # Baseline ABI and operator transport. W1 cloud requires host-candidate.yml.
-          ref: 5a2668edc62a904ade6f09816cd8457e0a45a8c6
+          ref: c7e855532bef923b30b7b00f086dceccff35efde
           path: host
           persist-credentials: false
       - uses: actions/checkout@v5

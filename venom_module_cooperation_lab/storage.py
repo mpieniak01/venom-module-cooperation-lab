@@ -518,6 +518,12 @@ class LabStore:
                     "('completed','failed','cancelled','interrupted')",
                     (cutoff,),
                 ).rowcount
+                if "language_runs" in self._history_tables():
+                    count += db.execute(
+                        "DELETE FROM language_runs WHERE created<? "
+                        "AND status IN ('completed','stopped','failed')",
+                        (cutoff,),
+                    ).rowcount
             if count:
                 self._checkpoint()
             return count

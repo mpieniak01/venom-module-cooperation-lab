@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { ApiError, failureCode, request } from "./api";
 import { label, type Labels } from "./language-i18n";
 
-type Metrics = {usage: {total_tokens:number} | null; cost_usd:string; elapsed_ms?:number};
+type Metrics = {usage?: {total_tokens?:number|null} | null; cost_usd:string; elapsed_ms?:number|null};
 type Aggregate = Metrics & {requests:number; passed:number};
 type Campaign = Aggregate & ResumeCampaign & {
-  discovery:boolean; status:string; format_errors:number;
+  roles?:string[]; by_role?:Record<string,Aggregate>; discovery:boolean; status:string; format_errors:number;
 };
 type History = {items:(Campaign & {updated:number})[]; skipped:number};
 type Entry = {model:string; role:string; variant:string};
@@ -16,12 +16,45 @@ type Evidence = Campaign & {
   rows:(Metrics & Entry & {key:string; case:string; text:string; passed:boolean; issue:string|null; checks:Record<string,boolean>})[];
 };
 
+const strings=(value:unknown)=>Array.isArray(value)&&value.every(v=>typeof v==="string");
+const issueCode=(value:unknown)=>value===null||typeof value==="string";
+function validMetrics(m:Metrics){
+  return typeof m?.cost_usd==="string"&&(m.elapsed_ms==null||Number.isFinite(m.elapsed_ms))&&
+    (m.usage==null||typeof m.usage==="object"&&!Array.isArray(m.usage)&&
+     (m.usage.total_tokens==null||Number.isFinite(m.usage.total_tokens)));
+}
+function validAggregate(a:Aggregate){
+  return validMetrics(a)&&Number.isInteger(a.requests)&&Number.isInteger(a.passed);
+}
+function validCampaign(c:Campaign){
+  return validAggregate(c)&&strings(c.models)&&typeof c.status==="string"&&typeof c.campaign_id==="string"&&
+    Number.isInteger(c.planned)&&Number.isInteger(c.format_errors)&&typeof c.discovery==="boolean"&&
+    typeof c.resumable==="boolean"&&issueCode(c.issue)&&
+    (c.roles===undefined||strings(c.roles))&&(c.by_role===undefined||typeof c.by_role==="object"&&c.by_role!==null);
+}
+function validEntry(e:Entry){
+  return typeof e?.model==="string"&&typeof e.variant==="string"&&typeof e.role==="string";
+}
+function validRow(r:Evidence["rows"][number]){
+  return validEntry(r)&&validMetrics(r)&&typeof r.key==="string"&&typeof r.case==="string"&&
+    typeof r.text==="string"&&typeof r.passed==="boolean"&&issueCode(r.issue)&&
+    !!r.checks&&typeof r.checks==="object"&&!Array.isArray(r.checks)&&Object.values(r.checks).every(v=>typeof v==="boolean");
+}
+function validArchive(result:History|Evidence,id:string){
+  if(id)return "rows" in result&&validCampaign(result)&&result.campaign_id===id&&Array.isArray(result.rows)&&
+    result.rows.every(validRow)&&Array.isArray(result.by_variant)&&
+    result.by_variant.every(v=>validEntry(v)&&validAggregate(v)&&typeof v.experiment==="string");
+  return "items" in result&&!("rows" in result)&&Number.isInteger(result.skipped)&&Array.isArray(result.items)&&
+    result.items.every(item=>validCampaign(item)&&Number.isFinite(item.updated));
+}
+
 function metrics(t:Labels,r:Metrics) {
   return [t.tokens+" "+(r.usage?.total_tokens??"—"),"$"+r.cost_usd,r.elapsed_ms==null?"":r.elapsed_ms+" ms"].filter(Boolean).join(" · ");
 }
 function Overview({t,item}:{t:Labels;item:Campaign}) {
+  const roles=item.roles??Object.keys(item.by_role??{});
   return <>
-    <strong>{item.discovery?"H6":"B1 / B2"} · {item.models.join(", ")}</strong>
+    <strong>{item.discovery?"H6":roles.join(" / ")||"—"} · {item.models.join(", ")}</strong>
     <div>{item.campaign_id} · {label(t,item.status)} {item.issue && <span style={{color:"#fda4af"}}>· {label(t,item.issue)}</span>}</div>
     {item.format_errors>0&&<div>{t.formatErrors} · {item.format_errors}</div>}
     <div>{t.receipts} {item.requests}/{item.planned} {!item.discovery && <>· {t.success} {item.passed}</>} · {metrics(t,item)}</div>
@@ -62,7 +95,7 @@ export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:b
     const path="/language/openrouter/runs"+(id?"/"+encodeURIComponent(id)+"/evidence":"");
     void request<History|Evidence>(path,{signal:controller.signal})
       .then(result=>{
-        if(!(id ? "rows" in result && Array.isArray(result.rows) : "items" in result && Array.isArray(result.items))) throw new ApiError("invalid_response",200);
+        if(!validArchive(result,id)) throw new ApiError("invalid_response",200);
         if(!controller.signal.aborted){setData(result);setError("");}
       })
       .catch(e=>{if(!controller.signal.aborted)setError(failureCode(e));});
@@ -72,6 +105,12 @@ export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:b
     resetForm(n=>n+1); setData(undefined); setError(""); select(next); reload(n=>n+1);
   }
   const selected=data&&"rows" in data&&data.resumable ? data : undefined;
+  const [pinned,pin]=useState<ResumeCampaign>();
+  function trackBusy(active:boolean){
+    pin(active?selected:undefined);
+    onBusy(active);
+  }
+  const target=pinned??selected;
   const history=data&&"items" in data ? data.items : [];
   return <>
     <header className="coop-header">
@@ -80,8 +119,8 @@ export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:b
       {data && "rows" in data && <button className="coop-button" onClick={()=>download(id,data)}>{t.exportRun}</button>}
       <button className="coop-button" disabled={busy} onClick={()=>load(id)}>{t.refresh}</button>
     </header>
-    {operator && (!id||selected) && <RouterPicker key={formKey} t={t} language={language} onBusy={onBusy}
-      history={history} resumeOnly={selected} refresh={()=>reload(n=>n+1)}/>}
+    {(operator||busy) && (!id||target) && <RouterPicker key={formKey} t={t} language={language} onBusy={trackBusy}
+      history={history} resumeOnly={target} refresh={()=>reload(n=>n+1)}/>}
     <div className="w1-archive"><h3 className="w1-heading">{t.archive}</h3><p>{t.readOnly}</p></div>
     {error && <p role="alert" className="break-words">{reasonLabel(texts(language),error)} <code>{error}</code></p>}
     {!data && !error && <output>{t.loadingHistory}</output>}

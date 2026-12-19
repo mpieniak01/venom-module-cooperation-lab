@@ -45,6 +45,13 @@ def _json_valid(text: str) -> bool:
     return True
 
 
+def _can_diagnose(receipt: Record, error: str | None) -> bool:
+    if error is None:
+        return True
+    kinds = receipt.get("field_errors", (error,))
+    return bool(kinds) and all(kind == "invalid_response_format" for kind in kinds)
+
+
 def _assessment(case: Case, b1: Record, b2: Record, error: str | None) -> Record:
     interpretation = b1.get("text", "")
     patch = b2.get("text", "")
@@ -52,14 +59,10 @@ def _assessment(case: Case, b1: Record, b2: Record, error: str | None) -> Record
     patch_error = b2.get("error") or (None if patch.strip() else "empty_patch")
     read = (
         {}
-        if error or read_error not in (None, "invalid_response_format")
+        if error or not _can_diagnose(b1, read_error)
         else case.interpret(interpretation)
     )
-    checks = (
-        {}
-        if error or patch_error not in (None, "invalid_response_format")
-        else case.grade(patch)
-    )
+    checks = {} if error or not _can_diagnose(b2, patch_error) else case.grade(patch)
     return {
         "interpretation": interpretation,
         "patch": patch,
@@ -159,14 +162,18 @@ def _merge_fields(receipts: list[Record]) -> Record:
     # Each call must supply exactly one value. A blank field must never
     # shift subsequent values into a different slot.
     texts = [r.get("text", "").strip() for r in receipts]
-    errors = [
-        f"{i}:{r.get('error') or 'empty_field'}"
+    errors = {
+        i: r.get("error") or "empty_field"
         for i, (r, text) in enumerate(zip(receipts, texts, strict=True), 1)
         if r.get("error") or not text
-    ]
+    }
+    kinds = set(errors.values())
+    if not all(texts):
+        kinds.add("empty_field")
     return {
         "text": " ".join(texts),
-        "error": ", ".join(errors) or None,
+        "field_errors": kinds,
+        "error": ", ".join(f"{i}:{kind}" for i, kind in errors.items()) or None,
         "input_tokens": _total([r.get("input_tokens") for r in receipts]),
         "output_tokens": _total([r.get("output_tokens") for r in receipts]),
         "seconds": _seconds(receipts),

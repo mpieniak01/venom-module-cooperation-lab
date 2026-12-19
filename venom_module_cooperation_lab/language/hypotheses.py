@@ -21,7 +21,15 @@ def decision(text: str) -> str:
         r"(?im)^[ \t]*+\**+(?:1[.)][ \t]*+)?(?:decyzja[:.][* \t]*+)?\**+(TAK|NIE)\b",
         text,
     )
-    return match[1].lower() if match and match.start() < 100 else "unknown"
+    if not match or match.start() >= 100:
+        return "unknown"
+    answer = match[1].lower()
+    if answer == "nie" and re.match(
+        r"(?i)[* \t]++(?:wiem|mam\s+pewności|jestem\s+pew(?:ien|na|ny|ne))\b",
+        text[match.end() :],
+    ):
+        return "unknown"
+    return answer
 
 
 def _local_probe(

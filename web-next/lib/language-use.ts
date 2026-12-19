@@ -109,7 +109,7 @@ export function useLanguageRun() {
     if(token===revision.current)setRun(snapshot);
   }
   async function act(action:"start"|"plan"|"stop"|"resume"|"delete"|"open",id=run?.id){
-    if(busy||(caps?.read_only&&action!=="open"))return;
+    if(busy||((!caps||caps.read_only)&&action!=="open"))return;
     setBusy(true);
     setError("");
     try {
@@ -135,7 +135,7 @@ export function useLanguageRun() {
     }catch(e){setError(failureCode(e));}
     finally{setBusy(false);}
   }
-  function refresh(){refreshSelection.current=true;setError("");setCaps(undefined);setPlan(undefined);setVersion(v=>v+1);}
+  function refresh(){refreshSelection.current=true;setError("");setCaps(prev=>prev&&{...prev,read_only:true});setPlan(undefined);setVersion(v=>v+1);}
   const saved=caps?.runs??[];
   const history=run&&!saved.some(r=>r.id===run.id)?[run,...saved]:saved;
   return {hypothesis,setHypothesis,caps,history,run,config,plan,busy,error,running,edit,act,refresh};

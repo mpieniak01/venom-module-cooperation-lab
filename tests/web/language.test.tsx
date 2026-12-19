@@ -277,12 +277,12 @@ test("W1 groups local probes by hypothesis, supports ranges and resets previews 
 });
 
 test("OpenRouter reads evidence only on selection and renders H6 as text",async()=>{
-  const item={campaign_id:"pilot",models:["model"],updated:100,discovery:true,status:"completed",requests:1,planned:1,passed:1,cost_usd:"0"};
+  const item={campaign_id:"pilot",format_errors:0,usage:null,resumable:false,issue:null,models:["model"],updated:100,discovery:true,status:"completed",requests:1,planned:1,passed:1,cost_usd:"0"};
   const calls:string[]=[];
   const {box,button,click,close}=await setup(async(url,init)=>{
     assert.equal(init?.method??"GET","GET");
     calls.push(String(url));
-    if(String(url).endsWith("/evidence"))return response({...item,rows:[{key:"one",model:"model",text:"NIE <script>unsafe</script>",passed:true}]});
+    if(String(url).endsWith("/evidence"))return response({...item,by_variant:[],rows:[{key:"one",case:"h6",role:"H6",variant:"recognition",usage:null,cost_usd:"0",issue:null,checks:{received:true},model:"model",text:"NIE <script>unsafe</script>",passed:true}]});
     if(String(url).endsWith("/runs"))return response({items:[item],skipped:0});
     return response(caps);
   });
@@ -325,9 +325,11 @@ test("W1 keeps the new plan above a stable archive with one inline report",async
 });
 
 test("LAN reader can inspect local results without experiment controls", async()=>{
+  let rejectRefresh=false;
   const saved={...run,model_names:{a:"Gemma"},status:"stopped"};
   const {box,button,click,close}=await setup(async(url,init)=>{
     assert.equal(init?.method??"GET","GET");
+    if(rejectRefresh)return response({},503);
     return response(String(url).endsWith("/runs/r")?saved:{...caps,read_only:true,ready:false,runs:[saved]});
   });
   try {
@@ -336,6 +338,10 @@ test("LAN reader can inspect local results without experiment controls", async()
     assert.match(box.querySelector(".w1-entry")?.textContent??"",/Gemma/);
     assert.match(box.textContent??"",/Tylko odczyt/);
     assert.ok(!box.querySelector("fieldset"));
+    assert.doesNotMatch(box.textContent??"",/Usuń|Wznów|STOP/);
+    rejectRefresh=true;
+    await click(button("Odśwież"));
+    assert.ok(button("Eksport JSON"));
     assert.doesNotMatch(box.textContent??"",/Usuń|Wznów|STOP/);
   }finally{await close();}
 });
@@ -468,7 +474,7 @@ test("W1 operator selects two priced models, reuses catalog and only quotes on r
   }finally{await close();window.localStorage.clear();}
 });
 
-const interrupted={campaign_id:"w1-interrupted",resumable:true,models:["lab/b","lab/a"],updated:100,status:"blocked",
+const interrupted={campaign_id:"w1-interrupted",usage:{total_tokens:null},format_errors:0,discovery:false,roles:["B1","B2"],resumable:true,models:["lab/b","lab/a"],updated:100,status:"blocked",
   requests:7,planned:48,passed:7,cost_usd:"0.001",issue:"openrouter_http_429"};
 const remaining={requests:48,max_requests:49,max_usd:"0.043",remaining_requests:41,remaining_usd:"0.035",
   replace_429:"b".repeat(32),rate_limit_reserved_usd:"0.002",plan_hash:"a".repeat(64),providers:{"lab/a":"vendor","lab/b":"vendor"}};
@@ -604,4 +610,67 @@ test("W1 explains unavailable endpoints without changing saved routes",async()=>
     assert.match(box.textContent!,/Brak dostępnej trasy/);
     assert.doesNotMatch(box.textContent!,/openrouter_model_endpoint_unavailable/);
   }finally{await close();window.localStorage.clear();}
+});
+
+test("OpenRouter validates archived rows and labels sender plans before a receipt",async()=>{
+  let invalid=true;
+  const item={...interrupted,requests:0,roles:["A"],resumable:false};
+  const {box,button,click,close}=await setup(async url=>{
+    const path=String(url);
+    if(path.endsWith("/runs"))return response({items:invalid?[{}]:[item],skipped:0});
+    if(path.endsWith("/evidence"))return response({...item,rows:[null],by_variant:[]});
+    return response({...caps,read_only:true});
+  });
+  try {
+    await click(button("Wyniki OpenRouter"));
+    assert.match(box.textContent!,/invalid_response/);
+    invalid=false;
+    await click(button("Odśwież"));
+    const entry=box.querySelector<HTMLButtonElement>(".coop-remote-grid button")!;
+    assert.match(entry.textContent!,/A · lab/);
+    await click(entry);
+    assert.match(box.textContent!,/invalid_response/);
+  }finally{await close();}
+});
+
+test("OpenRouter keeps STOP available while a resumed campaign runs",async()=>{
+  let finish:(value:Response)=>void=()=>{};
+  const pending=new Promise<Response>(resolve=>{finish=resolve;});
+  let stopped="";
+  let attempts=0;
+  let received=false;
+  let deliver:(value:Response)=>void=()=>{};
+  const archive=new Promise<Response>(resolve=>{deliver=resolve;});
+  const evidence={...interrupted,rows:[],by_variant:[]};
+  const {box,button,click,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/runs"))return response({items:[interrupted],skipped:0});
+    if(path.endsWith("/evidence")){
+      if(!attempts)return response(evidence);
+      received=true;
+      return archive;
+    }
+    if(path.endsWith("/plans"))return response(remaining);
+    if(path.endsWith("/stop")){
+      stopped=path;
+      finish(response({...interrupted,status:"stopped"}));
+      return response({});
+    }
+    if(init?.method==="POST")return ++attempts===1?response({},503):pending;
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    return response(caps);
+  });
+  try {
+    await click(button("Wyniki OpenRouter"));
+    await click(box.querySelector<HTMLButtonElement>(".coop-remote-grid button")!);
+    await click(button("Wyceń brakujące próby"));
+    await click(button("Zatwierdź koszt i wznów W1"));
+    assert.ok(received);
+    await click(button("Wyceń brakujące próby"));
+    await click(button("Zatwierdź koszt i wznów W1"));
+    await act(async()=>deliver(response({...evidence,resumable:false})));
+    assert.ok(button("Odśwież").disabled);
+    await click(button("STOP"));
+    assert.ok(stopped.endsWith("/w1-interrupted/stop"));
+  }finally{finish(response({}));await close();}
 });

@@ -384,8 +384,9 @@ def campaign_history(directory: Path) -> Record:
                     continue
                 report = report_campaign(directory=directory, campaign_id=folder.name)
                 items.append(
-                    dict(
-                        updated=path.stat().st_mtime,
+                    {
+                        "updated": path.stat().st_mtime,
+                        "roles": list(report["by_role"]),
                         **{
                             key: report[key]
                             for key in (
@@ -403,7 +404,7 @@ def campaign_history(directory: Path) -> Record:
                                 "discovery",
                             )
                         },
-                    )
+                    }
                 )
             except (
                 ValueError,
@@ -677,6 +678,25 @@ def _persist_plan(
         db.execute("UPDATE plan SET data=?", (json.dumps(plan),))
 
 
+def _check_replacement_budget(
+    plan: Record,
+    saved: dict[str, Record],
+    stage: str,
+    reserved: str,
+    max_usd: str,
+    max_requests: int,
+) -> None:
+    # A previous resume can commit the reservation and stop before sending.
+    # Even a pilot-only retry must account for the original host hold.
+    rows = _stage_rows(plan, stage)
+    total = _usd(reserved)
+    for row in rows:
+        prior = saved.get(row["key"])
+        total += _usd(prior["cost_usd"] if prior is not None else row["estimated_usd"])
+    if total > _usd(max_usd) or max_requests < len(rows) + 1:
+        raise RemoteError("replacement_limit")
+
+
 def _check_receipts(
     plan: Record,
     saved: dict[str, Record],
@@ -686,23 +706,10 @@ def _check_receipts(
     max_usd: str,
     max_requests: int,
 ) -> None:
-    if replacement and stage == "full":
-        total = sum(
-            (
-                _usd(
-                    saved[r["key"]]["cost_usd"]
-                    if r["key"] in saved
-                    else r["estimated_usd"]
-                )
-                for r in plan["rows"]
-            ),
-            Decimal(0),
+    if replacement:
+        _check_replacement_budget(
+            plan, saved, stage, replacement[2], max_usd, max_requests
         )
-        if (
-            total + _usd(replacement[2]) > _usd(max_usd)
-            or max_requests < plan["requests"] + 1
-        ):
-            raise RemoteError("replacement_limit")
     if any(
         _usd(saved[r["key"]]["cost_usd"]) > _usd(r["estimated_usd"])
         for r in plan["rows"]
@@ -798,6 +805,10 @@ class _Settings:
     stop: Callable[[], bool] = lambda: False
 
 
+def _stage_rows(plan: Record, stage: str) -> list[Record]:
+    return [r for r in plan["rows"] if stage == "full" or r["pilot"]]
+
+
 def _approved_rows(
     plan: Record,
     stage: str,
@@ -816,7 +827,7 @@ def _approved_rows(
         not resume_hash and plan["plan_hash"] != approved_hash
     ):
         raise RemoteError("campaign_not_approved")
-    rows = [r for r in plan["rows"] if stage == "full" or r["pilot"]]
+    rows = _stage_rows(plan, stage)
     approved_rows = plan["rows"] if approve_series else rows
     if type(max_requests) is not int or len(approved_rows) > max_requests:
         raise RemoteError("request_limit")

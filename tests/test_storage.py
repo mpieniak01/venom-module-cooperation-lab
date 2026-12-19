@@ -313,6 +313,11 @@ def test_local_w1_retention_preserves_active_runs_and_remote_receipts(store):
         dict(id="new", created=time.time(), status="completed", config={}), key="new"
     )
     assert {row["id"] for row in language.history()} == {"running", "stopping", "new"}
+    # Age the last completed run without starting a new W1 experiment.
+    assert (
+        store.cleanup(now=time.time() + (store.limits.retention_days + 1) * 86400) == 1
+    )
+    assert {row["id"] for row in language.history()} == {"running", "stopping"}
     assert receipt.read_bytes() == b"persist"
 
 

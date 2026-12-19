@@ -242,6 +242,17 @@ def test_single_field_cost_and_error_accounting():
     assert row["passed"]
     assert row["patch"] == "render text generating"
     assert not report(steps[:-1], results)["rows"]
+    for index in (1, 2, 4):
+        results[steps[index]["id"]]["error"] = "invalid_response_format"
+    row = report(steps, results)["rows"][0]
+    assert row["read_values"]
+    assert row["patch_values"]
+    assert not row["understood"]
+    assert not row["passed"]
+    assert row["errors"]["B1"] == "1:invalid_response_format, 2:invalid_response_format"
+    results[steps[3]["id"]]["error"] = "timeout"
+    assert not report(steps, results)["rows"][0]["read_values"]
+    results[steps[3]["id"]]["error"] = None
     results[steps[1]["id"]]["text"] = "now replace"
     results[steps[2]["id"]]["text"] = " "
     results[steps[4]["id"]].update(error="timeout", input_tokens=None)
@@ -249,6 +260,8 @@ def test_single_field_cost_and_error_accounting():
     row = report(steps, results)["rows"][0]
     assert not row["understood"]
     assert not row["passed"]
+    assert not row["read_values"]
+    assert not row["patch_values"]
     assert row["errors"]["B2"] == "1:timeout, 3:model_error"
     assert row["tokens"] is None
     del results[steps[2]["id"]]
