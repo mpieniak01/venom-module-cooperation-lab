@@ -7,7 +7,7 @@ name = "venom-module-cooperation-lab"
 version = "0.1.0"
 description = "Optional, bounded model-cooperation laboratory for Venom"
 requires-python = ">=3.12"
-dependencies = ["fastapi>=0.115,<1", "pydantic>=2.14.4,<3"]
+dependencies = ["fastapi>=0.163.2,<1", "starlette>=1.11.0,<2", "pydantic>=2.14.4,<3"]
 
 [tool.setuptools.packages.find]
 include = ["venom_module_cooperation_lab*"]
@@ -31,3 +31,4 @@ ignore_missing_imports = true
 
 [tool.setuptools.package-data]
 "venom_module_cooperation_lab.adapters" = ["hf_artifacts.json"]
+"venom_module_cooperation_lab.language" = ["fixtures.json"]

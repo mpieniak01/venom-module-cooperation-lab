@@ -1,0 +1,272 @@
+{
+  "caps_table": [
+    {
+      "lib_toon": "rows[3]{key,value}:\n  huginn,256\n  rwkv7,1024\n  hrm,256",
+      "lib_json": "{\"rows\":[{\"key\":\"huginn\",\"value\":256},{\"key\":\"rwkv7\",\"value\":1024},{\"key\":\"hrm\",\"value\":256}]}"
+    },
+    {
+      "lib_toon": "rows[3]{key,value}:\n  huginn,256\n  rwkv7,512\n  hrm,256",
+      "lib_json": "{\"rows\":[{\"key\":\"huginn\",\"value\":256},{\"key\":\"rwkv7\",\"value\":512},{\"key\":\"hrm\",\"value\":256}]}"
+    }
+  ],
+  "storage_table": [
+    {
+      "lib_toon": "rows[3]{key,value}:\n  run,2\n  reserve,64\n  database,512",
+      "lib_json": "{\"rows\":[{\"key\":\"run\",\"value\":2},{\"key\":\"reserve\",\"value\":64},{\"key\":\"database\",\"value\":512}]}"
+    },
+    {
+      "lib_toon": "rows[3]{key,value}:\n  run,2\n  reserve,32\n  database,512",
+      "lib_json": "{\"rows\":[{\"key\":\"run\",\"value\":2},{\"key\":\"reserve\",\"value\":32},{\"key\":\"database\",\"value\":512}]}"
+    }
+  ],
+  "eval_table": [
+    {
+      "lib_toon": "rows[3]{key,value}:\n  context_tokens,2048\n  output_tokens,128\n  timeout_seconds,30",
+      "lib_json": "{\"rows\":[{\"key\":\"context_tokens\",\"value\":2048},{\"key\":\"output_tokens\",\"value\":128},{\"key\":\"timeout_seconds\",\"value\":30}]}"
+    },
+    {
+      "lib_toon": "rows[3]{key,value}:\n  context_tokens,2048\n  output_tokens,128\n  timeout_seconds,60",
+      "lib_json": "{\"rows\":[{\"key\":\"context_tokens\",\"value\":2048},{\"key\":\"output_tokens\",\"value\":128},{\"key\":\"timeout_seconds\",\"value\":60}]}"
+    }
+  ],
+  "turns_table": [
+    {
+      "lib_toon": "rows[3]{key,value}:\n  operator_review,6\n  tic_tac_toe,9\n  dialog,8",
+      "lib_json": "{\"rows\":[{\"key\":\"operator_review\",\"value\":6},{\"key\":\"tic_tac_toe\",\"value\":9},{\"key\":\"dialog\",\"value\":8}]}"
+    },
+    {
+      "lib_toon": "rows[3]{key,value}:\n  operator_review,8\n  tic_tac_toe,9\n  dialog,8",
+      "lib_json": "{\"rows\":[{\"key\":\"operator_review\",\"value\":8},{\"key\":\"tic_tac_toe\",\"value\":9},{\"key\":\"dialog\",\"value\":8}]}"
+    }
+  ],
+  "stream": [
+    {
+      "lib_toon": "snapshot: replace whole text\nblank: generating label\nupdate: immediate",
+      "lib_json": "{\"snapshot\":\"replace whole text\",\"blank\":\"generating label\",\"update\":\"immediate\"}"
+    },
+    {
+      "lib_toon": "snapshot: replace whole text\nblank: generating label\nupdate: delayed",
+      "lib_json": "{\"snapshot\":\"replace whole text\",\"blank\":\"generating label\",\"update\":\"delayed\"}"
+    }
+  ],
+  "profile": [
+    {
+      "lib_toon": "save_count: 1\nlock_only: unscoped profile writes\nother: unlocked",
+      "lib_json": "{\"save_count\":1,\"lock_only\":\"unscoped profile writes\",\"other\":\"unlocked\"}"
+    },
+    {
+      "lib_toon": "save_count: 1\nlock_only: scoped notes including embedding\nother: unlocked",
+      "lib_json": "{\"save_count\":1,\"lock_only\":\"scoped notes including embedding\",\"other\":\"unlocked\"}"
+    }
+  ],
+  "omni": [
+    {
+      "lib_toon": "order[4]: native Omni,OpenRouter,personality greeting,local fallback",
+      "lib_json": "{\"order\":[\"native Omni\",\"OpenRouter\",\"personality greeting\",\"local fallback\"]}"
+    },
+    {
+      "lib_toon": "order[4]: OpenRouter,native Omni,personality greeting,local fallback",
+      "lib_json": "{\"order\":[\"OpenRouter\",\"native Omni\",\"personality greeting\",\"local fallback\"]}"
+    }
+  ],
+  "attention": [
+    {
+      "lib_toon": "audio:\n  E4B: eager\n  Bolt: eager\n  Unified12B: sdpa\n  other: sdpa",
+      "lib_json": "{\"audio\":{\"E4B\":\"eager\",\"Bolt\":\"eager\",\"Unified12B\":\"sdpa\",\"other\":\"sdpa\"}}"
+    },
+    {
+      "lib_toon": "audio:\n  E4B: eager\n  Bolt: sdpa\n  Unified12B: sdpa\n  other: sdpa",
+      "lib_json": "{\"audio\":{\"E4B\":\"eager\",\"Bolt\":\"sdpa\",\"Unified12B\":\"sdpa\",\"other\":\"sdpa\"}}"
+    }
+  ],
+  "host": [
+    {
+      "lib_toon": "min_GB:\n  GPU_VRAM: 24\n  system_RAM: 32\n  disk: 100\nVM_required: true",
+      "lib_json": "{\"min_GB\":{\"GPU_VRAM\":24,\"system_RAM\":32,\"disk\":100},\"VM_required\":true}"
+    },
+    {
+      "lib_toon": "min_GB:\n  GPU_VRAM: 24\n  system_RAM: 32\n  disk: 100\nVM_required: false",
+      "lib_json": "{\"min_GB\":{\"GPU_VRAM\":24,\"system_RAM\":32,\"disk\":100},\"VM_required\":false}"
+    }
+  ],
+  "smoke": [
+    {
+      "lib_toon": "first_smoke_samples:\n  training: 32\n  validation: 8\nreject_shortage: either set",
+      "lib_json": "{\"first_smoke_samples\":{\"training\":32,\"validation\":8},\"reject_shortage\":\"either set\"}"
+    },
+    {
+      "lib_toon": "first_smoke_samples:\n  training: 32\n  validation: 8\nreject_shortage: both sets only",
+      "lib_json": "{\"first_smoke_samples\":{\"training\":32,\"validation\":8},\"reject_shortage\":\"both sets only\"}"
+    }
+  ],
+  "host_rows": [
+    {
+      "lib_toon": "[6]{id,vramGB,ramGB,diskGB,vm,admit}:\n  A,24,32,100,true,true\n  B,24,31,100,true,false\n  C,32,64,200,false,false\n  D,48,64,100,true,true\n  E,24,32,99,true,false\n  F,23,64,200,true,false",
+      "lib_json": "[{\"id\":\"A\",\"vramGB\":24,\"ramGB\":32,\"diskGB\":100,\"vm\":true,\"admit\":true},{\"id\":\"B\",\"vramGB\":24,\"ramGB\":31,\"diskGB\":100,\"vm\":true,\"admit\":false},{\"id\":\"C\",\"vramGB\":32,\"ramGB\":64,\"diskGB\":200,\"vm\":false,\"admit\":false},{\"id\":\"D\",\"vramGB\":48,\"ramGB\":64,\"diskGB\":100,\"vm\":true,\"admit\":true},{\"id\":\"E\",\"vramGB\":24,\"ramGB\":32,\"diskGB\":99,\"vm\":true,\"admit\":false},{\"id\":\"F\",\"vramGB\":23,\"ramGB\":64,\"diskGB\":200,\"vm\":true,\"admit\":false}]"
+    },
+    {
+      "lib_toon": "[6]{id,vramGB,ramGB,diskGB,vm,admit}:\n  A,24,32,100,true,false\n  B,24,31,100,true,false\n  C,32,64,200,false,false\n  D,48,64,100,true,true\n  E,24,32,99,true,false\n  F,23,64,200,true,false",
+      "lib_json": "[{\"id\":\"A\",\"vramGB\":24,\"ramGB\":32,\"diskGB\":100,\"vm\":true,\"admit\":false},{\"id\":\"B\",\"vramGB\":24,\"ramGB\":31,\"diskGB\":100,\"vm\":true,\"admit\":false},{\"id\":\"C\",\"vramGB\":32,\"ramGB\":64,\"diskGB\":200,\"vm\":false,\"admit\":false},{\"id\":\"D\",\"vramGB\":48,\"ramGB\":64,\"diskGB\":100,\"vm\":true,\"admit\":true},{\"id\":\"E\",\"vramGB\":24,\"ramGB\":32,\"diskGB\":99,\"vm\":true,\"admit\":false},{\"id\":\"F\",\"vramGB\":23,\"ramGB\":64,\"diskGB\":200,\"vm\":true,\"admit\":false}]"
+    }
+  ],
+  "routing_rows": [
+    {
+      "lib_toon": "[6]{id,omniAvailable,cloudSelected,greeting,route}:\n  A,true,false,true,Omni\n  B,false,true,true,OpenRouter\n  C,false,false,true,personality\n  D,false,false,false,local\n  E,false,true,false,OpenRouter\n  F,true,false,false,Omni",
+      "lib_json": "[{\"id\":\"A\",\"omniAvailable\":true,\"cloudSelected\":false,\"greeting\":true,\"route\":\"Omni\"},{\"id\":\"B\",\"omniAvailable\":false,\"cloudSelected\":true,\"greeting\":true,\"route\":\"OpenRouter\"},{\"id\":\"C\",\"omniAvailable\":false,\"cloudSelected\":false,\"greeting\":true,\"route\":\"personality\"},{\"id\":\"D\",\"omniAvailable\":false,\"cloudSelected\":false,\"greeting\":false,\"route\":\"local\"},{\"id\":\"E\",\"omniAvailable\":false,\"cloudSelected\":true,\"greeting\":false,\"route\":\"OpenRouter\"},{\"id\":\"F\",\"omniAvailable\":true,\"cloudSelected\":false,\"greeting\":false,\"route\":\"Omni\"}]"
+    },
+    {
+      "lib_toon": "[6]{id,omniAvailable,cloudSelected,greeting,route}:\n  A,true,false,true,personality\n  B,false,true,true,OpenRouter\n  C,false,false,true,personality\n  D,false,false,false,local\n  E,false,true,false,OpenRouter\n  F,true,false,false,Omni",
+      "lib_json": "[{\"id\":\"A\",\"omniAvailable\":true,\"cloudSelected\":false,\"greeting\":true,\"route\":\"personality\"},{\"id\":\"B\",\"omniAvailable\":false,\"cloudSelected\":true,\"greeting\":true,\"route\":\"OpenRouter\"},{\"id\":\"C\",\"omniAvailable\":false,\"cloudSelected\":false,\"greeting\":true,\"route\":\"personality\"},{\"id\":\"D\",\"omniAvailable\":false,\"cloudSelected\":false,\"greeting\":false,\"route\":\"local\"},{\"id\":\"E\",\"omniAvailable\":false,\"cloudSelected\":true,\"greeting\":false,\"route\":\"OpenRouter\"},{\"id\":\"F\",\"omniAvailable\":true,\"cloudSelected\":false,\"greeting\":false,\"route\":\"Omni\"}]"
+    }
+  ],
+  "audio_rows": [
+    {
+      "lib_toon": "[6]{model,component,mode}:\n  E4B,default,sdpa\n  E4B,audio,eager\n  Bolt,default,sdpa\n  Bolt,audio,eager\n  Unified12B,default,sdpa\n  Unified12B,audio,sdpa",
+      "lib_json": "[{\"model\":\"E4B\",\"component\":\"default\",\"mode\":\"sdpa\"},{\"model\":\"E4B\",\"component\":\"audio\",\"mode\":\"eager\"},{\"model\":\"Bolt\",\"component\":\"default\",\"mode\":\"sdpa\"},{\"model\":\"Bolt\",\"component\":\"audio\",\"mode\":\"eager\"},{\"model\":\"Unified12B\",\"component\":\"default\",\"mode\":\"sdpa\"},{\"model\":\"Unified12B\",\"component\":\"audio\",\"mode\":\"sdpa\"}]"
+    },
+    {
+      "lib_toon": "[6]{model,component,mode}:\n  E4B,default,sdpa\n  E4B,audio,eager\n  Bolt,default,sdpa\n  Bolt,audio,sdpa\n  Unified12B,default,sdpa\n  Unified12B,audio,sdpa",
+      "lib_json": "[{\"model\":\"E4B\",\"component\":\"default\",\"mode\":\"sdpa\"},{\"model\":\"E4B\",\"component\":\"audio\",\"mode\":\"eager\"},{\"model\":\"Bolt\",\"component\":\"default\",\"mode\":\"sdpa\"},{\"model\":\"Bolt\",\"component\":\"audio\",\"mode\":\"sdpa\"},{\"model\":\"Unified12B\",\"component\":\"default\",\"mode\":\"sdpa\"},{\"model\":\"Unified12B\",\"component\":\"audio\",\"mode\":\"sdpa\"}]"
+    }
+  ],
+  "scale_3": [
+    {
+      "lib_toon": "rows[3]{key,value}:\n  q03,30\n  q01,60\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q01\",\"value\":60},{\"key\":\"q02\",\"value\":15}]}"
+    },
+    {
+      "lib_toon": "rows[3]{key,value}:\n  q03,30\n  q01,30\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q01\",\"value\":30},{\"key\":\"q02\",\"value\":15}]}"
+    }
+  ],
+  "scale_10": [
+    {
+      "lib_toon": "rows[10]{key,value}:\n  q03,30\n  q04,60\n  q05,15\n  q06,60\n  q01,60\n  q07,15\n  q08,30\n  q09,15\n  q10,30\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q04\",\"value\":60},{\"key\":\"q05\",\"value\":15},{\"key\":\"q06\",\"value\":60},{\"key\":\"q01\",\"value\":60},{\"key\":\"q07\",\"value\":15},{\"key\":\"q08\",\"value\":30},{\"key\":\"q09\",\"value\":15},{\"key\":\"q10\",\"value\":30},{\"key\":\"q02\",\"value\":15}]}"
+    },
+    {
+      "lib_toon": "rows[10]{key,value}:\n  q03,30\n  q04,60\n  q05,15\n  q06,60\n  q01,30\n  q07,15\n  q08,30\n  q09,15\n  q10,30\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q04\",\"value\":60},{\"key\":\"q05\",\"value\":15},{\"key\":\"q06\",\"value\":60},{\"key\":\"q01\",\"value\":30},{\"key\":\"q07\",\"value\":15},{\"key\":\"q08\",\"value\":30},{\"key\":\"q09\",\"value\":15},{\"key\":\"q10\",\"value\":30},{\"key\":\"q02\",\"value\":15}]}"
+    }
+  ],
+  "scale_25": [
+    {
+      "lib_toon": "rows[25]{key,value}:\n  q03,30\n  q04,60\n  q05,15\n  q06,60\n  q07,15\n  q08,30\n  q09,15\n  q10,30\n  q11,60\n  q12,30\n  q13,60\n  q14,15\n  q01,60\n  q15,60\n  q16,15\n  q17,30\n  q18,15\n  q19,30\n  q20,60\n  q21,30\n  q22,60\n  q23,15\n  q24,60\n  q25,15\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q04\",\"value\":60},{\"key\":\"q05\",\"value\":15},{\"key\":\"q06\",\"value\":60},{\"key\":\"q07\",\"value\":15},{\"key\":\"q08\",\"value\":30},{\"key\":\"q09\",\"value\":15},{\"key\":\"q10\",\"value\":30},{\"key\":\"q11\",\"value\":60},{\"key\":\"q12\",\"value\":30},{\"key\":\"q13\",\"value\":60},{\"key\":\"q14\",\"value\":15},{\"key\":\"q01\",\"value\":60},{\"key\":\"q15\",\"value\":60},{\"key\":\"q16\",\"value\":15},{\"key\":\"q17\",\"value\":30},{\"key\":\"q18\",\"value\":15},{\"key\":\"q19\",\"value\":30},{\"key\":\"q20\",\"value\":60},{\"key\":\"q21\",\"value\":30},{\"key\":\"q22\",\"value\":60},{\"key\":\"q23\",\"value\":15},{\"key\":\"q24\",\"value\":60},{\"key\":\"q25\",\"value\":15},{\"key\":\"q02\",\"value\":15}]}"
+    },
+    {
+      "lib_toon": "rows[25]{key,value}:\n  q03,30\n  q04,60\n  q05,15\n  q06,60\n  q07,15\n  q08,30\n  q09,15\n  q10,30\n  q11,60\n  q12,30\n  q13,60\n  q14,15\n  q01,30\n  q15,60\n  q16,15\n  q17,30\n  q18,15\n  q19,30\n  q20,60\n  q21,30\n  q22,60\n  q23,15\n  q24,60\n  q25,15\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q04\",\"value\":60},{\"key\":\"q05\",\"value\":15},{\"key\":\"q06\",\"value\":60},{\"key\":\"q07\",\"value\":15},{\"key\":\"q08\",\"value\":30},{\"key\":\"q09\",\"value\":15},{\"key\":\"q10\",\"value\":30},{\"key\":\"q11\",\"value\":60},{\"key\":\"q12\",\"value\":30},{\"key\":\"q13\",\"value\":60},{\"key\":\"q14\",\"value\":15},{\"key\":\"q01\",\"value\":30},{\"key\":\"q15\",\"value\":60},{\"key\":\"q16\",\"value\":15},{\"key\":\"q17\",\"value\":30},{\"key\":\"q18\",\"value\":15},{\"key\":\"q19\",\"value\":30},{\"key\":\"q20\",\"value\":60},{\"key\":\"q21\",\"value\":30},{\"key\":\"q22\",\"value\":60},{\"key\":\"q23\",\"value\":15},{\"key\":\"q24\",\"value\":60},{\"key\":\"q25\",\"value\":15},{\"key\":\"q02\",\"value\":15}]}"
+    }
+  ],
+  "scale_50": [
+    {
+      "lib_toon": "rows[50]{key,value}:\n  q03,30\n  q04,60\n  q05,15\n  q06,60\n  q07,15\n  q08,30\n  q09,15\n  q10,30\n  q11,60\n  q12,30\n  q13,60\n  q14,15\n  q15,60\n  q16,15\n  q17,30\n  q18,15\n  q19,30\n  q20,60\n  q21,30\n  q22,60\n  q23,15\n  q24,60\n  q25,15\n  q26,30\n  q01,60\n  q27,15\n  q28,30\n  q29,60\n  q30,30\n  q31,60\n  q32,15\n  q33,60\n  q34,15\n  q35,30\n  q36,15\n  q37,30\n  q38,60\n  q39,30\n  q40,60\n  q41,15\n  q42,60\n  q43,15\n  q44,30\n  q45,15\n  q46,30\n  q47,60\n  q48,30\n  q49,60\n  q50,15\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q04\",\"value\":60},{\"key\":\"q05\",\"value\":15},{\"key\":\"q06\",\"value\":60},{\"key\":\"q07\",\"value\":15},{\"key\":\"q08\",\"value\":30},{\"key\":\"q09\",\"value\":15},{\"key\":\"q10\",\"value\":30},{\"key\":\"q11\",\"value\":60},{\"key\":\"q12\",\"value\":30},{\"key\":\"q13\",\"value\":60},{\"key\":\"q14\",\"value\":15},{\"key\":\"q15\",\"value\":60},{\"key\":\"q16\",\"value\":15},{\"key\":\"q17\",\"value\":30},{\"key\":\"q18\",\"value\":15},{\"key\":\"q19\",\"value\":30},{\"key\":\"q20\",\"value\":60},{\"key\":\"q21\",\"value\":30},{\"key\":\"q22\",\"value\":60},{\"key\":\"q23\",\"value\":15},{\"key\":\"q24\",\"value\":60},{\"key\":\"q25\",\"value\":15},{\"key\":\"q26\",\"value\":30},{\"key\":\"q01\",\"value\":60},{\"key\":\"q27\",\"value\":15},{\"key\":\"q28\",\"value\":30},{\"key\":\"q29\",\"value\":60},{\"key\":\"q30\",\"value\":30},{\"key\":\"q31\",\"value\":60},{\"key\":\"q32\",\"value\":15},{\"key\":\"q33\",\"value\":60},{\"key\":\"q34\",\"value\":15},{\"key\":\"q35\",\"value\":30},{\"key\":\"q36\",\"value\":15},{\"key\":\"q37\",\"value\":30},{\"key\":\"q38\",\"value\":60},{\"key\":\"q39\",\"value\":30},{\"key\":\"q40\",\"value\":60},{\"key\":\"q41\",\"value\":15},{\"key\":\"q42\",\"value\":60},{\"key\":\"q43\",\"value\":15},{\"key\":\"q44\",\"value\":30},{\"key\":\"q45\",\"value\":15},{\"key\":\"q46\",\"value\":30},{\"key\":\"q47\",\"value\":60},{\"key\":\"q48\",\"value\":30},{\"key\":\"q49\",\"value\":60},{\"key\":\"q50\",\"value\":15},{\"key\":\"q02\",\"value\":15}]}"
+    },
+    {
+      "lib_toon": "rows[50]{key,value}:\n  q03,30\n  q04,60\n  q05,15\n  q06,60\n  q07,15\n  q08,30\n  q09,15\n  q10,30\n  q11,60\n  q12,30\n  q13,60\n  q14,15\n  q15,60\n  q16,15\n  q17,30\n  q18,15\n  q19,30\n  q20,60\n  q21,30\n  q22,60\n  q23,15\n  q24,60\n  q25,15\n  q26,30\n  q01,30\n  q27,15\n  q28,30\n  q29,60\n  q30,30\n  q31,60\n  q32,15\n  q33,60\n  q34,15\n  q35,30\n  q36,15\n  q37,30\n  q38,60\n  q39,30\n  q40,60\n  q41,15\n  q42,60\n  q43,15\n  q44,30\n  q45,15\n  q46,30\n  q47,60\n  q48,30\n  q49,60\n  q50,15\n  q02,15",
+      "lib_json": "{\"rows\":[{\"key\":\"q03\",\"value\":30},{\"key\":\"q04\",\"value\":60},{\"key\":\"q05\",\"value\":15},{\"key\":\"q06\",\"value\":60},{\"key\":\"q07\",\"value\":15},{\"key\":\"q08\",\"value\":30},{\"key\":\"q09\",\"value\":15},{\"key\":\"q10\",\"value\":30},{\"key\":\"q11\",\"value\":60},{\"key\":\"q12\",\"value\":30},{\"key\":\"q13\",\"value\":60},{\"key\":\"q14\",\"value\":15},{\"key\":\"q15\",\"value\":60},{\"key\":\"q16\",\"value\":15},{\"key\":\"q17\",\"value\":30},{\"key\":\"q18\",\"value\":15},{\"key\":\"q19\",\"value\":30},{\"key\":\"q20\",\"value\":60},{\"key\":\"q21\",\"value\":30},{\"key\":\"q22\",\"value\":60},{\"key\":\"q23\",\"value\":15},{\"key\":\"q24\",\"value\":60},{\"key\":\"q25\",\"value\":15},{\"key\":\"q26\",\"value\":30},{\"key\":\"q01\",\"value\":30},{\"key\":\"q27\",\"value\":15},{\"key\":\"q28\",\"value\":30},{\"key\":\"q29\",\"value\":60},{\"key\":\"q30\",\"value\":30},{\"key\":\"q31\",\"value\":60},{\"key\":\"q32\",\"value\":15},{\"key\":\"q33\",\"value\":60},{\"key\":\"q34\",\"value\":15},{\"key\":\"q35\",\"value\":30},{\"key\":\"q36\",\"value\":15},{\"key\":\"q37\",\"value\":30},{\"key\":\"q38\",\"value\":60},{\"key\":\"q39\",\"value\":30},{\"key\":\"q40\",\"value\":60},{\"key\":\"q41\",\"value\":15},{\"key\":\"q42\",\"value\":60},{\"key\":\"q43\",\"value\":15},{\"key\":\"q44\",\"value\":30},{\"key\":\"q45\",\"value\":15},{\"key\":\"q46\",\"value\":30},{\"key\":\"q47\",\"value\":60},{\"key\":\"q48\",\"value\":30},{\"key\":\"q49\",\"value\":60},{\"key\":\"q50\",\"value\":15},{\"key\":\"q02\",\"value\":15}]}"
+    }
+  ],
+  "paired_workers_a": [
+    {
+      "lib_toon": "rows[6]{key,value}:\n  index,2\n  cache,8\n  import_csv,4\n  audit,2\n  export_csv,8\n  render,4",
+      "lib_json": "{\"rows\":[{\"key\":\"index\",\"value\":2},{\"key\":\"cache\",\"value\":8},{\"key\":\"import_csv\",\"value\":4},{\"key\":\"audit\",\"value\":2},{\"key\":\"export_csv\",\"value\":8},{\"key\":\"render\",\"value\":4}]}"
+    },
+    {
+      "lib_toon": "rows[6]{key,value}:\n  index,2\n  cache,8\n  import_csv,4\n  audit,2\n  export_csv,2\n  render,4",
+      "lib_json": "{\"rows\":[{\"key\":\"index\",\"value\":2},{\"key\":\"cache\",\"value\":8},{\"key\":\"import_csv\",\"value\":4},{\"key\":\"audit\",\"value\":2},{\"key\":\"export_csv\",\"value\":2},{\"key\":\"render\",\"value\":4}]}"
+    }
+  ],
+  "paired_workers_b": [
+    {
+      "lib_toon": "rows[6]{key,value}:\n  render,2\n  audit,8\n  cache,4\n  index,8\n  export_csv,4\n  import_csv,2",
+      "lib_json": "{\"rows\":[{\"key\":\"render\",\"value\":2},{\"key\":\"audit\",\"value\":8},{\"key\":\"cache\",\"value\":4},{\"key\":\"index\",\"value\":8},{\"key\":\"export_csv\",\"value\":4},{\"key\":\"import_csv\",\"value\":2}]}"
+    },
+    {
+      "lib_toon": "rows[6]{key,value}:\n  render,2\n  audit,8\n  cache,4\n  index,8\n  export_csv,8\n  import_csv,2",
+      "lib_json": "{\"rows\":[{\"key\":\"render\",\"value\":2},{\"key\":\"audit\",\"value\":8},{\"key\":\"cache\",\"value\":4},{\"key\":\"index\",\"value\":8},{\"key\":\"export_csv\",\"value\":8},{\"key\":\"import_csv\",\"value\":2}]}"
+    }
+  ],
+  "paired_latency_a": [
+    {
+      "lib_toon": "rows[12]{key,value}:\n  login,100\n  docs,50\n  orders,200\n  feed,50\n  profile,100\n  search,200\n  cart,50\n  upload,200\n  status,100\n  billing,50\n  checkout,100\n  inbox,50",
+      "lib_json": "{\"rows\":[{\"key\":\"login\",\"value\":100},{\"key\":\"docs\",\"value\":50},{\"key\":\"orders\",\"value\":200},{\"key\":\"feed\",\"value\":50},{\"key\":\"profile\",\"value\":100},{\"key\":\"search\",\"value\":200},{\"key\":\"cart\",\"value\":50},{\"key\":\"upload\",\"value\":200},{\"key\":\"status\",\"value\":100},{\"key\":\"billing\",\"value\":50},{\"key\":\"checkout\",\"value\":100},{\"key\":\"inbox\",\"value\":50}]}"
+    },
+    {
+      "lib_toon": "rows[12]{key,value}:\n  login,100\n  docs,50\n  orders,200\n  feed,50\n  profile,100\n  search,50\n  cart,50\n  upload,200\n  status,100\n  billing,50\n  checkout,100\n  inbox,50",
+      "lib_json": "{\"rows\":[{\"key\":\"login\",\"value\":100},{\"key\":\"docs\",\"value\":50},{\"key\":\"orders\",\"value\":200},{\"key\":\"feed\",\"value\":50},{\"key\":\"profile\",\"value\":100},{\"key\":\"search\",\"value\":50},{\"key\":\"cart\",\"value\":50},{\"key\":\"upload\",\"value\":200},{\"key\":\"status\",\"value\":100},{\"key\":\"billing\",\"value\":50},{\"key\":\"checkout\",\"value\":100},{\"key\":\"inbox\",\"value\":50}]}"
+    }
+  ],
+  "paired_latency_b": [
+    {
+      "lib_toon": "rows[12]{key,value}:\n  profile,200\n  inbox,100\n  upload,50\n  search,50\n  docs,100\n  status,50\n  checkout,200\n  login,50\n  billing,100\n  feed,200\n  cart,100\n  orders,50",
+      "lib_json": "{\"rows\":[{\"key\":\"profile\",\"value\":200},{\"key\":\"inbox\",\"value\":100},{\"key\":\"upload\",\"value\":50},{\"key\":\"search\",\"value\":50},{\"key\":\"docs\",\"value\":100},{\"key\":\"status\",\"value\":50},{\"key\":\"checkout\",\"value\":200},{\"key\":\"login\",\"value\":50},{\"key\":\"billing\",\"value\":100},{\"key\":\"feed\",\"value\":200},{\"key\":\"cart\",\"value\":100},{\"key\":\"orders\",\"value\":50}]}"
+    },
+    {
+      "lib_toon": "rows[12]{key,value}:\n  profile,200\n  inbox,100\n  upload,50\n  search,100\n  docs,100\n  status,50\n  checkout,200\n  login,50\n  billing,100\n  feed,200\n  cart,100\n  orders,50",
+      "lib_json": "{\"rows\":[{\"key\":\"profile\",\"value\":200},{\"key\":\"inbox\",\"value\":100},{\"key\":\"upload\",\"value\":50},{\"key\":\"search\",\"value\":100},{\"key\":\"docs\",\"value\":100},{\"key\":\"status\",\"value\":50},{\"key\":\"checkout\",\"value\":200},{\"key\":\"login\",\"value\":50},{\"key\":\"billing\",\"value\":100},{\"key\":\"feed\",\"value\":200},{\"key\":\"cart\",\"value\":100},{\"key\":\"orders\",\"value\":50}]}"
+    }
+  ],
+  "paired_retention_a": [
+    {
+      "lib_toon": "rows[18]{key,value}:\n  logs,7\n  builds,14\n  traces,28\n  reports,7\n  metrics,28\n  events,14\n  uploads,7\n  dumps,28\n  errors,14\n  sessions,7\n  drafts,14\n  exports,7\n  snapshots,28\n  notes,7\n  scans,14\n  previews,7\n  images,14\n  backups,28",
+      "lib_json": "{\"rows\":[{\"key\":\"logs\",\"value\":7},{\"key\":\"builds\",\"value\":14},{\"key\":\"traces\",\"value\":28},{\"key\":\"reports\",\"value\":7},{\"key\":\"metrics\",\"value\":28},{\"key\":\"events\",\"value\":14},{\"key\":\"uploads\",\"value\":7},{\"key\":\"dumps\",\"value\":28},{\"key\":\"errors\",\"value\":14},{\"key\":\"sessions\",\"value\":7},{\"key\":\"drafts\",\"value\":14},{\"key\":\"exports\",\"value\":7},{\"key\":\"snapshots\",\"value\":28},{\"key\":\"notes\",\"value\":7},{\"key\":\"scans\",\"value\":14},{\"key\":\"previews\",\"value\":7},{\"key\":\"images\",\"value\":14},{\"key\":\"backups\",\"value\":28}]}"
+    },
+    {
+      "lib_toon": "rows[18]{key,value}:\n  logs,7\n  builds,14\n  traces,28\n  reports,7\n  metrics,28\n  events,14\n  uploads,7\n  dumps,28\n  errors,14\n  sessions,7\n  drafts,14\n  exports,7\n  snapshots,28\n  notes,7\n  scans,14\n  previews,7\n  images,14\n  backups,7",
+      "lib_json": "{\"rows\":[{\"key\":\"logs\",\"value\":7},{\"key\":\"builds\",\"value\":14},{\"key\":\"traces\",\"value\":28},{\"key\":\"reports\",\"value\":7},{\"key\":\"metrics\",\"value\":28},{\"key\":\"events\",\"value\":14},{\"key\":\"uploads\",\"value\":7},{\"key\":\"dumps\",\"value\":28},{\"key\":\"errors\",\"value\":14},{\"key\":\"sessions\",\"value\":7},{\"key\":\"drafts\",\"value\":14},{\"key\":\"exports\",\"value\":7},{\"key\":\"snapshots\",\"value\":28},{\"key\":\"notes\",\"value\":7},{\"key\":\"scans\",\"value\":14},{\"key\":\"previews\",\"value\":7},{\"key\":\"images\",\"value\":14},{\"key\":\"backups\",\"value\":7}]}"
+    }
+  ],
+  "paired_retention_b": [
+    {
+      "lib_toon": "rows[18]{key,value}:\n  dumps,14\n  drafts,7\n  exports,28\n  scans,7\n  reports,14\n  backups,7\n  errors,28\n  builds,7\n  logs,14\n  snapshots,7\n  uploads,28\n  images,7\n  sessions,28\n  notes,14\n  events,7\n  previews,28\n  traces,14\n  metrics,7",
+      "lib_json": "{\"rows\":[{\"key\":\"dumps\",\"value\":14},{\"key\":\"drafts\",\"value\":7},{\"key\":\"exports\",\"value\":28},{\"key\":\"scans\",\"value\":7},{\"key\":\"reports\",\"value\":14},{\"key\":\"backups\",\"value\":7},{\"key\":\"errors\",\"value\":28},{\"key\":\"builds\",\"value\":7},{\"key\":\"logs\",\"value\":14},{\"key\":\"snapshots\",\"value\":7},{\"key\":\"uploads\",\"value\":28},{\"key\":\"images\",\"value\":7},{\"key\":\"sessions\",\"value\":28},{\"key\":\"notes\",\"value\":14},{\"key\":\"events\",\"value\":7},{\"key\":\"previews\",\"value\":28},{\"key\":\"traces\",\"value\":14},{\"key\":\"metrics\",\"value\":7}]}"
+    },
+    {
+      "lib_toon": "rows[18]{key,value}:\n  dumps,14\n  drafts,7\n  exports,28\n  scans,7\n  reports,14\n  backups,14\n  errors,28\n  builds,7\n  logs,14\n  snapshots,7\n  uploads,28\n  images,7\n  sessions,28\n  notes,14\n  events,7\n  previews,28\n  traces,14\n  metrics,7",
+      "lib_json": "{\"rows\":[{\"key\":\"dumps\",\"value\":14},{\"key\":\"drafts\",\"value\":7},{\"key\":\"exports\",\"value\":28},{\"key\":\"scans\",\"value\":7},{\"key\":\"reports\",\"value\":14},{\"key\":\"backups\",\"value\":14},{\"key\":\"errors\",\"value\":28},{\"key\":\"builds\",\"value\":7},{\"key\":\"logs\",\"value\":14},{\"key\":\"snapshots\",\"value\":7},{\"key\":\"uploads\",\"value\":28},{\"key\":\"images\",\"value\":7},{\"key\":\"sessions\",\"value\":28},{\"key\":\"notes\",\"value\":14},{\"key\":\"events\",\"value\":7},{\"key\":\"previews\",\"value\":28},{\"key\":\"traces\",\"value\":14},{\"key\":\"metrics\",\"value\":7}]}"
+    }
+  ],
+  "paired_pools_a": [
+    {
+      "lib_toon": "rows[6]{key,value}:\n  index,2\n  cache,8\n  import_csv,4\n  audit,2\n  export_csv,8\n  render,4",
+      "lib_json": "{\"rows\":[{\"key\":\"index\",\"value\":2},{\"key\":\"cache\",\"value\":8},{\"key\":\"import_csv\",\"value\":4},{\"key\":\"audit\",\"value\":2},{\"key\":\"export_csv\",\"value\":8},{\"key\":\"render\",\"value\":4}]}"
+    },
+    {
+      "lib_toon": "rows[6]{key,value}:\n  index,2\n  cache,8\n  import_csv,4\n  audit,2\n  export_csv,2\n  render,4",
+      "lib_json": "{\"rows\":[{\"key\":\"index\",\"value\":2},{\"key\":\"cache\",\"value\":8},{\"key\":\"import_csv\",\"value\":4},{\"key\":\"audit\",\"value\":2},{\"key\":\"export_csv\",\"value\":2},{\"key\":\"render\",\"value\":4}]}"
+    }
+  ],
+  "paired_pools_b": [
+    {
+      "lib_toon": "rows[6]{key,value}:\n  render,2\n  audit,8\n  cache,4\n  index,8\n  export_csv,4\n  import_csv,2",
+      "lib_json": "{\"rows\":[{\"key\":\"render\",\"value\":2},{\"key\":\"audit\",\"value\":8},{\"key\":\"cache\",\"value\":4},{\"key\":\"index\",\"value\":8},{\"key\":\"export_csv\",\"value\":4},{\"key\":\"import_csv\",\"value\":2}]}"
+    },
+    {
+      "lib_toon": "rows[6]{key,value}:\n  render,2\n  audit,8\n  cache,4\n  index,8\n  export_csv,8\n  import_csv,2",
+      "lib_json": "{\"rows\":[{\"key\":\"render\",\"value\":2},{\"key\":\"audit\",\"value\":8},{\"key\":\"cache\",\"value\":4},{\"key\":\"index\",\"value\":8},{\"key\":\"export_csv\",\"value\":8},{\"key\":\"import_csv\",\"value\":2}]}"
+    }
+  ],
+  "paired_days_a": [
+    {
+      "lib_toon": "rows[18]{key,value}:\n  logs,7\n  builds,14\n  traces,28\n  reports,7\n  metrics,28\n  events,14\n  uploads,7\n  dumps,28\n  errors,14\n  sessions,7\n  drafts,14\n  exports,7\n  snapshots,28\n  notes,7\n  scans,14\n  previews,7\n  images,14\n  backups,28",
+      "lib_json": "{\"rows\":[{\"key\":\"logs\",\"value\":7},{\"key\":\"builds\",\"value\":14},{\"key\":\"traces\",\"value\":28},{\"key\":\"reports\",\"value\":7},{\"key\":\"metrics\",\"value\":28},{\"key\":\"events\",\"value\":14},{\"key\":\"uploads\",\"value\":7},{\"key\":\"dumps\",\"value\":28},{\"key\":\"errors\",\"value\":14},{\"key\":\"sessions\",\"value\":7},{\"key\":\"drafts\",\"value\":14},{\"key\":\"exports\",\"value\":7},{\"key\":\"snapshots\",\"value\":28},{\"key\":\"notes\",\"value\":7},{\"key\":\"scans\",\"value\":14},{\"key\":\"previews\",\"value\":7},{\"key\":\"images\",\"value\":14},{\"key\":\"backups\",\"value\":28}]}"
+    },
+    {
+      "lib_toon": "rows[18]{key,value}:\n  logs,7\n  builds,14\n  traces,28\n  reports,7\n  metrics,28\n  events,14\n  uploads,7\n  dumps,28\n  errors,14\n  sessions,7\n  drafts,14\n  exports,7\n  snapshots,28\n  notes,7\n  scans,14\n  previews,7\n  images,14\n  backups,7",
+      "lib_json": "{\"rows\":[{\"key\":\"logs\",\"value\":7},{\"key\":\"builds\",\"value\":14},{\"key\":\"traces\",\"value\":28},{\"key\":\"reports\",\"value\":7},{\"key\":\"metrics\",\"value\":28},{\"key\":\"events\",\"value\":14},{\"key\":\"uploads\",\"value\":7},{\"key\":\"dumps\",\"value\":28},{\"key\":\"errors\",\"value\":14},{\"key\":\"sessions\",\"value\":7},{\"key\":\"drafts\",\"value\":14},{\"key\":\"exports\",\"value\":7},{\"key\":\"snapshots\",\"value\":28},{\"key\":\"notes\",\"value\":7},{\"key\":\"scans\",\"value\":14},{\"key\":\"previews\",\"value\":7},{\"key\":\"images\",\"value\":14},{\"key\":\"backups\",\"value\":7}]}"
+    }
+  ],
+  "paired_days_b": [
+    {
+      "lib_toon": "rows[18]{key,value}:\n  dumps,14\n  drafts,7\n  exports,28\n  scans,7\n  reports,14\n  backups,7\n  errors,28\n  builds,7\n  logs,14\n  snapshots,7\n  uploads,28\n  images,7\n  sessions,28\n  notes,14\n  events,7\n  previews,28\n  traces,14\n  metrics,7",
+      "lib_json": "{\"rows\":[{\"key\":\"dumps\",\"value\":14},{\"key\":\"drafts\",\"value\":7},{\"key\":\"exports\",\"value\":28},{\"key\":\"scans\",\"value\":7},{\"key\":\"reports\",\"value\":14},{\"key\":\"backups\",\"value\":7},{\"key\":\"errors\",\"value\":28},{\"key\":\"builds\",\"value\":7},{\"key\":\"logs\",\"value\":14},{\"key\":\"snapshots\",\"value\":7},{\"key\":\"uploads\",\"value\":28},{\"key\":\"images\",\"value\":7},{\"key\":\"sessions\",\"value\":28},{\"key\":\"notes\",\"value\":14},{\"key\":\"events\",\"value\":7},{\"key\":\"previews\",\"value\":28},{\"key\":\"traces\",\"value\":14},{\"key\":\"metrics\",\"value\":7}]}"
+    },
+    {
+      "lib_toon": "rows[18]{key,value}:\n  dumps,14\n  drafts,7\n  exports,28\n  scans,7\n  reports,14\n  backups,14\n  errors,28\n  builds,7\n  logs,14\n  snapshots,7\n  uploads,28\n  images,7\n  sessions,28\n  notes,14\n  events,7\n  previews,28\n  traces,14\n  metrics,7",
+      "lib_json": "{\"rows\":[{\"key\":\"dumps\",\"value\":14},{\"key\":\"drafts\",\"value\":7},{\"key\":\"exports\",\"value\":28},{\"key\":\"scans\",\"value\":7},{\"key\":\"reports\",\"value\":14},{\"key\":\"backups\",\"value\":14},{\"key\":\"errors\",\"value\":28},{\"key\":\"builds\",\"value\":7},{\"key\":\"logs\",\"value\":14},{\"key\":\"snapshots\",\"value\":7},{\"key\":\"uploads\",\"value\":28},{\"key\":\"images\",\"value\":7},{\"key\":\"sessions\",\"value\":28},{\"key\":\"notes\",\"value\":14},{\"key\":\"events\",\"value\":7},{\"key\":\"previews\",\"value\":28},{\"key\":\"traces\",\"value\":14},{\"key\":\"metrics\",\"value\":7}]}"
+    }
+  ]
+}

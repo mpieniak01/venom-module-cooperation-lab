@@ -17,11 +17,10 @@ from venom_module_cooperation_lab.storage import LabStore
 def configured_host_settings(monkeypatch):
     from venom_core import config
 
-    settings = SimpleNamespace(
-        FEATURE_COOPERATION_LAB=False, RUNTIME_ADMISSION_ENABLED=False
-    )
-    monkeypatch.setattr(config, "SETTINGS", settings)
-    return settings
+    # Modules imported during lifespan can hold a reference to SETTINGS.
+    monkeypatch.setattr(config.SETTINGS, "FEATURE_COOPERATION_LAB", False)
+    monkeypatch.setattr(config.SETTINGS, "RUNTIME_ADMISSION_ENABLED", False)
+    return config.SETTINGS
 
 
 @pytest.mark.asyncio

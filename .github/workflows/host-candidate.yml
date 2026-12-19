@@ -1,0 +1,59 @@
+name: Cooperation Lab host candidate
+on:
+  workflow_dispatch:
+    inputs:
+      host_sha:
+        description: Reviewed full commit SHA from mpieniak01/Venom
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  host-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VENOM_CANDIDATE_SHA: ${{ inputs.host_sha }}
+      ENV_FILE: /dev/null
+      FEATURE_COOPERATION_LAB: "false"
+      NEXT_PUBLIC_FEATURE_COOPERATION_LAB: "false"
+      API_OPTIONAL_MODULES: ""
+    steps:
+      - name: Require immutable host revision
+        run: '[[ "$VENOM_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v5
+        with:
+          repository: mpieniak01/Venom
+          ref: ${{ inputs.host_sha }}
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          path: host/modules/venom-module-cooperation-lab
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.8"
+      - name: Install host and module without model dependencies
+        working-directory: host
+        run: |
+          test "$(git rev-parse HEAD)" = "$VENOM_CANDIDATE_SHA"
+          git -C modules/venom-module-cooperation-lab rev-parse HEAD
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-ci-lite.txt
+          .venv/bin/python -m pip install setuptools==83.0.0 wheel==0.48.0
+          .venv/bin/python -m pip install --no-deps --no-build-isolation ./modules/venom-module-cooperation-lab
+          .venv/bin/python -m pip check
+          .venv/bin/python -I - <<'PY'
+          import json
+          from importlib.resources import files
+          package = files("venom_module_cooperation_lab.language")
+          assert json.loads(package.joinpath("fixtures.json").read_text("utf-8"))
+          PY
+      - name: Check host boundary and offline W1
+        working-directory: host/modules/venom-module-cooperation-lab
+        run: |
+          make check-host
+          PYTHONPATH="$(realpath ../..):." "$(realpath ../..)/.venv/bin/python" -m pytest -q -rs \
+            tests/test_host_contract.py tests/test_lifecycle_api.py tests/test_storage.py \
+            tests/test_language_remote.py tests/test_language_remote_api.py

@@ -153,8 +153,16 @@ async def lifespan(app: Any):
             evaluations = EvaluationService(runner)
             evaluations.store.recover()
             app.state.cooperation_lab_evaluations = evaluations
+            from .language.service import LanguageService
+
+            language = LanguageService(runner)
+            language.store.recover()
+            app.state.cooperation_lab_language = language
         yield
     finally:
+        language_service = getattr(app.state, "cooperation_lab_language", None)
+        if language_service is not None:
+            await language_service.close()
         evaluation_service = getattr(app.state, "cooperation_lab_evaluations", None)
         if evaluation_service is not None:
             await evaluation_service.close()

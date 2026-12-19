@@ -52,7 +52,7 @@ class FakeAdapter:
     def _pause(self):
         self.busy = True
         self.entered.set()
-        self.released.wait(2)
+        self.released.wait(getattr(self, "pause_timeout", 2))
         self.busy = False
 
     def reset(self):

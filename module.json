@@ -14,7 +14,11 @@
       "state_files": [
         "lab.sqlite3",
         "lab.sqlite3-wal",
-        "lab.sqlite3-shm"
+        "lab.sqlite3-shm",
+        "language-remote/*/receipts.sqlite",
+        "language-remote/*/receipts.sqlite-journal",
+        "language-remote/*/receipts.sqlite-wal",
+        "language-remote/*/receipts.sqlite-shm"
       ]
     }
   },

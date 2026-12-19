@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..errors import LabError
 from ..evaluation.api import register as register_evaluations
+from ..language.api import register as register_language
 from ..lifecycle import LabLifecycle, admission_enabled, enabled, lifespan
 from ..limits import Limits
 from ..model_limits import output_token_limit
@@ -32,7 +33,10 @@ class LabRoute(APIRoute):
 
         async def handle(request: Request) -> Response:
             try:
-                return await original(request)
+                response = await original(request)
+                if getattr(request.state, "lab_reader", False):
+                    response.headers["Cache-Control"] = "no-store"
+                return response
             except RequestValidationError as exc:
                 fields = sorted(
                     {
@@ -73,6 +77,35 @@ class LabRoute(APIRoute):
 
 def access(request: Request) -> None:
     from venom_core.api.routes.system_config import require_localhost_request
+    from venom_core.api.transport_access import (
+        is_localhost_request,
+        is_same_origin_request,
+        require_operator_request,
+    )
+
+    if (
+        request.method == "GET"
+        and request.scope["route"].name
+        in {
+            "lab_read_capabilities",
+            "lab_read_runs",
+            "lab_read_snapshot",
+            "w1_hypotheses",
+            "w1_history",
+            "w1_result",
+            "w1_remote_history",
+            "w1_remote_evidence",
+        }
+        and not is_localhost_request(request)
+    ):
+        require_operator_request(request)
+        if request.headers.get("sec-fetch-site") == "cross-site" or (
+            "origin" in request.headers and not is_same_origin_request(request)
+        ):
+            raise LabError("origin_denied", 403)
+        request.state.lab_reader = True
+        request.state.w1_reader = request.scope["route"].name.startswith("w1_")
+        return
 
     require_localhost_request(request)
     if request.method in {"POST", "DELETE", "PATCH", "PUT"}:
@@ -149,8 +182,20 @@ def catalog_metadata() -> dict[str, Any]:
     }
 
 
-@router.get("/capabilities")
+@router.get("/capabilities", name="lab_read_capabilities")
 async def capabilities(request: Request) -> dict[str, Any]:
+    if getattr(request.state, "lab_reader", False):
+        # Do not probe engines or disclose local runtime and catalog metadata.
+        return {
+            "read_only": True,
+            "ready": False,
+            "generation": False,
+            "state": "read_only",
+            "reason_code": "environment_read_only",
+            "models": [],
+            "scenarios": [],
+            "modes": [],
+        }
     runner = getattr(request.app.state, "cooperation_lab_runner", None)
     catalog = runner.catalog_service if runner is not None else None
     if catalog is not None:
@@ -228,21 +273,39 @@ async def operator_message(
     )
 
 
-@router.get("/runs")
+def _reader_summary(row: dict[str, Any]) -> dict[str, Any]:
+    summary = {k: row[k] for k in ("id", "status", "created", "last_seq", "bytes")}
+    config = row["config"]
+    summary["config"] = {
+        key: config[key]
+        for key, allowed in (
+            ("mode", MODES),
+            ("scenario_id", tuple(s.scenario_id for s in SCENARIOS)),
+        )
+        if config.get(key) in allowed
+    }
+    return summary
+
+
+@router.get("/runs", name="lab_read_runs")
 async def list_runs(
     request: Request, limit: int = Query(20, ge=1, le=100), after: str | None = None
 ) -> dict[str, Any]:
-    return {
-        "runs": require_runner(request).store.list_runs(
-            owner=OWNER, limit=limit, after=after
-        )
-    }
+    rows = require_runner(request).store.list_runs(
+        owner=OWNER, limit=limit, after=after
+    )
+    if getattr(request.state, "lab_reader", False):
+        rows = [_reader_summary(row) for row in rows]
+    return {"runs": rows}
 
 
-@router.get("/runs/{run_id}")
+@router.get("/runs/{run_id}", name="lab_read_snapshot")
 async def snapshot(request: Request, run_id: str) -> dict[str, Any]:
     _identifier(run_id)
-    return require_runner(request).snapshot(run_id)
+    row = require_runner(request).snapshot(run_id)
+    if getattr(request.state, "lab_reader", False):
+        return {"run": _reader_summary(row["run"])}
+    return row
 
 
 @router.post("/runs/{run_id}/cancel", status_code=202)
@@ -339,3 +402,4 @@ async def delete(request: Request, run_id: str) -> Response:
 
 
 register_evaluations(router, require_runner)
+register_language(router, require_runner)

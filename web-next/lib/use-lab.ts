@@ -48,6 +48,12 @@ export function useLab() {
       if (abort.signal.aborted) return;
       if (!caps || !Array.isArray(caps.models) || !Array.isArray(caps.scenarios) || !Array.isArray(caps.modes) || !Array.isArray(result.runs)) throw new ApiError("invalid_response", 502);
       setCapabilities(caps); setRuns(result.runs); setError("");
+      if (caps.read_only) {
+        setRun(null);
+        setEvents([]);
+        setConnection("connected");
+        return;
+      }
       setRun((current) => {
         if (current) {
           const fresh = result.runs.find((r) => r.id === current.id);

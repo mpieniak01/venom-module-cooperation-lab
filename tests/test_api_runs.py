@@ -42,7 +42,8 @@ def payload():
 async def test_operator_can_discover_start_observe_export_and_delete(client, rig):
     runner, adapters = rig
     caps = (await client.get("/api/v1/cooperation-lab/capabilities")).json()
-    assert caps["ready"] and caps["generation"]
+    assert caps["ready"]
+    assert caps["generation"]
     assert caps["qualified_models"] == [SPEC.model_id]
     assert len(caps["scenarios"]) == 6
     assert adapters == []
@@ -162,9 +163,11 @@ async def test_sse_replays_exact_persisted_sequences_and_cursor_recovery(
         f"/api/v1/cooperation-lab/runs/{run_id}/events/stream",
         headers={"Last-Event-ID": "not-int"},
     )
-    assert bad.status_code == 400 and bad.json()["detail"]["code"] == "invalid_cursor"
+    assert bad.status_code == 400
+    assert bad.json()["detail"]["code"] == "invalid_cursor"
     gap = await client.get(f"/api/v1/cooperation-lab/runs/{run_id}/events?after=99999")
-    assert gap.status_code == 409 and gap.json()["detail"]["code"] == "resync_required"
+    assert gap.status_code == 409
+    assert gap.json()["detail"]["code"] == "resync_required"
     gap = await client.get(
         f"/api/v1/cooperation-lab/runs/{run_id}/events/stream?after=99999"
     )
@@ -341,7 +344,8 @@ async def test_installed_ollama_starts_directly_without_qualification_receipt(
     _, spec, _ = install(runner)
     caps = (await client.get("/api/v1/cooperation-lab/capabilities")).json()
     model = next(m for m in caps["models"] if m["model_id"] == spec.model_id)
-    assert model["can_run"] and not model["qualified"]
+    assert model["can_run"]
+    assert not model["qualified"]
     assert caps["ready"]
     for index in range(2):
         result = await client.post(
@@ -359,3 +363,67 @@ async def test_installed_ollama_starts_directly_without_qualification_receipt(
     assert (
         runner.store.get_document("qualifications", spec.model_id, owner=OWNER) is None
     )
+
+
+async def test_verified_lan_reads_only_run_summaries(rig, monkeypatch):
+    from venom_core.api.transport_access import TransportAccessMiddleware
+    from venom_core.config import SETTINGS
+
+    origin = "https://192.168.1.10:3443"
+    monkeypatch.setattr(SETTINGS, "VENOM_OPERATOR_ACCESS", "trusted_lan")
+    monkeypatch.setattr(SETTINGS, "VENOM_LAN_ORIGINS", origin)
+    monkeypatch.setattr(SETTINGS, "FEATURE_COOPERATION_LAB", True)
+    app = FastAPI()
+    app.include_router(router)
+    app.add_middleware(TransportAccessMiddleware)
+    runner = rig[0]
+    app.state.cooperation_lab_runner = runner
+    config = {"mode": "dialog", "scenario_id": "split_facts"}
+    runner.store.create_run(
+        "sample",
+        {**config, "private": "secret", "model_id": "/private/model"},
+        owner=OWNER,
+        idempotency_key="test",
+    )
+    headers = {
+        "x-venom-proxy": "1",
+        "x-venom-client-address": "192.168.1.20",
+        "origin": origin,
+    }
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url=origin + "/api/v1/cooperation-lab/",
+        headers=headers,
+    ) as phone:
+        caps = await phone.get("capabilities")
+        assert caps.json()["read_only"]
+        assert not caps.json()["ready"]
+        assert caps.json()["models"] == []
+        assert "runtime" not in caps.json()
+        listing = await phone.get("runs?limit=100")
+        detail = await phone.get("runs/sample")
+        for response in (listing, detail, caps):
+            assert response.headers["cache-control"] == "no-store"
+        row = detail.json()["run"]
+        assert listing.json()["runs"] == [row]
+        assert set(row) == {"id", "status", "created", "last_seq", "bytes", "config"}
+        assert row["config"] == config
+        for path in (
+            "runs/sample/events",
+            "runs/sample/events/stream",
+            "runs/sample/export",
+            "evaluations/capabilities",
+            "evaluations/sample",
+        ):
+            assert (await phone.get(path)).status_code == 403
+        assert (await phone.post("runs", json=payload())).status_code == 403
+        assert (await phone.post("runs/sample/cancel")).status_code == 403
+        assert (await phone.delete("runs/sample")).status_code == 403
+        for override in (
+            {"sec-fetch-site": "cross-site"},
+            {"x-venom-client-address": ""},
+            {"origin": "https://external.example"},
+        ):
+            assert (await phone.get("runs", headers=override)).status_code == 403
+        monkeypatch.setattr(SETTINGS, "VENOM_OPERATOR_ACCESS", "localhost")
+        assert (await phone.get("runs")).status_code == 403

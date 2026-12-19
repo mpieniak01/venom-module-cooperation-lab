@@ -6,9 +6,11 @@ Opcjonalne laboratorium współpracy i samoorganizacji sesji modeli AI w Venomie
 
 - [Plan i kolejność PR](docs/PLAN.md)
 - [Zadania GitHub i PR planu](docs/ISSUES.md)
+- [Instalacja, wyłączenie, dane W1 i zgodność z hostem](docs/HOST_ISOLATION.md)
 - [Kontrakty](docs/CONTRACTS.md)
 - [Kwalifikacja modeli](docs/MODEL_QUALIFICATION.md)
 - [Ewaluacja gier L7 — obsługa, pamięć i ograniczenia](docs/GAME_EVALUATION.md)
+- [Język agentów W1 — lokalny pilotaż, API i interpretacja wyników](docs/SYNTHETIC_AGENT_LANGUAGE.md)
 - [Serie gier i pamięć poprzednich partii](docs/GAME_SERIES.md)
 - [HRM-Text i Huginn: wdrożenie lokalne, użycie i ograniczenia](docs/HF_RESEARCH_MODELS.md)
 - [Odbiór](docs/ACCEPTANCE.md)

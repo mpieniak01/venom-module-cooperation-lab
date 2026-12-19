@@ -72,6 +72,7 @@ class OllamaAdapter(ModelAdapter):
         self._busy = False
         self._uncertain = False
         self._request_sent = False
+        self._warm = False
         self._state = "available"
         self._histories: dict[str, tuple[ChatMessage, ...]] = {"A": (), "B": ()}
 
@@ -164,6 +165,7 @@ class OllamaAdapter(ModelAdapter):
         with self._lease.operation(kind="generation"):
             self._busy = True
             self._request_sent = True
+            self._warm = parameters.session_protocol == "sal-w1"
             started = time.monotonic()
             self._state = "running"
             payload = {
@@ -171,7 +173,7 @@ class OllamaAdapter(ModelAdapter):
                 "messages": [asdict(message) for message in messages],
                 "stream": True,
                 "think": False,
-                "keep_alive": 0,
+                "keep_alive": "2s" if self._warm else 0,
                 "options": {
                     "num_predict": parameters.max_new_tokens,
                     "num_ctx": parameters.max_context_tokens,
@@ -226,7 +228,7 @@ class OllamaAdapter(ModelAdapter):
                         "num_steps_applied": None,
                         "num_steps": None,
                         "think": False,
-                        "keep_alive": 0,
+                        "keep_alive": payload["keep_alive"],
                         "input_bound_method": "utf8_bytes_plus_role_overhead",
                     },
                     quiescent=True,
@@ -331,7 +333,7 @@ class OllamaAdapter(ModelAdapter):
             if not self.is_quiescent():
                 raise LabError("runtime_not_quiescent")
             if self._request_sent:
-                deadline = time.monotonic() + 2
+                deadline = time.monotonic() + (6 if self._warm else 2)
                 while True:
                     try:
                         running = self._json(

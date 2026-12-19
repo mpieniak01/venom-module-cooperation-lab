@@ -15,6 +15,12 @@ check-python:
 	PYTHONPATH=$(HOST):. $(PYTHON) -m mypy venom_module_cooperation_lab --no-incremental --cache-dir=/dev/null
 	PYTHONPATH=$(HOST):. $(PYTHON) -m pytest -q --cov=venom_module_cooperation_lab --cov-fail-under=90 --cov-report=term-missing --cov-report=xml:test-results/coverage.xml
 	$(PYTHON) scripts/test_metadata.py coverage-stamp
+# Offline W1 scope, independent of the host and module-wide test suites.
+.PHONY: check-w1
+check-w1:
+	ENV_FILE=/dev/null PYTHONPATH=$(HOST):. $(PYTHON) -m pytest -q -rs tests/test_language_*.py
+	node scripts/check-web.mjs $(HOST) --w1
+
 check-web:
 	node scripts/check-web.mjs $(HOST)
 check-host:

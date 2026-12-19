@@ -7,7 +7,7 @@
 > and repeatable-start acceptance.
 
 
-Specyfikacja do implementacji. API nie istnieje jeszcze.
+Aktualne warunki instalacji i dodatkowe zależności W1 opisuje [izolacja modułu](HOST_ISOLATION.md).
 
 ## Host
 
@@ -17,7 +17,7 @@ Wszystkie mutacje respektują host environment policy, odczyty/eksport/usuwanie 
 
 ## Dane
 
-SQLite w resolve_module_data_root, np. data/modules/<scope>/cooperation_lab. state_files: lab.sqlite3, lab.sqlite3-wal, lab.sqlite3-shm. Core mutation guard przed utworzeniem/mutacją. W jednej bazie config, model qualification, runs i events; jawne transakcyjne migracje. Wagi poza bazą, w zarządzanym magazynie modeli, bez pobrań przez startup/web request.
+SQLite w resolve_module_data_root, np. data/modules/<scope>/cooperation_lab. Pełny wykaz obejmuje lab.sqlite3 z WAL/SHM oraz osobne bazy potwierdzeń W1 i ich pliki pomocnicze zgodnie z [manifestem](../module.json). Core mutation guard przed utworzeniem/mutacją. W jednej bazie config, model qualification, runs i events; jawne transakcyjne migracje. Wagi poza bazą, w zarządzanym magazynie modeli, bez pobrań przez startup/web request.
 
 Zamrożone limity v1 w L1: 100 runów, 14 dni retencji, 512MiB bazy wraz z WAL/SHM, max2MiB/run 64KiB/zdarzenie i 64MiB minimalnie wolnego miejsca. Metadata config/qualification maksymalnie 100 rekordów na kategorię i 64KiB na rekord. Eksport ma twardy limit 4MiB; budżet runu liczy UTF-8 i narzut zdarzeń. Sprawdzać także wolne miejsce. Cleanup usuwa tylko zakończone runy, nigdy aktywny. Storage full ma jawny wynik, nie ciche braki logów. Eksport jednego runu ma limit i nie tworzy drugiej trwałej kopii. Bez wielkich blobów/sekretów w Git i bez pełnych promptów w logach core. VACUUM wymaga własnego budżetu wolnego miejsca.
 
