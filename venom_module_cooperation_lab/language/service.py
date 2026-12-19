@@ -667,7 +667,7 @@ class LanguageService:
         step: dict[str, str],
         result: State,
         w2: bool,
-        parameters: GenerationParameters,
+        max_new_tokens: int,
         content: str,
         i: int,
     ) -> None:
@@ -676,13 +676,13 @@ class LanguageService:
                 result["text"],
                 result["stop_reason"],
                 result["output_tokens"],
-                parameters.max_new_tokens,
+                max_new_tokens,
                 result["input_tokens"],
             )
             result["original"] = channel.score(step, result)
         else:
             self._encode_sender(step, result)
-            result["error"] = local_issue(step, result, parameters.max_new_tokens)
+            result["error"] = local_issue(step, result, max_new_tokens)
         state["results"][step["id"]] = {**result, "first_in_batch": i == 0}
         state["done"] = len(state["results"])
         if "versions" in state:
@@ -695,7 +695,7 @@ class LanguageService:
             state.update(status="stopped", error="research_limit_reached")
 
     def _reserve(
-        self, state: State, step: dict[str, str], parameters: GenerationParameters
+        self, state: State, step: dict[str, str], max_context_tokens: int
     ) -> tuple[bool, str]:
         probe = state["protocol"] in (
             read_probe.PROTOCOL,
@@ -730,7 +730,7 @@ class LanguageService:
                 )
                 else default_stage,
                 ticket,
-                parameters.max_context_tokens,
+                max_context_tokens,
             )
         return probe, ticket
 
@@ -754,11 +754,11 @@ class LanguageService:
             if state["protocol"] == live.PROTOCOL:
                 msg = live.history(step, state["results"])
             content = instruction(step, msg, self.store.base.root)
-            probe, ticket = self._reserve(state, step, parameters)
+            probe, ticket = self._reserve(state, step, parameters.max_context_tokens)
             result = await asyncio.to_thread(
                 self._call, adapter, step, content, parameters
             )
-            self._record(state, step, result, w2, parameters, content, i)
+            self._record(state, step, result, w2, parameters.max_new_tokens, content, i)
             if (
                 probe
                 and result["input_tokens"] is not None
