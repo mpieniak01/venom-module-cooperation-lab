@@ -17,7 +17,7 @@ export const workspaceStyles = `
 .coop-workspace .coop-start { border-color:#34d399; background:#065f46; color:#ecfdf5; }
 .coop-workspace .coop-stop, .coop-workspace .coop-danger { border-color:#fb7185; background:#9f1239; color:#fff1f2; }
 .coop-workspace .coop-run-state { display:flex; flex-wrap:wrap; gap:4px 12px; margin-left:auto; font-size:12px; }
-.coop-workspace .coop-notice { height:20px; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#fcd34d; }
+.coop-workspace .coop-notice { min-height:20px; flex-shrink:0; overflow-wrap:anywhere; white-space:normal; font-size:12px; color:#fcd34d; }
 .coop-workspace .coop-body { min-height:0; flex:1 1 0%; overflow-y:auto; overflow-x:hidden; scrollbar-gutter:stable; overscroll-behavior:contain; }
 .coop-workspace .coop-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; min-width:0; margin:0 0 12px; border:1px solid #ffffff1a; border-radius:12px; padding:12px; }
  .coop-workspace .coop-settings-group { display:flex; flex-direction:column; gap:8px; min-width:0; }
@@ -92,6 +92,12 @@ export const workspaceStyles = `
   .coop-workspace .coop-body { flex:none; overflow:visible; }
 }
 @media (max-width:639px) {
+  .coop-workspace .coop-button, .coop-workspace .coop-field { min-height:44px; white-space:normal; max-width:100%; overflow-wrap:anywhere }
+  .coop-workspace .coop-field {font-size:16px}
+  .coop-workspace select.coop-field {white-space:nowrap;text-overflow:ellipsis}
+  .coop-workspace .coop-history-picker {width:100%;flex-wrap:wrap}
+  .coop-workspace .coop-history-select {width:100%;max-width:100%}
+  .coop-workspace .coop-history .coop-danger {margin-inline-start:auto}
   .coop-workspace .coop-settings { grid-template-columns:minmax(0,1fr); }
   .coop-workspace .coop-run-state { margin-left:0; width:100%; }
 }

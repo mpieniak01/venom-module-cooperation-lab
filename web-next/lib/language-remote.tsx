@@ -1,3 +1,4 @@
+import { useTrials } from "./language-trials";
 import { reasonLabel, texts } from "./i18n";
 import { RouterPicker, type ResumeCampaign } from "./language-router-picker";
 import { useEffect, useState } from "react";
@@ -61,19 +62,21 @@ function Overview({t,item}:{t:Labels;item:Campaign}) {
   </>;
 }
 
-function Details({t,data}:{t:Labels;data:Evidence}) {
+function Details({t,data,operator}:{operator:boolean;t:Labels;data:Evidence}) {
+  const trials=useTrials(t,"openrouter",data.campaign_id,operator);
   return <section className="coop-panel">
     <Overview t={t} item={data}/>
     {data.discovery && <p>{t.declaration}</p>}
     {!data.rows.length && <p>{t.noReceipt}</p>}
     {!data.discovery && data.by_variant.length>0 && <div style={{overflowX:"auto"}}>
-      <table><thead><tr><th>{t.variants}</th><th>{t.success}</th><th>{t.tokens}</th><th>USD</th></tr></thead>
+      <table><thead><tr><th>{t.variants}</th><th>{t.success}</th><th>{t.tokens}</th><th>USD</th><th>{t.trialDetails}</th></tr></thead>
         <tbody>{data.by_variant.map(v=><tr key={JSON.stringify([v.experiment,v.model,v.role,v.variant])}>
           <td>{data.models.length>1 && v.model+" · "}{v.experiment} · {v.role} · {label(t,v.variant)}</td>
-          <td>{v.passed}/{v.requests}</td><td>{v.usage?.total_tokens??"—"}</td><td>{v.cost_usd}</td>
+          <td>{v.passed}/{v.requests}</td><td>{v.usage?.total_tokens??"—"}</td><td>{v.cost_usd}</td><td>{trials.button(v)}</td>
         </tr>)}</tbody>
       </table>
     </div>}
+    {trials.panel}
     {data.rows.map(r=><details key={r.key} open={data.discovery || !r.passed}>
       <summary>{data.discovery?r.model:[r.model,r.case,r.role,label(t,r.variant),r.passed?"✓":"✗"].join(" · ")} {r.issue&&label(t,r.issue)}</summary>
       {r.role==="B1"&&r.issue==="invalid_response_format"&&<p>{t.routerB1}</p>}
@@ -85,6 +88,7 @@ function Details({t,data}:{t:Labels;data:Evidence}) {
 }
 
 export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:boolean;onBusy:(busy:boolean)=>void;operator:boolean;t:Labels;language:string;download:(id:string,data:unknown)=>void}) {
+  const [query,setQuery]=useState("");
   const [id,select]=useState("");
   const [revision,reload]=useState(0);
   const [formKey,resetForm]=useState(0);
@@ -112,6 +116,10 @@ export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:b
   }
   const target=pinned??selected;
   const history=data&&"items" in data ? data.items : [];
+  const visible=history.filter(item=>[
+    ...item.models,item.campaign_id,item.issue,item.status,label(t,item.status),
+    new Date(item.updated*1000).toLocaleString(language)
+  ].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <header className="coop-header">
       <div><h2>W1 · OpenRouter</h2></div>
@@ -124,10 +132,13 @@ export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:b
     <div className="w1-archive"><h3 className="w1-heading">{t.archive}</h3><p>{t.readOnly}</p></div>
     {error && <p role="alert" className="break-words">{reasonLabel(texts(language),error)} <code>{error}</code></p>}
     {!data && !error && <output>{t.loadingHistory}</output>}
-    {data && ("rows" in data ? <Details t={t} data={data}/> : <>
+    {data && ("rows" in data ? <Details key={id+"-"+revision} t={t} data={data} operator={operator&&!busy}/> : <>
       {data.skipped>0 && <p role="alert">{t.skippedRuns} {data.skipped}</p>}
       {!data.items.length && <p>{t.noRuns}</p>}
-      <div className="coop-remote-grid">{data.items.map(item=>
+      {history.length>0&&<input className="coop-field" type="search" aria-label={t.searchArchive}
+        placeholder={t.searchArchive} value={query} onInput={e=>setQuery(e.currentTarget.value)}/>}
+      {history.length>0&&!visible.length&&<p>{t.noMatch}</p>}
+      <div className="coop-remote-grid">{visible.map(item=>
         <button disabled={busy} key={item.campaign_id} className="coop-panel" onClick={()=>load(item.campaign_id)}>
           <b>{new Date(item.updated*1000).toLocaleString(language)} ↗</b>
           <Overview t={t} item={item}/>

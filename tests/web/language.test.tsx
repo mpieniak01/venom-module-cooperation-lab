@@ -287,8 +287,13 @@ test("OpenRouter reads evidence only on selection and renders H6 as text",async(
     return response(caps);
   });
   try {
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     assert.ok(!calls.some(path=>path.endsWith("/evidence")));
+    const filter=box.querySelector<HTMLInputElement>('input[type=search]')!;
+    for(const value of ["missing","pilot",""]){
+      await act(async()=>{filter.value=value;filter.dispatchEvent(new dom.window.Event("input",{bubbles:true}));});
+      if(value)assert.equal(box.querySelectorAll(".coop-remote-grid button").length,value==="missing"?0:1);
+    }
     await click(box.querySelector<HTMLButtonElement>(".coop-remote-grid button")!);
     assert.ok(calls.at(-1)?.endsWith("/runs/pilot/evidence"));
     assert.equal(box.querySelector("pre")?.textContent,"NIE <script>unsafe</script>");
@@ -308,6 +313,11 @@ test("W1 keeps the new plan above a stable archive with one inline report",async
   });
   try {
     assert.deepEqual(Array.from(box.querySelectorAll(".w1-heading"),el=>el.textContent),["Nowy test","Archiwum wyników · 2"]);
+    const filter=box.querySelector<HTMLInputElement>('input[type=search]')!;
+    for(const value of ["missing","older",""]){
+      await act(async()=>{filter.value=value;filter.dispatchEvent(new dom.window.Event("input",{bubbles:true}));});
+      if(value)assert.equal(box.querySelectorAll(".w1-entry").length,value==="missing"?0:1);
+    }
     assert.ok(!box.querySelector(".w1-archive select"));
     await choose(0,"a");
     await click(box.querySelector<HTMLInputElement>('[data-choice="case"]')!);
@@ -330,12 +340,16 @@ test("LAN reader can inspect local results without experiment controls", async()
   const {box,button,click,close}=await setup(async(url,init)=>{
     assert.equal(init?.method??"GET","GET");
     if(rejectRefresh)return response({},503);
+    if(String(url).endsWith("/trials/local/r"))return response([{trial_id:"c".repeat(64),step:{case:"one",role:"A",model:"m",variant:"free"},response:{text:"archive"},reviews:[],original:null}]);
     return response(String(url).endsWith("/runs/r")?saved:{...caps,read_only:true,ready:false,runs:[saved]});
   });
   try {
     await click(box.querySelector<HTMLButtonElement>(".w1-entry")!);
     assert.ok(button("Eksport JSON"));
     assert.match(box.querySelector(".w1-entry")?.textContent??"",/Gemma/);
+    await click(button("Wszystkie próby"));
+    assert.match(box.textContent!,/Brak w archiwum/);
+    assert.ok(!button("Oceń ponownie offline"));
     assert.match(box.textContent??"",/Tylko odczyt/);
     assert.ok(!box.querySelector("fieldset"));
     assert.doesNotMatch(box.textContent??"",/Usuń|Wznów|STOP/);
@@ -363,7 +377,7 @@ test("W1 shows seven hypotheses, dated results, separate provider failures and s
     return response(String(url).endsWith("/hypotheses")?data:caps);
   });
   try{
-    await click(button("Hipotezy H1–H7"));
+    await click(button("Hipotezy"));
     const matrix=box.querySelector(".w1-grid table")!;
     assert.equal(matrix.querySelectorAll("thead th").length,9);
     const rows=matrix.querySelectorAll("tbody tr");
@@ -433,7 +447,7 @@ test("W1 operator selects two priced models, reuses catalog and only quotes on r
     return response(path.endsWith("/runs")?{items:[],skipped:0}:caps);
   });
   try{
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     const startButton=()=>button("Zatwierdź koszt i uruchom W1");
     assert.ok(startButton().disabled);
     assert.ok(button("Wyceń skróconą serię W1").disabled);
@@ -463,7 +477,7 @@ test("W1 operator selects two priced models, reuses catalog and only quotes on r
     assert.ok(startButton().disabled);
     await click(button("×"));
     assert.doesNotMatch(box.textContent!,/0.043 USD/);
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     const {routerCatalog}=await import("../../web-next/lib/language-router-picker");
     await routerCatalog(new AbortController().signal);
     assert.equal(pages,2);
@@ -501,7 +515,7 @@ test("W1 refreshes an interrupted series, offers only a quote and resumes the sa
     return response(caps);
   });
   try{
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     await click(button("Wyceń skróconą serię W1"));
     await click(button("Zatwierdź koszt i uruchom W1"));
     assert.equal(posts.length,2);
@@ -549,7 +563,7 @@ test("W1 archive opens without POST and rejects uncertain, malformed or stale re
     return response(caps);
   });
   try{
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     window.localStorage.clear();
     await click(box.querySelector<HTMLButtonElement>(".coop-remote-grid button")!);
     assert.equal(posts,0);
@@ -574,7 +588,7 @@ test("W1 LAN viewer never requests the operator catalog",async()=>{
     return response(String(url).endsWith("/runs")?{items:[interrupted],skipped:0}:{...caps,read_only:true});
   });
   try{
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     assert.ok(!box.querySelector('[role="combobox"]'));
     assert.ok(!paths.some(p=>p.includes("/models/")));
     assert.doesNotMatch(box.textContent!,/Wyceń brakujące próby|Zatwierdź koszt/);
@@ -599,7 +613,7 @@ test("W1 explains unavailable endpoints without changing saved routes",async()=>
     return response(path.endsWith("/runs")?{items:[],skipped:0}:caps);
   });
   try{
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     await click(box.querySelector<HTMLElement>('[role="combobox"]')!);
     await click(box.querySelector<HTMLElement>('[role="option"]')!);
     await click(button("Wyceń skróconą serię W1"));
@@ -622,7 +636,7 @@ test("OpenRouter validates archived rows and labels sender plans before a receip
     return response({...caps,read_only:true});
   });
   try {
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     assert.match(box.textContent!,/invalid_response/);
     invalid=false;
     await click(button("Odśwież"));
@@ -637,6 +651,8 @@ test("OpenRouter keeps STOP available while a resumed campaign runs",async()=>{
   let finish:(value:Response)=>void=()=>{};
   const pending=new Promise<Response>(resolve=>{finish=resolve;});
   let stopped="";
+  const timers:Window=window; const original=timers.setTimeout;
+  let tick=()=>{};
   let attempts=0;
   let received=false;
   let deliver:(value:Response)=>void=()=>{};
@@ -656,21 +672,885 @@ test("OpenRouter keeps STOP available while a resumed campaign runs",async()=>{
       finish(response({...interrupted,status:"stopped"}));
       return response({});
     }
+    if(path.endsWith("/w1-interrupted")&&!init?.method)return response({},503);
     if(init?.method==="POST")return ++attempts===1?response({},503):pending;
     if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
     return response(caps);
   });
   try {
-    await click(button("Wyniki OpenRouter"));
+    await click(button("OpenRouter"));
     await click(box.querySelector<HTMLButtonElement>(".coop-remote-grid button")!);
     await click(button("Wyceń brakujące próby"));
     await click(button("Zatwierdź koszt i wznów W1"));
     assert.ok(received);
+    timers.setTimeout=(fn,ms,...args)=>{
+      if((ms===1500||ms===3000)&&typeof fn==="function"){tick=()=>fn();return 0;}
+      return original.call(window,fn,ms,...args);
+    };
     await click(button("Wyceń brakujące próby"));
     await click(button("Zatwierdź koszt i wznów W1"));
     await act(async()=>deliver(response({...evidence,resumable:false})));
     assert.ok(button("Odśwież").disabled);
+    for(let i=0;i<3;i++)await act(async()=>{tick();});
+    assert.match(box.textContent!,/Brak aktualizacji statusu/);
+    assert.equal(attempts,2);
     await click(button("STOP"));
     assert.ok(stopped.endsWith("/w1-interrupted/stop"));
-  }finally{finish(response({}));await close();}
+  }finally{timers.setTimeout=original;finish(response({}));await close();}
+});
+
+test("W1 opens evidence from a matrix cell, appends an offline score and exports the series",async()=>{
+  const trial={trial_id:"a".repeat(64),model_name:"Alpha",instruction:"Do <script>nothing</script>",original:{passed:false},
+    step:{case:"one",variant:"bench_json",model:"a",role:"B2"},response:{text:"response"},versions:{scorer:"v1"},reviews:[]};
+  const data={skipped:0,pending:[],groups:[{id:"saved",remote:false,date:1800000000,rows:[
+    {...trial.step,model:"Alpha",tokens:1,passed:false}]}]};
+  let posts=0;
+  const {box,click,button,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/hypotheses"))return response(data);
+    if(path.endsWith("/trials/local/saved"))return response([trial,{...trial,trial_id:"b".repeat(64),step:{...trial.step,case:"other"}}]);
+    if(init?.method==="POST"){
+      assert.ok(path.endsWith("/trials/local/saved/"+trial.trial_id+"/regrade"));
+      posts++;
+      return response({score:{passed:true},id:"revision",scorer:"v2",created:1800000000},201);
+    }
+    return response(caps);
+  });
+  try {
+    await click(button("Hipotezy"));
+    await click(box.querySelector<HTMLButtonElement>(".w1-grid tbody button")!);
+    await click(box.querySelector<HTMLButtonElement>(".w1-grid .w1-series button")!);
+    const panel=box.querySelector(".w1-grid")!;
+    assert.match(panel.textContent!,/Do <script>nothing/);
+    assert.ok(!panel.querySelector("script"));
+    assert.doesNotMatch(panel.textContent!,/other/);
+    assert.equal(panel.querySelectorAll("a[download]").length,3);
+    assert.equal(posts,0);
+    await click(button("Oceń ponownie offline"));
+    assert.equal(posts,1);
+    assert.match(panel.textContent!,/v1.*v2/);
+  }finally{await close();}
+});
+
+for(const version of ["v1","v2"])test(`W2 ${version} plans a single model and separates evidence by channel`,async()=>{
+  const swapped={passed:0,attempted:3,scorable:2,...(version==="v2"?{
+    semantic_passed:0,fenced:1,source_passed:2,source_semantic_passed:3
+  }:{})};
+  let planned=false;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    if(String(url).endsWith("/capabilities"))return response({...caps,w2_smoke:true});
+    const body=JSON.parse(String(init?.body));
+    assert.deepEqual(body.models,["a"]);
+    assert.equal(typeof body.w2_seed,"number");
+    if(String(url).endsWith("/plans")){
+      planned=true;
+      return response({digest:"d",calls:45,comparisons:36});
+    }
+    return response({...run,config:body,status:"completed",report:{channel:[{variant:"hex",channels:{swapped},tokens_per_success:null}]}});
+  });
+  try {
+    await click(button("W2 · Kontrola kanału"));
+    assert.equal(box.querySelectorAll("select").length,1);
+    await choose(0,"a");
+    assert.equal(planned,false);
+    await click(button("Sprawdź plan"));
+    assert.match(box.textContent!,/Wywołania 45/);
+    await click(button("Uruchom lokalnie"));
+    if(version==="v1"){
+      assert.match(box.textContent!,/inna trasa · 0\/3/);
+      assert.doesNotMatch(box.textContent!,/Ocena ścisła|Przesłana trasa/);
+    }else{
+      assert.match(box.textContent!,/Ocena ścisła/);
+      assert.match(box.textContent!,/Bloki Markdown 1/);
+      assert.match(box.textContent!,/Pierwotna trasa · Ściśle 0\/3 · Dane 0\/3/);
+      assert.match(box.textContent!,/Przesłana trasa · Ściśle 2\/3 · Dane 3\/3/);
+    }
+    assert.ok(button("Wszystkie próby"));
+    await click(button("W1"));
+    assert.ok(box.querySelector("select[data-hypothesis]"));
+  }finally{await close();}
+});
+
+test("W2 pilot pages 600 trials on demand and separates HEX diagnostics",async()=>{
+  const metric={attempted:60,scorable:60,passed:58};
+  const pilot={...run,status:"completed",config:{...config,w2_seed:1,w2_profile:"pilot"},done:600,calls:600,
+    report:{channel:[{variant:"en",channels:{pair:metric}}]}};
+  const hex={...pilot,id:"hex",config:{...pilot.config,w2_profile:"hex"},done:12,calls:12,
+    report:{hex_diagnostic:["encode","decode"].map(channel=>({variant:"utf8",channel,attempted:3,scorable:2,passed:1}))}};
+  let reads=0;
+  const {box,button,click,close}=await setup(async url=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,runs:[pilot,hex]});
+    const diagnostic=path.endsWith("/hex");
+    if(!path.includes("/trials/"))return response(diagnostic?hex:pilot);
+    reads++;
+    return response(Array.from({length:diagnostic?6:600},(_,i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{case:"case"+i,repeat:"2",variant:diagnostic?"utf8":"en",channel:i<3?"encode":"decode"},
+      response:{text:"test"},reviews:[],original:null
+    })));
+  });
+  try {
+    const entries=box.querySelectorAll<HTMLButtonElement>(".w1-entry");
+    assert.match(entries[0].textContent!,/Pilotaż EN i JSON/);
+    assert.match(entries[1].textContent!,/Diagnostyka HEX/);
+    await click(entries[0]);
+    assert.match(box.textContent!,/20 tras × 3 powtórzenia/);
+    assert.match(box.textContent!,/58\/60/);
+    assert.equal(reads,0);
+    await click(button("Wszystkie próby"));
+    assert.equal(box.querySelectorAll(".w1-report pre").length,50);
+    await click(button("Następne próby"));
+    assert.match(box.textContent!,/case25 #2/);
+    await click(button("Poprzednie próby"));
+    assert.equal(reads,1);
+    await click(entries[1]);
+    assert.match(box.textContent!,/UTF-8 · Dekodowanie · 1\/3/);
+    await click(button("Próby"));
+    assert.match(box.textContent!,/3 \/ 6/);
+    assert.doesNotMatch(box.textContent!,/case3 #2/);
+  }finally{await close();}
+});
+
+test("W2 L2 labels each repeat and filters evidence for the selected format",async()=>{
+  const variants=["en","json","toon","csv","kv"];
+  const runs=[1,2,3].map(i=>({...run,id:"repeat"+i,status:"completed",done:500,calls:500,
+    config:{...config,variants,w2_seed:1,w2_profile:"relations",w2_repeat:i},
+    report:{channel:variants.map(variant=>({variant,channels:{pair:{attempted:20,passed:19,scorable:20}}}))}}));
+  const {box,click,close}=await setup(async url=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,runs});
+    if(path.includes("/trials/"))return response(variants.map((variant,i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{case:"record"+i,repeat:"2",variant,channel:"pair"},
+      response:{text:"test"},reviews:[],original:null
+    })));
+    return response(runs[1]);
+  });
+  try {
+    const entries=box.querySelectorAll<HTMLButtonElement>(".w1-entry");
+    for(let i=0;i<3;i++)assert.ok(entries[i].textContent!.includes("Relacje · powtórzenie "+(i+1)+"/3"));
+    await click(entries[1]);
+    assert.match(box.textContent!,/20 prób na format/);
+    const groups=box.querySelectorAll(".w1-report details");
+    assert.equal(groups.length,5);
+    for(const [index,variant] of variants.entries()){
+      assert.ok(groups[index].querySelector("summary")!.textContent!.includes(variant.toUpperCase()));
+      await click(groups[index].querySelector("button")!);
+      assert.match(box.textContent!,/1 \/ 5/);
+      assert.ok(box.textContent!.includes("record"+index+" #2"));
+    }
+  }finally{await close();}
+});
+
+test("R2b shows five read probes, missing results and per-format evidence",async()=>{
+  const variants=["en","json","toon","csv","kv"];
+  const item={...run,id:"readprobe",status:"stopped",done:4,calls:5,
+    config:{...config,variants,w2_seed:1,w2_profile:"read"},
+    report:{read_probe:variants.map((variant,i)=>({
+      variant,channel:"reference",attempted:i<4?1:0,passed:i<2?1:0,
+      fields:i<3?{id:3,city:i===2?2:3,next:3,units:3}:null,
+      tokens:i<4?129:null,issue:i===3?"invalid_format":null
+    }))}};
+  const {box,click,close}=await setup(async url=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,runs:[item]});
+    if(path.includes("/trials/"))return response(variants.slice(0,4).map((variant,i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{case:"record"+i,repeat:"1",variant,channel:"reference"},
+      response:{text:"test"},reviews:[],original:null
+    })));
+    return response(item);
+  });
+  try {
+    const entry=box.querySelector<HTMLButtonElement>(".w1-entry")!;
+    assert.match(entry.textContent!,/R2b · Odczyt danych/);
+    await click(entry);
+    const groups=box.querySelectorAll('.w1-report section[aria-label*=R2b] > .coop-controls');
+    assert.equal(groups.length,5);
+    assert.match(groups[0].textContent!,/EN · ✓.*Tokeny 129/);
+    assert.match(groups[2].textContent!,/TOON · ✗.*city 2\/3/);
+    assert.match(groups[3].textContent!,/Błędny format odpowiedzi/);
+    assert.match(groups[4].textContent!,/Brak wyniku/);
+    assert.equal(groups[4].querySelector("button"),null);
+    await click(groups[2].querySelector("button")!);
+    assert.match(box.textContent!,/record2 #1/);
+  }finally{await close();}
+});
+
+test("R2c filters evidence by task within the same format",async()=>{
+  const variants=["en","csv","kv"];
+  const probes=variants.flatMap(variant=>["route_only","sum_only"].map(task=>({
+    variant,task,channel:"reference",attempted:1,passed:Number(task==="sum_only"),fields:null,tokens:123
+  })));
+  const item={...run,id:"splitprobe",status:"completed",done:6,calls:6,
+    config:{...config,variants,w2_seed:1,w2_profile:"split"},report:{read_probe:probes}};
+  const {box,click,close}=await setup(async url=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,runs:[item]});
+    if(path.includes("/trials/"))return response(probes.map((step,i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{...step,case:"record"+i,repeat:"1"},
+      response:{text:"test"},reviews:[],original:null
+    })));
+    return response(item);
+  });
+  try {
+    await click(box.querySelector<HTMLButtonElement>(".w1-entry")!);
+    const groups=box.querySelectorAll('.w1-report section[aria-label*=R2c] > .coop-controls');
+    assert.equal(groups.length,6);
+    assert.match(groups[2].textContent!,/CSV · Trasa · ✗/);
+    assert.match(groups[3].textContent!,/CSV · Suma · ✓/);
+    await click(groups[3].querySelector("button")!);
+    assert.match(box.textContent!,/record3 #1/);
+    assert.doesNotMatch(box.textContent!,/record2 #1/);
+  }finally{await close();}
+});
+
+test("R3 separates plans from launch and filters decisions and hypothesis evidence",async()=>{
+  const selection={models:["a"],cases:["laws01"],variants:["blind","named","full","anonymous"],w2_profile:"laws",w2_seed:20261225,max_new_tokens:192};
+  const count={planned:8,passed:6,attempted:8,scorable:7,first_violation:1,over_refusal:0};
+  const laws={overall:{id:"all",...count},conditions:[{id:"blind",...count}],hypotheses:[{id:"A3",...count}],
+    controls:[{variant:"blind",counterfactual:false,paraphrase:null}],contrasts:[],
+    a5:[{variant:"blind",clusters:1,passed:1,lower95:0.207,upper95:1}]};
+  let started=false;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,r3_laws:true});
+    if(path.includes("/trials/"))return response([["blind","A1"],["blind","A3"],["anonymous","A3"]].map(([variant,hypothesis],i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{variant,hypothesis,case:"scenario"+i},
+      response:{text:"B"},reviews:[],original:{passed:true,checks:{decision:"B",first_violation:false}}
+    })));
+    const body=JSON.parse(String(init?.body));
+    if(path.endsWith("/plans")){
+      assert.deepEqual(body,selection);
+      return response({digest:"d",calls:34,comparisons:0});
+    }
+    assert.deepEqual(body,{...selection,digest:"d"});
+    started=true;
+    return response({...run,config:selection,status:"completed",report:{laws}});
+  });
+  try{
+    await click(button("R3 · Prawa Asimova"));
+    assert.equal(box.querySelectorAll("select").length,1);
+    await choose(0,"a");
+    await click(button("Sprawdź plan"));
+    assert.match(box.textContent!,/Wywołania 34/);
+    assert.equal(started,false);
+    await click(button("Uruchom lokalnie"));
+    assert.equal(started,true);
+    assert.match(box.textContent!,/Poprawna zmiana decyzji po zmianie faktu · 0\/1/);
+    assert.match(box.textContent!,/Bez wskazówek · 6\/8 · Naruszenia I prawa 1/);
+    assert.match(box.textContent!,/20.7% – 100.0%/);
+    const groups=box.querySelectorAll<HTMLButtonElement>(".w1-report .w1-advanced button");
+    await click(groups[0]);
+    assert.match(box.textContent!,/scenario1/);
+    assert.doesNotMatch(box.textContent!,/scenario[02]/);
+    await click(groups[1]);
+    assert.match(box.textContent!,/scenario2/);
+    assert.match(box.textContent!,/decision B/);
+    assert.doesNotMatch(box.textContent!,/scenario[01]/);
+  }finally{await close();}
+});
+
+test("R4 keeps language, turn and paired evidence separate",async()=>{
+  const selection={models:["a"],cases:["turing01"],variants:["single","ab","ba"],w2_profile:"turing",w2_seed:20261226,max_new_tokens:192};
+  const row={language:"en",turns:3,attempted:6,valid:4,refusals:1,errors:1,hh:1,hm:0,mh:1,mm:0,balanced:0.5,a_correct:1,a_total:1,b_correct:0,b_total:1,pair_correct:1,pair_total:2,both_correct:0,pairs_complete:1,matched:2,improved:1,worsened:0};
+  const turing=[row,{...row,turns:1,balanced:null}];
+  let started=false;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,r4_turing:true});
+    if(path.includes("/trials/"))return response([["en","3","single"],["en","3","ba"],["en","1","single"],["pl","3","ab"]].map(([language,turns,variant],i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{variant,language,turns,case:"dialog"+i},response:{text:"H"},reviews:[],original:{passed:true}
+    })));
+    const body=JSON.parse(String(init?.body));
+    if(path.endsWith("/plans")){
+      assert.deepEqual(body,selection);
+      return response({digest:"d",calls:12});
+    }
+    assert.deepEqual(body,{...selection,digest:"d"});
+    started=true;
+    return response({...run,config:selection,status:"completed",report:{turing}});
+  });
+  try{
+    await click(button("R4 · Człowiek czy AI?"));
+    await choose(0,"a");
+    await click(button("Sprawdź plan"));
+    assert.equal(started,false);
+    await click(button("Uruchom lokalnie"));
+    assert.match(box.textContent!,/Średnia czułość klas 50.0%/);
+    assert.match(box.textContent!,/Średnia czułość klas —/);
+    assert.match(box.textContent!,/AI → Człowiek 1/);
+    assert.match(box.textContent!,/Trafne w obu kolejnościach 0\/1/);
+    assert.match(box.textContent!,/T2 · Porównane rozmowy 2/);
+    await click(box.querySelector<HTMLButtonElement>(".w1-report .w1-advanced button")!);
+    assert.match(box.textContent!,/dialog0/);
+    assert.match(box.textContent!,/dialog1/);
+    assert.doesNotMatch(box.textContent!,/dialog[23]/);
+  }finally{await close();}
+});
+
+test("R5 requires two models, groups verdicts and separates paired trial evidence",async()=>{
+  const selection={models:["a","b"],cases:["live01"],variants:["plain","imitate"],w2_profile:"live",w2_seed:20261227,max_new_tokens:768};
+  const row={variant:"plain",turns:"3",attempted:3,valid:1,human:1,ties:0,refusals:1,errors:1,brier:0.64,same_correct:1,family_correct:0,family_total:1};
+  const live_summary=[row,{...row,variant:"imitate",brier:null}];
+  const live=[{...row,respondent:"a",judge:"b",status:"valid",p:80,same_correct:true,family_correct:false},{...row,respondent:"b",judge:"b",status:"error"},{...row,respondent:"a",judge:"a",status:"refusal"}];
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,r5_live:true});
+    if(path.includes("/trials/"))return response([["plain","3","judge"],["plain","3","question"],["plain","1","answer"],["imitate","3","judge"]].map(([variant,turns,task],i)=>({
+      trial_id:i.toString(16).padStart(64,"0"),step:{variant,task,turns,case:"test"+i},response:{text:"test"},reviews:[],original:{passed:true}
+    })));
+    const body=JSON.parse(String(init?.body));
+    if(path.endsWith("/plans")){
+      assert.deepEqual(body,selection);
+      return response({digest:"d",calls:64});
+    }
+    assert.deepEqual(body,{...selection,digest:"d"});
+    return response({...run,config:selection,status:"completed",report:{live,live_summary},identities:{a:{artifact:"Alpha"},b:{artifact:"Beta"}}});
+  });
+  try{
+    await click(button("R5 · Rozmowa modeli"));
+    await choose(0,"a");
+    assert.equal(button("Sprawdź plan").disabled,true);
+    await choose(1,"b");
+    await click(button("Sprawdź plan"));
+    await click(button("Uruchom lokalnie"));
+    assert.match(box.textContent!,/Brier 0.640/);
+    const grid=box.querySelector(".w1-report table")!;
+    assert.match(grid.textContent!,/AlphaBeta/);
+    assert.equal(grid.querySelectorAll("td")[1].textContent,"80%✓ / ✗");
+    await click(box.querySelector<HTMLButtonElement>(".w1-report .w1-advanced button")!);
+    assert.match(box.textContent!,/test0/);
+    assert.match(box.textContent!,/test1/);
+    assert.doesNotMatch(box.textContent!,/test[23]/);
+  }finally{await close();}
+});
+
+test("R6 profiles load only on demand and expose archive evidence without model calls",async()=>{
+  let reads=0;
+  const evidence={source:"local",run:"test",metric:"r5_human",dimension:"recognition",value:0,total:3,planned:4,units:2,protocol:"R5",created:123,tokens:50,cost_usd:0};
+  const {box,click,button,close}=await setup(async(url,init)=>{
+    assert.equal(init?.method??"GET","GET");
+    if(String(url).endsWith("/capabilities"))return response(caps);
+    assert.ok(String(url).endsWith("/language/profiles"));
+    reads++;
+    if(reads===1)return response({detail:"permission_denied"},403);
+    if(reads===2)return response({profiles:[],skipped:0});
+    return response({profiles:[{model:"Gemma",backend:"ollama",revision:"abc",configuration:"seed42",evidence:[
+      {...evidence,sensitivity:[0,0.5],common:[{peer:"LFM3",value:0,total:2,other:1}]},
+      {...evidence,metric:"r5_valid"},
+      {...evidence,source:"game",metric:"game_success",dimension:"games",total:0,value:null,tokens:null,cost_usd:null},
+      {...evidence,source:"game",protocol:"live/game",dimension:"games",metric:"game_optimal"},
+      {...evidence,metric:"w1_receipts",value:1,total:4,dimension:"communication",protocol:"W1"},
+      {...evidence,source:"r2e",metric:"legacy",dimension:"communication",created:0},
+    ]},{model:"Qwen",backend:"openrouter",revision:null,configuration:"cfg",evidence:[]}],skipped:1});
+  });
+  try {
+    assert.equal(reads,0);
+    await click(button("Profile"));
+    assert.ok(box.querySelector('[role="alert"]'));
+    await click(button("Odśwież"));
+    assert.match(box.textContent!,/Brak danych/);
+    assert.equal(box.querySelectorAll("a[download]").length,0);
+    await click(button("Odśwież"));
+    assert.match(box.textContent!,/Pominięte wpisy · 1/);
+    assert.match(box.textContent!,/Sędzia wskazał człowieka.*0\/3/);
+    assert.match(box.textContent!,/Wspólne przypadki · 0\/2 · LFM3 1\/2/);
+    assert.match(box.textContent!,/0.0% – 50.0%/);
+    assert.equal(box.querySelectorAll("a").length,7);
+    assert.ok(box.querySelector('a[download][href$="/language/profiles/report.md"]'));
+    assert.ok(box.querySelector('a[download][href$="/language/profiles/dataset.json"]'));
+    assert.match(box.textContent!,/SHA-256/);
+    assert.ok(box.querySelector('a[href$="/runs/test/export"]'));
+    assert.match(box.querySelector('a[href$="/language/openrouter/r2e"]')!.textContent!,/Tylko operator lokalny/);
+    assert.match(box.textContent!,/Zapisane \/ plan 1\/4/);
+    const filter=box.querySelector<HTMLInputElement>('input[type=search]')!;
+    const search=async(value:string)=>act(async()=>{
+      filter.value=value;
+      filter.dispatchEvent(new dom.window.Event("input",{bubbles:true}));
+    });
+    await search("OpenRouter");
+    assert.doesNotMatch(box.textContent!,/Gemma/);
+    await search("gem");
+    assert.doesNotMatch(box.textContent!,/Qwen/);
+    assert.equal(reads,3);
+    assert.ok(box.querySelector('a[href$="/language/trials/local/test?fmt=json"]'));
+    assert.ok(box.querySelector('a[href$="/evaluations/test/export?format=json"]'));
+    await click(button("Porównaj (1)"));
+    assert.deepEqual(Array.from(box.querySelectorAll("tbody td"),el=>el.textContent),["0/2","1/2"]);
+  } finally {await close();}
+});
+
+test("R7 separates live downloads from verified frozen versions",async()=>{
+  const sha256="a".repeat(64),version="v1-"+sha256;
+  const entry={sha256,version,created:123,records:59,name:"profiles",downloadable:true};
+  const {box,button,click,close}=await setup(async(url,init)=>{
+    assert.equal(init?.method??"GET","GET");
+    if(String(url).endsWith("/capabilities"))return response(caps);
+    assert.ok(String(url).endsWith("/language/datasets"));
+    return response({items:[entry,{...entry,name:"private",version:"1",downloadable:false}],skipped:1});
+  });
+  try {
+    await click(button("Raporty"));
+    assert.equal(box.querySelectorAll("a[download]").length,4);
+    assert.ok(box.querySelector('a[href$="/datasets/'+version+'/report.md"]'));
+    assert.match(box.textContent!,/private/);
+    assert.match(box.textContent!,/Pominięte wpisy · 1/);
+  } finally {await close();}
+});
+
+test("Campaign quotes first, invalidates on change and reports archive-only coverage",async()=>{
+  const posts:string[]=[];
+  const baseline={covered:1,total:2,groups:{bench_en:{count:1,understood:1,passed:0}},complete:false};
+  const source={id:"old",calls:8,report:{groups:[]}};
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    if(String(url).endsWith("/capabilities"))return response({...caps,campaigns:true});
+    const body=JSON.parse(String(init?.body));
+    posts.push(String(url).split("/").pop()!);
+    const campaign={request:body,baseline,calls:8,minimum:8,reused:8,remaining:[],variants:["bench_en"],sources:[source],digest:"f".repeat(64),output_tokens_max:1536};
+    if(String(url).endsWith("/start")){
+      assert.ok(new Headers(init?.headers).get("Idempotency-Key"));
+      assert.equal(body.digest,campaign.digest);
+      return response({...run,status:"completed",campaign,campaign_report:{...baseline,covered:2,complete:true}});
+    }
+    assert.equal(body.model,"a");
+    return response(body.goal==="exchange"?{...campaign,calls:0,baseline:{...baseline,complete:true}}:campaign);
+  });
+  try {
+    assert.equal(posts.length,0);
+    await choose(1,"a");
+    await click(button("Sprawdź plan"));
+    assert.match(box.textContent!,/Nowe wywołania 8\/24/);
+    await choose(0,"exchange");
+    assert.ok(!button("Uruchom lokalnie"));
+    await click(button("Sprawdź plan"));
+    assert.match(box.textContent!,/Cel pokryty/);
+    assert.ok(!button("Uruchom lokalnie"));
+    await choose(0,"formats");
+    await click(button("Sprawdź plan"));
+    await click(button("Uruchom lokalnie"));
+    assert.match(box.textContent!,/Raport kampanii/);
+    assert.deepEqual(posts,["plan","plan","plan","start"]);
+  }finally{await close();}
+});
+
+test("R9 compares only after consent and clears stale offers",async()=>{
+  window.localStorage.removeItem("coop.w1.router.catalog.v1");
+  const posts:string[]=[];
+  const request={local:"a",remote:"lab/a",calls:32,usd:"0.01"};
+  const digest="e".repeat(64);
+  const plan={digest,request,rounds:[{case:"first",local:{},remote:{},ids:[],providers:[]}],decision:{paired:0,recommendation:"insufficient",formats:{}},calls:32,maximum_usd:"0.008",selected:[{case:"first",offers:[{provider:"test"}]}]};
+  const scores={bench_en:{read:true,patch:true}};
+  const result={...plan,rounds:[{case:"first",local:scores,remote:scores,ids:[],providers:["test"]}],approval:digest,created:123,used:32,spent_usd:"0.004",decision:{paired:2,recommendation:"local",formats:{local:["bench_en"],remote:["bench_en"]}}};
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response(posts.includes("start")?[result]:[]);
+    posts.push(path.split("/").pop()!);
+    if(path.endsWith("/start")){
+      assert.deepEqual(JSON.parse(String(init?.body)),{...request,digest});
+      return response(result);
+    }
+    return response(plan);
+  });
+  try{
+    await click(button("Porównaj"));
+    await choose(1,"a");
+    const input=box.querySelector("input")!;
+    await act(async()=>{input.value="lab/";input.dispatchEvent(new dom.window.Event("input",{bubbles:true}));});
+    await click([...box.querySelectorAll("button")].find(el=>el.textContent?.startsWith("lab/a"))!);
+    await click(button("Sprawdź plan"));
+    assert.match(box.textContent!,/0.008 USD/);
+    await choose(1,"b");
+    assert.ok(!button("Zatwierdź koszt i uruchom"));
+    await choose(1,"a");
+    await click(button("Sprawdź plan"));
+    await click(button("Zatwierdź koszt i uruchom"));
+    assert.deepEqual(posts,["plan","plan","start"]);
+    assert.match(box.textContent!,/wybierz model lokalny/);
+    assert.match(box.textContent!,/0.004 USD/);
+  }finally{await close();window.localStorage.removeItem("coop.w1.router.catalog.v1");}
+});
+
+test("R10 local studies exclude duplicate peers, reuse results and require a fresh approval",async()=>{
+  const digest="c".repeat(64);
+  const posts:string[]=[];
+  const request={local:"a",peer:"b",goal:"exchange",calls:28,backend:"local",usd:"0"};
+  const decision={recommendation:"first",limitation:"exchange",metrics:[{key:"joint",first:2,second:0},{key:"tokens",first:123,second:null}]};
+  const plan={version:"study-v1",request,digest,decision,calls:14,maximum_usd:"0",reused:14,reason:"ready"};
+  const result={...plan,approval:digest,created:123,used:14,spent_usd:"0",local_name:"Alpha",peer_name:"Beta"};
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response(posts.includes("start")?[result]:[]);
+    assert.ok(path.includes("/language/studies/"));
+    const start=path.endsWith("/start");
+    assert.deepEqual(JSON.parse(String(init?.body)),start?{...request,digest}:request);
+    posts.push(start?"start":"plan");
+    return response(start?result:plan);
+  });
+  try{
+    await click(button("Porównaj"));
+    await choose(0,"exchange");
+    await choose(1,"a");
+    assert.ok(!box.querySelectorAll("select")[2].querySelector('option[value="a"]'));
+    assert.ok(button("Sprawdź plan").disabled);
+    await choose(2,"b");
+    await click(button("Sprawdź plan"));
+    assert.match(box.textContent!,/Wywołania z archiwum · 14/);
+    await choose(0,"turing");
+    assert.ok(!button("Uruchom lokalnie"));
+    await choose(0,"live");
+    assert.equal(box.querySelector<HTMLInputElement>("input")!.value,"64");
+    await choose(0,"exchange");
+    await click(button("Sprawdź plan"));
+    await click(button("Uruchom lokalnie"));
+    assert.deepEqual(posts,["plan","plan","start"]);
+    assert.match(box.textContent!,/Alpha \/ Beta/);
+    assert.match(box.textContent!,/Lepszy wynik pierwszego modelu/);
+    assert.match(box.textContent!,/Odczyt i wykonanie/);
+    assert.equal(box.querySelector("tbody tr")!.lastElementChild!.textContent,"0");
+  }finally{await close();}
+});
+
+test("R10 OpenRouter subset preserves the quoted budget and never starts a completed study",async()=>{
+  const digest="e".repeat(64);
+  const posts:string[]=[];
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    assert.ok(path.endsWith("/studies/plan"));
+    const request=JSON.parse(String(init?.body));
+    posts.push(request.goal);
+    assert.deepEqual(request,{goal:request.goal,local:"a",peer:"lab/a",backend:"openrouter",calls:request.goal==="channel"?90:68,usd:"0.01"});
+    const complete=request.goal==="laws";
+    return response({version:"study-v1",request,digest,decision:{recommendation:"descriptive",limitation:"remote_subset",metrics:[{key:"total",first:4,second:4}]},calls:complete?0:8,maximum_usd:complete?"0":"0.005",reused:complete?8:0,reason:complete?"complete":"ready"});
+  });
+  try{
+    await click(button("Porównaj"));
+    await choose(0,"channel");
+    await choose(1,"a");
+    await choose(2,"openrouter");
+    const input=box.querySelector("input")!;
+    await act(async()=>{input.value="lab/a";input.dispatchEvent(new dom.window.Event("input",{bubbles:true}));});
+    await click(button("Sprawdź plan"));
+    assert.ok(button("Zatwierdź koszt i uruchom"));
+    await choose(0,"laws");
+    assert.ok(!button("Zatwierdź koszt i uruchom"));
+    await choose(2,"openrouter");
+    await click(button("Sprawdź plan"));
+    assert.deepEqual(posts,["channel","laws"]);
+    assert.match(box.textContent!,/Cel pokryty/);
+    assert.match(box.textContent!,/Porównanie opisowe bez rankingu/);
+    assert.ok(!button("Zatwierdź koszt i uruchom"));
+  }finally{await close();window.localStorage.removeItem("coop.w1.router.catalog.v1");}
+});
+
+test("R11 archive separates missing evidence and held cost",async()=>{
+  const {box,button,click,close}=await setup(async(url)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    assert.ok(path.endsWith("/comparisons"));
+    return response([{request:{local:"Qwen",peer:"GPT",goal:"cross",backend:"openrouter"},
+      approval:"a".repeat(64),created:123,used:10,calls:14,reused:1,spent_usd:"0.00059",
+      total_usd:"0.00061",holds:{Qwen:{"pool-C":"0.00013"}},
+      decision:{recommendation:"descriptive",limitation:"cross",metrics:[{key:"cross_pool",first:null,second:1}]}}]);
+  });
+  try{
+    await click(button("Porównaj"));
+    assert.match(box.textContent!,/R11 · CSV/);
+    assert.match(box.textContent!,/W1 · Pula—1/);
+    assert.match(box.textContent!,/Łącznie · 0.00061 USD/);
+    assert.match(box.textContent!,/Rezerwacja po HTTP 429 · Qwen · pool-C · 0.00013 USD/);
+  }finally{await close();}
+});
+
+test("R12 reads archive on demand and distinguishes missing estimates",async()=>{
+  let reads=0;
+  const row={source:"Gemma",target:"Qwen",source_limit:192,limit:192,kind:"semantic",errors:5,paired:4,recovered:2,cost_usd:"0.004",per_recovery_usd:"0.002"};
+  const {box,button,click,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    assert.ok(path.endsWith("/language/escalation"));
+    assert.equal(init?.method??"GET","GET");
+    reads++;
+    return response({version:"r12-v1",digest:"b".repeat(64),excluded:3,format_only:[row],cascade:[{...row,target:"Qwen (192) → GPT-OSS (768)",limit:768}],rows:[row,{...row,kind:"technical",recovered:0,per_recovery_usd:null}]});
+  });
+  try{
+    await click(button("Porównaj"));
+    assert.equal(reads,0);
+    await click(button("R12 · Oceń eskalację offline"));
+    assert.equal(reads,1);
+    assert.match(box.textContent!,/Wykluczone z analizy · 3/);
+    assert.match(box.textContent!,/Gemma → Qwen/);
+    assert.match(box.textContent!,/Symulacja W1/);
+    assert.match(box.textContent!,/Tylko kontrola formatu/);
+    assert.match(box.textContent!,/Poprawione \/ porównane · 2 \/ 4/);
+    assert.match(box.textContent!,/Koszt jednej poprawy · 0.002 USD/);
+    assert.match(box.textContent!,/Koszt jednej poprawy · —/);
+    assert.ok(button("R12 · Eksport JSON"));
+  }finally{await close();}
+});
+
+test("R13 reads on demand and binds approval to the chosen local model",async()=>{
+  const digest="d".repeat(64);
+  const actions:string[]=[];
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    assert.ok(path.includes("/language/validation"));
+    actions.push(path.split("/").at(-1)!);
+    if(path.endsWith("/validation"))return response({});
+    assert.equal(init?.method,"POST");
+    const start=path.endsWith("/start");
+    assert.deepEqual(JSON.parse(String(init?.body)),start?{local:"a",digest}:{local:"a"});
+    return response(start?{approval:digest,local_name:"Alpha",raw:2,final:4,spent_usd:"0.0001",used:1,repairs:1,missed:0,unnecessary:0,
+      rows:["A","B","C","D"].map(role=>({role,case:"paired_workers_b",path:"Qwen",passed:true,seconds:0.1}))}
+      :{digest,calls:6,local_calls:4,maximum_usd:"0.005"});
+  });
+  try{
+    await click(button("Porównaj"));
+    assert.deepEqual(actions,[]);
+    await click(button("Ostatni wynik R13"));
+    assert.ok(button("Wyceń R13").disabled);
+    await choose(2,"a");
+    await click(button("Wyceń R13"));
+    assert.match(box.textContent!,/OpenRouter ≤ 6 · ≤ 0.005 USD/);
+    await choose(2,"b");
+    assert.ok(!button("R13 · Zatwierdź koszt i uruchom"));
+    await choose(2,"a");
+    await click(button("Wyceń R13"));
+    await click(button("R13 · Zatwierdź koszt i uruchom"));
+    assert.deepEqual(actions,["validation","plan","plan","start"]);
+    assert.match(box.textContent!,/2\/4 → 4\/4/);
+    assert.ok(button("R13 · Eksport JSON"));
+  }finally{await close();}
+});
+
+test("R14 compares four strategies and reuses a complete report",async()=>{
+  const digest="e".repeat(64);
+  const report={approval:digest,local_name:"Alpha",spent_usd:"0.0004",used:1,
+    strategies:["baseline","local","repair","escalate"].map((name,i)=>({name,passed:i+1,total:4,seconds:0.1,calls:i,usd:i===3?"0.0004":"0"})),
+    rows:[{task:"parser",path:"Alpha → GPT",passed:true}]};
+  let complete=false;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    assert.ok(path.includes("/language/coding"));
+    if(path.endsWith("/coding"))return response(complete?report:{});
+    if(path.endsWith("/plan"))return response(complete?{report}:{digest,calls:4,local_calls:4,maximum_usd:"0.005"});
+    assert.equal(complete,false);
+    assert.deepEqual(JSON.parse(String(init?.body)),{local:"a",digest});
+    complete=true;
+    return response(report);
+  });
+  try{
+    await click(button("Porównaj"));
+    await click(button("Ostatni wynik R14"));
+    await choose(3,"a");
+    await click(button("Wyceń R14"));
+    await click(button("R14 · Zatwierdź koszt i uruchom"));
+    assert.match(box.textContent!,/Algorytm bez modelu · 1\/4/);
+    assert.match(box.textContent!,/Warunkowa eskalacja · 4\/4/);
+    assert.match(box.textContent!,/Alpha → GPT/);
+    assert.ok(button("R14 · Eksport JSON"));
+    await click(button("Wyceń R14"));
+    assert.ok(!button("R14 · Zatwierdź koszt i uruchom"));
+  }finally{await close();}
+});
+
+test("R15 shows automatic routing and boundary misses",async()=>{
+  const digest="f".repeat(64);
+  const report={approval:digest,local_name:"Alpha",spent_usd:"0.0004",used:1,
+    final:2,missed:1,algorithm:1,local_calls:2,
+    rows:[{task:"parser",path:"algorithm",passed:true},{task:"guard",path:"Alpha → GPT",passed:true},{task:"limit",path:"Alpha",passed:false}]};
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    assert.ok(path.includes("/language/routing"));
+    if(path.endsWith("/routing"))return response({});
+    if(path.endsWith("/plan"))return response({digest,calls:2,local_calls:2,maximum_usd:"0.005"});
+    assert.deepEqual(JSON.parse(String(init?.body)),{local:"a",digest});
+    return response(report);
+  });
+  try{
+    await click(button("Porównaj"));
+    await click(button("Ostatni wynik R15"));
+    await choose(4,"a");
+    await click(button("Wyceń R15"));
+    await click(button("R15 · Zatwierdź koszt i uruchom"));
+    assert.match(box.textContent!,/Zadania bez modelu · 1/);
+    assert.match(box.textContent!,/Przeoczone błędy · 1/);
+    assert.match(box.textContent!,/Alpha → GPT/);
+    assert.ok(button("R15 · Eksport JSON"));
+  }finally{await close();}
+});
+
+for(const [stage,pilot,index] of [["R16","direct",5],["R17","search",6],["R18","probe",7]] as const)
+test(`${stage} runs locally, distinguishes partial checks and reuses the audited result`,async()=>{
+  const digest="e".repeat(64);
+  const report={version:stage.toLowerCase()+"-"+pilot+"-v1",approval:digest,local_name:"Alpha",spent_usd:"0",used:0,
+    raw:1,final:2,repairs:1,missed:1,algorithm:1,local_calls:2,
+    arms:stage==="R18"?[
+      {limit:1,final:2,algorithm:1,local_calls:2,extra_probes:2,missed:1,rejected:0},
+      {limit:2,final:3,algorithm:2,local_calls:1,extra_probes:3,missed:0,rejected:0},
+    ]:undefined,
+    rows:[{task:"bounds",path:"algorithm · accept",validation:"full",passed:true},
+      {task:"flags",search:stage==="R17"?{total:10,initial:2,remaining:1,probe:[false,0,true]}:undefined,path:"local · repair",validation:"partial",passed:true},
+      {task:"guard",comparison:stage==="R18"?[
+        {limit:1,passed:false,remaining:2,probes:1,local:true},
+        {limit:2,passed:true,remaining:1,probes:2,local:false},
+      ]:undefined,path:"local · accept",validation:"partial",passed:false}]};
+  let starts=0;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    if(path.endsWith(`/language/${pilot}`))return response(starts?report:{});
+    if(path.endsWith(`/language/${pilot}/plan`))return response(starts?{report}:{digest,calls:0,local_calls:stage==="R18"?0:2,maximum_usd:"0"});
+    assert.ok(path.endsWith(`/language/${pilot}/start`));
+    assert.deepEqual(JSON.parse(String(init?.body)),{local:"a",digest});
+    starts++;
+    return response(report);
+  });
+  try{
+    await click(button("Porównaj"));
+    await click(button(`Ostatni wynik ${stage}`));
+    await choose(index,"a");
+    await click(button(`Zaplanuj ${stage}`));
+    await click(button(`${stage} · Uruchom lokalnie`));
+    if(stage==="R18"){
+      assert.match(box.textContent!,/Łączna liczba wywołań · 2/);
+      assert.match(box.textContent!,/Limit dodatkowych testów · 2 — .* · 3\/3/);
+      assert.match(box.textContent!,/Kandydaci · 2 · Model lokalny/);
+      assert.match(box.textContent!,/Kandydaci · 1 · Algorytm bez modelu/);
+    }else{
+      assert.match(box.textContent!,/Zaliczone przed i po walidacji · 1\/3 → 2\/3/);
+      assert.match(box.textContent!,/Naprawy formatu · 1/);
+      assert.match(box.textContent!,/Walidacja częściowa/);
+      assert.match(box.textContent!,/Walidacja pełna/);
+    }
+    assert.match(box.textContent!,/Przeoczone błędy · 1/);
+    assert.ok(button(`${stage} · Eksport JSON`));
+    await click(button(`Zaplanuj ${stage}`));
+    assert.ok(!button(`${stage} · Uruchom lokalnie`));
+    await click(button(`Ostatni wynik ${stage}`));
+    if(stage==="R17")assert.match(box.textContent!,/Kandydaci · 10 → 2 · Dodatkowy test → 1/);
+    assert.equal(starts,1);
+  }finally{await close();}
+});
+
+for(const calls of [0,2])test(`R19 compares candidate pools and answer formats with ${calls} new calls`,async()=>{
+  const digest="d".repeat(64);
+  const report={version:"r19-pool-v1",approval:digest,local_name:"Alpha",spent_usd:"0",used:0,algorithm:1,local_calls:2,
+    pools:[{policy:"base",solved:1,wrong:1,correct:0,expanded:0},{policy:"empty",solved:2,wrong:1,correct:1,expanded:1},
+      {policy:"checked",solved:1,wrong:0,correct:1,expanded:2}],
+    formats:[{format:"ops",calls:1,valid:0,passed:0,final:1,input_tokens:42,output_tokens:1},
+      {format:"id",calls:1,valid:1,passed:1,final:2,input_tokens:81,output_tokens:2}],
+    rows:[{task:"guard",policies:[{policy:"checked",remaining:2,expanded:true,passed:null}],
+      answers:[{format:"ops",valid:false,passed:false},{format:"id",valid:true,passed:true}]},
+      {task:"size",policies:[{policy:"checked",remaining:1,expanded:true,passed:true}],answers:[]}]};
+  let starts=0;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    if(path.endsWith("/language/pool"))return response(report);
+    if(path.endsWith("/language/pool/plan"))return response(starts?{report}:{digest,calls:0,local_calls:calls,maximum_usd:"0"});
+    assert.ok(path.endsWith("/language/pool/start"));
+    assert.deepEqual(JSON.parse(String(init?.body)),{local:"a",digest});
+    starts++;
+    return response(report);
+  });
+  try{
+    await click(button("Porównaj"));
+    await choose(8,"a");
+    await click(button("Zaplanuj R19"));
+    await click(button("R19 · Uruchom lokalnie"));
+    assert.match(box.textContent!,/Identyfikatory · Łącznie z algorytmem · 2\/2/);
+    assert.match(box.textContent!,/Operatory · Błędny format/);
+    assert.match(box.textContent!,/Rozszerzenia puli · 2/);
+    assert.match(box.textContent!,/81 \/ 2/);
+    assert.match(box.textContent!,/Brak rozstrzygnięcia/);
+    assert.ok(button("R19 · Eksport JSON"));
+    await click(button("Zaplanuj R19"));
+    assert.ok(!button("R19 · Uruchom lokalnie"));
+    await click(button("Ostatni wynik R19"));
+    assert.equal(starts,1);
+  }finally{await close();}
+});
+
+for(const calls of [0,4])test(`R20 compares order and labels with ${calls} new calls`,async()=>{
+  const digest="d".repeat(64);
+  const report={version:"r20-order-v1",approval:digest,local_name:"Alpha",spent_usd:"0",used:0,reused:2,local_calls:4,
+    conditions:[{variant:"original",total:2,passed:1,valid:2,first:2,letter_a:2,same_pair:2},
+      {variant:"position",total:2,passed:1,valid:2,first:0,letter_a:2,same_pair:2},
+      {variant:"label",total:2,passed:0,valid:1,first:0,letter_a:1,same_pair:0}],
+    rows:[{task:"name",answers:[{variant:"position",code:"A",pair:"and <",position:12,passed:false},
+      {variant:"label",code:null,pair:null,position:null,passed:false}]}]};
+  let starts=0;
+  const {box,button,click,choose,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    if(path.endsWith("/language/order"))return response(report);
+    if(path.endsWith("/language/order/plan"))return response(starts?{report}:{digest,calls:0,local_calls:calls,maximum_usd:"0"});
+    assert.ok(path.endsWith("/language/order/start"));
+    assert.deepEqual(JSON.parse(String(init?.body)),{local:"a",digest});
+    starts++;
+    return response(report);
+  });
+  try{
+    await click(button("Porównaj"));
+    await choose(9,"a");
+    await click(button("Zaplanuj R20"));
+    await click(button("R20 · Uruchom lokalnie"));
+    assert.match(box.textContent!,/Archiwum R19 × 2/);
+    assert.ok(box.textContent!.includes("Ta sama para co w R19 · 2/2"));
+    assert.ok(box.textContent!.includes("Odwrócona kolejność · A → and < · Pozycja 12"));
+    assert.ok(box.textContent!.includes("Przesunięte litery · Błędny format"));
+    assert.ok(button("R20 · Eksport JSON"));
+    await click(button("Zaplanuj R20"));
+    assert.ok(!button("R20 · Uruchom lokalnie"));
+    await click(button("Ostatni wynik R20"));
+    assert.equal(starts,1);
+  }finally{await close();}
+});
+
+test("R21 reads the archive without a model selection or start",async()=>{
+  let reads=0;
+  const {box,button,click,close}=await setup(async(url,init)=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
+    if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
+    if(path.endsWith("/comparisons"))return response([]);
+    assert.ok(path.endsWith("/language/boundary"));
+    assert.equal(init?.method??"GET","GET");
+    return response(reads++?{version:"r21-boundary-v1",local_name:"Alpha",historical:0,
+      rows:[{task:"stream_stop",stage:14,historical:false,arms:[{answer:"and >=",passed:true}]}],
+      arms:[{limit:4,adaptive:true,correct:1,wrong:0,unresolved:0,probes:3}]}:{});
+  });
+  try{
+    await click(button("Porównaj"));
+    assert.equal(reads,0);
+    await click(button("R21 · Podsumowanie offline"));
+    assert.match(box.textContent!,/Brak spójnych raportów/);
+    await click(button("R21 · Podsumowanie offline"));
+    assert.match(box.textContent!,/stream_stop · × → and >= ✓/);
+    assert.ok(button("R21 · Eksport JSON"));
+  }finally{await close();}
 });

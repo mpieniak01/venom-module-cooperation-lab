@@ -58,15 +58,18 @@ test("workspace has no automatic generation, double start uses one request, SSE 
       assert.ok(box.querySelector(`#${tab.getAttribute("aria-controls")}`));
     }
     assert.ok(box.querySelector(".page-heading")!.compareDocumentPosition(tablist) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
-    assert.equal(box.querySelector('[role="tab"][aria-selected="true"]')?.textContent,"Rozmowa i serie");
+    assert.equal(box.querySelector('[role="tab"][aria-selected="true"] .coop-long')?.textContent,"Rozmowa i serie");
+    assert.equal(box.querySelector('[role="tab"][aria-selected="true"] .coop-short')?.textContent,"Rozmowy");
     assert.equal(box.querySelector(".coop-header h2")?.textContent,"Rozmowa i serie");
     const conversationTab=box.querySelector('[role="tab"][aria-selected="true"]')!;
     await act(async()=>{conversationTab.dispatchEvent(new dom.window.KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));});await settle();
-    assert.equal(box.querySelector('[role="tab"][aria-selected="true"]')?.textContent,"Gry i strategie");
+    assert.equal(box.querySelector('[role="tab"][aria-selected="true"] .coop-long')?.textContent,"Gry i strategie");
+    assert.equal(box.querySelector('[role="tab"][aria-selected="true"] .coop-short')?.textContent,"Gry");
     assert.equal(box.querySelectorAll("h1").length,1);
     const evaluationTab=box.querySelector('[role="tab"][aria-selected="true"]')!;
     await act(async()=>{evaluationTab.dispatchEvent(new dom.window.KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));});await settle();
-    assert.equal(box.querySelector('[role="tab"][aria-selected="true"]')?.textContent,"Rozmowa i serie");
+    assert.equal(box.querySelector('[role="tab"][aria-selected="true"] .coop-long')?.textContent,"Rozmowa i serie");
+    assert.equal(box.querySelector('[role="tab"][aria-selected="true"] .coop-short')?.textContent,"Rozmowy");
     assert.equal(calls.filter((c)=>c.init?.method==="POST").length,0);
     const languageSelect=[...box.querySelectorAll("select")].find(s=>s.parentElement?.textContent?.startsWith("Język rozmowy modeli"))!;
     assert.equal(languageSelect.value,"pl");

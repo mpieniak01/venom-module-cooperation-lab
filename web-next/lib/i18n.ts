@@ -78,7 +78,7 @@ const translations = {
   problemCancelled: ["Próba została anulowana.", "The run was cancelled.", "Der Versuch wurde abgebrochen."],
   problemStarting: ["Cykl życia laboratorium nie został jeszcze uruchomiony.", "The laboratory lifecycle has not started yet.", "Der Lebenszyklus des Labors wurde noch nicht gestartet."],
   title: ["Laboratorium współpracy", "Cooperation Lab", "Kooperationslabor"],
-  description: ["Dwie sesje, jedne wagi. Organizację pracy proponują modele.", "Two sessions, one set of weights. Models propose how to organize their work.", "Zwei Sitzungen, gemeinsame Gewichte. Die Modelle schlagen ihre Arbeitsorganisation vor."],
+  description: ["Rozmowy, gry i badania modeli. Planuj testy i porównuj wyniki z archiwum.", "Plan conversations, games and model studies. Compare archived results.", "Dialoge, Spiele und Modellstudien planen und archivierte Ergebnisse vergleichen."],
   notReady: ["Niegotowe", "Not ready", "Nicht bereit"],
   disabled: ["Moduł wyłączony", "Module disabled", "Modul deaktiviert"],
   unavailable: ["Połączenie niedostępne", "Connection unavailable", "Verbindung nicht verfügbar"],

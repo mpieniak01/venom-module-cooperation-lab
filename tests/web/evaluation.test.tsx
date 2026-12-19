@@ -100,7 +100,8 @@ test("STOP and resume mutate only the selected series and keep the same control 
     return response({evaluations:[snapshot]});
   });
   try {
-    await choose(box,"Historia serii","series-1");
+    assert.equal(select(box,"Historia serii").value,"series-1");
+    assert.deepEqual(posts,[]);
     const stop=findButton(box,"Zatrzymaj serię"),controls=stop.parentElement;
     assert.equal(stop.disabled,false);
     await act(async()=>stop.click());await settle();assert.equal(stop.disabled,true);
@@ -199,6 +200,7 @@ test("terminal series deletes with one click and updates capacity without confir
   });
   try{
     await choose(box,"Historia serii","series-1");assert.match(box.textContent??"",/Zapisane próby i serie: 1\/100/);
+    assert.ok(findButton(box,"Usuń serię").closest(".coop-history"));
     assert.equal(findButton(box,"Usuń serię").disabled,false);
     await act(async()=>{findButton(box,"Usuń serię").click();findButton(box,"Usuń serię").click();});await settle();
     assert.deepEqual(deletes,["/api/v1/cooperation-lab/evaluations/series-1"]);
@@ -218,8 +220,8 @@ test("selecting active Huginn history restores its exact settings and polling ne
     return response({evaluations:[historic]});
   });
   try{
-    assert.equal(select(box,"Model").value,"rwkv7-g1k-2.9b");
-    await choose(box,"Historia serii","series-1");
+    assert.equal(select(box,"Historia serii").value,"series-1");
+    assert.equal(findButton(box,"Zatrzymaj serię").disabled,false);
     assert.equal(select(box,"Model").value,"huginn-0125");assert.equal(select(box,"Kroki Huginn").value,"32");
     assert.equal(select(box,"Pamięć między partiami").value,"carry");assert.equal(select(box,"Notatka po partii").value,"episode_note");
     assert.equal(box.querySelector<HTMLFieldSetElement>("fieldset.coop-settings")?.disabled,true);
@@ -537,4 +539,24 @@ test("refresh invalidates a temporarily rejected preflight and START retries the
   await act(async()=>findButton(box,"Rozpocznij serię").click());await settle();
   assert.equal(checks,2);assert.equal(starts,1);
  }finally{await close();}
+});
+
+
+test("refresh preserves a deliberate history selection even if a new series is running",async()=>{
+  const past={...saved("completed"),id:"archived"};
+  let fresh=false;
+  const {box,close}=await setup(async url=>{
+    const path=String(url);
+    if(path.endsWith("/capabilities")) return response(caps);
+    if(path.endsWith("/archived")) return response({evaluation:past});
+    return response({evaluations:fresh?[saved(),past]:[past]});
+  });
+  try {
+    assert.equal(select(box,"Historia serii").value,"");
+    await choose(box,"Historia serii","archived");
+    fresh=true;
+    await act(async()=>findButton(box,"Odśwież").click());await settle();
+    assert.equal(select(box,"Historia serii").value,"archived");
+    assert.equal(findButton(box,"Zatrzymaj serię").disabled,true);
+  }finally{await close();}
 });

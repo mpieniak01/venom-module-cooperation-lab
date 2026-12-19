@@ -1,11 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureCode, request } from "./api";
-import { evaluationActive, isEvaluationCapabilities, isEvaluationPreflight, isEvaluationSnapshot, type EvaluationCapabilities, type EvaluationPreflight, type EvaluationRequest, type EvaluationSnapshot } from "./evaluation-protocol";
+import { evaluationActive, savedEvaluationRequest, isEvaluationCapabilities, isEvaluationPreflight, isEvaluationSnapshot, type EvaluationCapabilities, type EvaluationPreflight, type EvaluationRequest, type EvaluationSnapshot } from "./evaluation-protocol";
 
 const invalid = () => new Error("invalid_response");
 const code = (error: unknown) => error instanceof Error && error.message === "invalid_response" ? "invalid_response" : failureCode(error);
-export function useEvaluations() {
+export function useEvaluations(restoreDraft: (request: EvaluationRequest) => void) {
   const [capabilities, setCapabilities] = useState<EvaluationCapabilities | null>(null);
   const [evaluations, setEvaluations] = useState<EvaluationSnapshot[]>([]);
   const [selected, setSelected] = useState<EvaluationSnapshot | null>(null);
@@ -38,6 +38,19 @@ export function useEvaluations() {
       if (!isEvaluationCapabilities(caps) || !listing || !Array.isArray(listing.evaluations) || !listing.evaluations.every(isEvaluationSnapshot)) throw invalid();
       if (!alive.current) return;
       setCapabilities(caps); setEvaluations(listing.evaluations); setError("");
+      // Reattach to a live series only before an explicit operator selection.
+      // Poll the existing ID without replaying preflight, START or resume.
+      if (epoch === 0 && selectionEpoch.current === 0) {
+        const current = listing.evaluations.find(item => evaluationActive(item.status));
+        if (current) {
+          selectedId.current = current.id;
+          selectionEpoch.current++;
+          const request = savedEvaluationRequest(current.config);
+          if (request) restoreDraft(request);
+          setSelected(current);
+          return;
+        }
+      }
       const id = selectedId.current;
       if (id) {
         const body = await get<{evaluation:unknown}>(`/evaluations/${encodeURIComponent(id)}`);
@@ -46,7 +59,7 @@ export function useEvaluations() {
       }
     } catch (error) { if (alive.current) setError(code(error)); }
     finally { if (alive.current) setRefreshing(false); }
-  }, [get, update]);
+  }, [get, update, restoreDraft]);
   useEffect(() => { void refresh(); }, [refresh]);
   const active = !!selected && evaluationActive(selected.status);
   const pollingId = selected?.id;

@@ -73,7 +73,7 @@ export async function routerCatalog(signal:AbortSignal):Promise<Catalog>{
   return {models,at};
 }
 
-function prices(m:Model){
+export function prices(m:Model){
   return [m.input_price_per_million,m.output_price_per_million]
     .map(p=>!p?.trim()||!Number.isFinite(Number(p))?"—":"$"+Number(p)).join(" / ");
 }
@@ -151,18 +151,20 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
   const suggestion=findSuggestion(history,attempt,chosen);
   const config=(item?:ResumeCampaign)=>({models:item?.models??chosen.map(m=>m.id),reduced:true,temporary:true});
   const post=(body:unknown)=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const [delay,setDelay]=useState(0);
   const [progress,setProgress]=useState<Result>();
   useEffect(()=>{
     if(!campaign)return;
     const controller=new AbortController();
     const {signal}=controller;
     let timer:number;
+    let misses=0,last=Date.now();
     async function poll(){
       try{
         const data=await request<Result>(base+"/runs/"+campaign,{signal});
-        if(!signal.aborted)setProgress(data);
+        if(!signal.aborted){setProgress(data);misses=0;last=Date.now();setDelay(0);}
       }catch{
-        // A receipt may not exist yet. Only the original POST controls execution.
+        if(!signal.aborted&&++misses>=3)setDelay(Math.max(1,Math.round((Date.now()-last)/1000)));
       }
       if(!signal.aborted)timer=window.setTimeout(poll,3000);
     }
@@ -183,7 +185,7 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
     const id=resume?.campaign_id??("w1-"+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""));
     const approval=resume?{stage:"full",max_requests:plan.max_requests,replace_429:plan.replace_429}
       :{stage:"series",max_requests:plan.requests};
-    setProgress(undefined);setAttempt(id);setCampaign(id);lock(true);onBusy(true);fail("");quote(undefined);
+    setDelay(0);setProgress(undefined);setAttempt(id);setCampaign(id);lock(true);onBusy(true);fail("");quote(undefined);
     try{
       setResult(await request<Result>(base+"/runs/"+id,post({...config(resume),...approval,
         approved_hash:plan.plan_hash,max_usd:plan.max_usd})));
@@ -275,6 +277,7 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
     </>}
     {campaign&&<><output>{stopping?t.stopping:t.running} · {campaign}
       {progress&&<span className="block">{t.receipts} {progress.requests}/{progress.planned} · {t.success} {progress.passed} · {progress.cost_usd} USD</span>}
+      {delay>0&&<span className="block" role="alert">{t.statusDelayed} · {delay} s</span>}
       <small>{t.routerKeepOpen}</small></output>
       <button className="coop-button coop-stop" disabled={stopping} onClick={()=>void stop()}>STOP</button></>}
     {result&&<output>{label(t,result.status)} · {t.receipts} {result.requests}/{result.planned} · {t.success} {result.passed} · {result.cost_usd} USD

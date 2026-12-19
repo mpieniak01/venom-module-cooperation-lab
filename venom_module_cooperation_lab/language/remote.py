@@ -15,11 +15,13 @@ from typing import Any, TypedDict, Unpack
 from ..storage import RECEIPT_FILES
 from . import sender
 from .cases import PAIRED
+from .evidence import decision, versions
 from .manifest import manifest
 from .notation import serialize
 from .protocol import DISCOVERY_H6
 from .references import diagnostic, reference
 from .reports import response_issue
+from .research import freeze, outcome, reached_limit
 
 Record = dict[str, Any]
 Quote = Callable[..., Record]
@@ -219,6 +221,7 @@ def plan_campaign(
     *,
     models: list[str],
     quote: Quote,
+    research: Record | None = None,
     independent: bool = False,
     reduced: bool = False,
     discovery: bool = False,
@@ -256,6 +259,7 @@ def plan_campaign(
             first.append(max(candidates, key=lambda r: sizes[r["prompt_sha256"]]))
     rows = first + [r for r in rows if r not in first]
     result: Record = {
+        "versions": versions(),
         "rows": rows,
         "requests": len(rows),
         "estimated_usd": str(_estimate(rows)),
@@ -269,6 +273,15 @@ def plan_campaign(
         result["reduced"] = True
         # Bind the stop rule to the approved quote. Older archives stay strict.
         result["format_policy"] = FORMAT_POLICY
+    try:
+        result["research"] = freeze(
+            rows,
+            models,
+            research,
+            policy=result.get("format_policy", "remote-first-error-v1"),
+        )
+    except ValueError as exc:
+        raise RemoteError("invalid_research_protocol") from exc
     return {**result, "plan_hash": _digest(result)}
 
 
@@ -286,10 +299,20 @@ def _path(directory: Path, campaign_id: str) -> Path:
 
 
 def _saved(db: sqlite3.Connection) -> dict[str, Record]:
-    return {
+    saved = {
         k: json.loads(v)
         for k, v in db.execute("SELECT id,result FROM calls WHERE result IS NOT NULL")
     }
+    if _has_instructions(db) and any("original" not in r for r in saved.values()):
+        raise RemoteError("language_evidence_incomplete")
+    return saved
+
+
+def _has_instructions(db: sqlite3.Connection) -> bool:
+    return (
+        db.execute("SELECT 1 FROM sqlite_master WHERE name='instructions'").fetchone()
+        is not None
+    )
 
 
 def _total(values: list[int | None]) -> int | None:
@@ -324,17 +347,33 @@ def _summary(rows: list[Record]) -> Record:
 
 
 def _score(row: Record, result: Record) -> Record:
+    original = result.get("original")
+    if original is None:
+        original = _evaluate(row, result)
+    return {
+        **row,
+        **{k: v for k, v in result.items() if k not in ("text", "original")},
+        **original,
+    }
+
+
+def _evaluate(row: Record, result: Record) -> Record:
+    extra: Record = {}
     discovery = row["role"] == "H6"
     if row["role"] == "A":
         checks = sender.grade(row["case"], row["variant"], result["text"])
+        extra["fallback"] = sender.diagnostic(
+            row["case"], row["variant"], result["text"]
+        )
     elif discovery:
         checks = {"received": bool(result["text"].strip())}
+        extra["answer"] = decision(result["text"])
     else:
         case, _ = reference(row["case"], row["variant"])
         grade = case.grade if row["role"] == "B2" else case.interpret
         checks = grade(result["text"])
         if row["experiments"][0].startswith("control_"):
-            row = {**row, "values": diagnostic(case, result["text"], patch=False)}
+            extra["values"] = diagnostic(case, result["text"], patch=False)
     usage = result.get("usage") or {}
     issue = response_issue(
         result["text"],
@@ -346,8 +385,7 @@ def _score(row: Record, result: Record) -> Record:
     if not issue and not discovery and not checks.get("format"):
         issue = "invalid_response_format"
     return {
-        **row,
-        **{k: v for k, v in result.items() if k != "text"},
+        **extra,
         "checks": checks,
         "issue": issue,
         "passed": issue is None and bool(checks) and all(checks.values()),
@@ -370,6 +408,8 @@ def _blocking_issue(plan: Record, rows: list[Record]) -> str | None:
         ):
             return str(issue)
         previous.add(model)
+    if reached_limit(plan, len(rows)):
+        return "research_limit_reached"
     return None
 
 
@@ -483,6 +523,10 @@ def report_campaign(
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='plan'").fetchone():
             raise RemoteError("campaign_not_found")
         plan = json.loads(db.execute("SELECT data FROM plan").fetchone()[0])
+        if evidence and "versions" in plan:
+            plan["instructions"] = dict(
+                db.execute("SELECT digest, content FROM instructions")
+            )
         saved = _saved(db)
         replacement = _replacement(db)
         pending = db.execute("SELECT id FROM calls WHERE result IS NULL").fetchone()
@@ -505,7 +549,24 @@ def report_campaign(
 
     status, issue = _status(plan, rows, pending, failure)
     resumable = _resumable(plan, rows, pending, failure, replacement)
+    study: Record = {}
+    if "research" in plan:
+        study["research"] = plan["research"]
+        study["outcome"] = outcome(
+            plan["research"],
+            rows,
+            completed=status == "completed",
+            done=len(rows),
+            errors=sum(bool(r["issue"]) for r in rows),
+        )
     return dict(
+        **study,
+        **({"versions": plan["versions"]} if "versions" in plan else {}),
+        **(
+            {"instructions": plan["instructions"]}
+            if evidence and "instructions" in plan
+            else {}
+        ),
         campaign_id=campaign_id,
         resumable=resumable,
         models=list(plan["providers"]),
@@ -557,6 +618,24 @@ def _request_id(campaign_id: str, key: str) -> str:
     return _digest([campaign_id, key])[:32]
 
 
+def _unversioned(plan: Record) -> Record:
+    old = {
+        k: v for k, v in plan.items() if k not in ("plan_hash", "versions", "research")
+    }
+    return {**old, "plan_hash": _digest(old)}
+
+
+def _comparable(plan: Record, stored: Record) -> Record:
+    if "research" in stored:
+        return plan
+    if plan["research"]["mode"] != "development":
+        raise RemoteError("campaign_plan_changed")
+    if "versions" not in stored:
+        return _unversioned(plan)
+    prior = {k: v for k, v in plan.items() if k not in ("research", "plan_hash")}
+    return {**prior, "plan_hash": _digest(prior)}
+
+
 def _legacy_hash(plan: Record) -> str:
     return _digest(
         {k: v for k, v in plan.items() if k not in {"format_policy", "plan_hash"}}
@@ -590,7 +669,8 @@ def resume_quote(
     report = report_campaign(directory=directory, campaign_id=campaign)
     if not report["resumable"]:
         raise RemoteError("campaign_not_resumable")
-    if report["plan_hash"] not in (plan["plan_hash"], _legacy_hash(plan)):
+    comparable = _comparable(plan, report)
+    if report["plan_hash"] not in (comparable["plan_hash"], _legacy_hash(comparable)):
         raise RemoteError("campaign_plan_changed")
     saved = {r["key"] for r in report["rows"]}
     missing = [r for r in plan["rows"] if r["key"] not in saved]
@@ -653,7 +733,11 @@ def _replacement(db: sqlite3.Connection) -> tuple[str, str, str] | None:
 
 
 def _persist_plan(
-    db: sqlite3.Connection, plan: Record, stage: str, resume_hash: str | None
+    db: sqlite3.Connection,
+    plan: Record,
+    stage: str,
+    resume_hash: str | None,
+    instructions: dict[str, str],
 ) -> None:
     db.execute("CREATE TABLE IF NOT EXISTS plan(data TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY,result TEXT)")
@@ -662,20 +746,32 @@ def _persist_plan(
         if stage != "pilot":
             raise RemoteError("pilot_required")
         db.execute("INSERT INTO plan VALUES (?)", (json.dumps(plan),))
-    elif json.loads(previous[0]) != plan:
+        db.execute(
+            "CREATE TABLE instructions(digest TEXT PRIMARY KEY, content TEXT NOT NULL)"
+        )
+        db.executemany("INSERT INTO instructions VALUES (?,?)", instructions.items())
+        return
+    stored = json.loads(previous[0])
+    if (
+        "versions" in stored
+        and dict(db.execute("SELECT digest,content FROM instructions")) != instructions
+    ):
+        raise RemoteError("campaign_plan_changed")
+    comparable = _comparable(plan, stored)
+    if stored != comparable:
         # A newly approved full resume may only add the format stop rule.
-        legacy = dict(plan)
+        legacy = dict(comparable)
         policy = legacy.pop("format_policy", None)
         legacy.pop("plan_hash")
-        legacy["plan_hash"] = _legacy_hash(plan)
-        if stage != "full" or not policy or json.loads(previous[0]) != legacy:
+        legacy["plan_hash"] = _legacy_hash(comparable)
+        if "research" in stored or stage != "full" or not policy or stored != legacy:
             raise RemoteError("campaign_plan_changed")
         if not resume_hash:
             raise RemoteError("campaign_not_approved")
         # Preserve the original approval. Any guard below rolls this back.
         db.execute("CREATE TABLE prior_plan(data TEXT NOT NULL)")
         db.execute("INSERT INTO prior_plan VALUES (?)", previous)
-        db.execute("UPDATE plan SET data=?", (json.dumps(plan),))
+        db.execute("UPDATE plan SET data=?", (json.dumps(comparable),))
 
 
 def _check_replacement_budget(
@@ -739,11 +835,12 @@ def _prepare(
     max_usd: str,
     verify: VerifyLimit | None,
     resume_hash: str | None,
+    instructions: dict[str, str],
 ) -> dict[str, Record]:
     with db:
         db.execute("BEGIN IMMEDIATE")
 
-        _persist_plan(db, plan, stage, resume_hash)
+        _persist_plan(db, plan, stage, resume_hash, instructions)
         if replace_429:
             if stage != "full" or not plan.get("reduced") or _replacement(db):
                 raise RemoteError("unresolved_request")
@@ -777,6 +874,7 @@ def _reserve(db: sqlite3.Connection, key: str) -> None:
 
 
 class _RunOptions(TypedDict, total=False):
+    research: Record | None
     approve_series: bool
     verify_limit: VerifyLimit | None
     replace_429: str | None
@@ -792,6 +890,7 @@ class _RunOptions(TypedDict, total=False):
 
 @dataclass(frozen=True, kw_only=True)
 class _Settings:
+    research: Record | None = None
     approve_series: bool = False
     verify_limit: VerifyLimit | None = None
     replace_429: str | None = None
@@ -903,6 +1002,8 @@ async def _execute_row(
     ):
         raise RemoteError("invalid_execution_receipt")
     cost = _usd(result["cost_usd"])
+    if _has_instructions(db):
+        result = {**result, "original": _evaluate(row, result)}
     encoded = json.dumps(result, allow_nan=False)
     space(len(encoded.encode()) + 8192)
     with db:
@@ -935,6 +1036,7 @@ async def run_campaign(
         plan_campaign,
         models=models,
         quote=quote,
+        research=settings.research,
         independent=settings.independent,
         reduced=settings.reduced,
         discovery=settings.discovery,
@@ -953,7 +1055,13 @@ async def run_campaign(
     )
     prompts = _prompts(settings.b1_control, settings.sender_probe, settings.discovery)
     path = _path(directory, campaign_id)
-    space(len(json.dumps(plan).encode()) + 32768)
+    # The approved rows bind these exact texts by their individual hashes.
+    instructions = {
+        r["prompt_sha256"]: prompts[r["prompt_sha256"]] for r in plan["rows"]
+    }
+    if any(_digest(text) != key for key, text in instructions.items()):
+        raise RemoteError("campaign_plan_changed")
+    space(len(json.dumps([plan, instructions]).encode()) + 32768)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if stage == "full" and not path.is_file():
         raise RemoteError("pilot_required")
@@ -968,6 +1076,7 @@ async def run_campaign(
             max_usd,
             settings.verify_limit,
             resume_hash,
+            instructions,
         )
         replacement = _replacement(db)
         scored = [_score(r, saved[r["key"]]) for r in rows if r["key"] in saved]
@@ -984,6 +1093,8 @@ async def run_campaign(
                     db, row, rid, campaign_id, execute, prompts, plan, space
                 )
             )
-            if scored[-1]["issue"] and _blocking_issue(plan, scored):
+            if reached_limit(plan, len(scored)) or (
+                scored[-1]["issue"] and _blocking_issue(plan, scored)
+            ):
                 break
     return report_campaign(directory=directory, campaign_id=campaign_id)

@@ -14,6 +14,8 @@ export class ApiError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
 }
 function timeoutFor(path:string,method?:string){
+  if(path==="/language/comparisons/start"||path==="/language/studies/start")return 3600000;
+  if(path==="/language/comparisons/plan"||path==="/language/studies/plan")return 60000;
   if(path==="/language/openrouter/plans")return 60000;
   if(method==="POST"&&/^\/language\/openrouter\/runs\/[a-zA-Z0-9_-]+$/.test(path))return 3600000;
   return 10000;

@@ -2,6 +2,8 @@
 
 Czy dwie świeże sesje bez wspólnej legendy rozumieją ten sam skrót? Lokalna karta W1 sprawdza istniejące umiejętności modeli Ollama. Nie uczy modeli, nie udostępnia im narzędzi ani nie wysyła danych do OpenRoutera. Nie zmienia ustawień orkiestratora.
 
+[Podsumowanie badań R14–R21 i decyzja technologiczna](R21.md)
+
 ## Obsługa
 
 1. W Laboratorium współpracy otwórz **Język agentów**. Wybierz jeden model dla dwóch niezależnych kontekstów albo dwa modele dla czterech kierunków, w tym dwóch prób na tych samych wagach. Lista uwzględnia dostępność w Lab. Możliwość wykonania próby nie oznacza kwalifikacji modelu do produkcji.
@@ -273,3 +275,153 @@ W archiwum otwórz przerwaną kampanię, wyceń brakujące próby i zatwierdź w
 - W API pod ścieżką `/api/v1/cooperation-lab/language/openrouter` pole `resumable` w historii i szczegółach oznacza możliwość sprawdzenia wznowienia. `POST /plans` przyjmuje `resume_campaign`, te same `models` w tej samej kolejności oraz `temporary=true` i `reduced=true`. Zwraca `remaining_requests`, `remaining_usd`, `max_requests`, `max_usd`, `replace_429` i nowy `plan_hash`. Klient przesyła ten skrót jako `approved_hash` do `POST /runs/{id}` z tym samym identyfikatorem, modelami, flagami, limitami, polem `replace_429` oraz `stage=full`. Serwer ponownie porównuje zestaw zapisanych prób w transakcji.
 
 W katalogu modułu `make check-w1` sprawdza lokalne W1, kontrakty API, symulowane odpowiedzi dostawcy i panel. Testy integracji z biblioteką wykonawczą wymagają jej instalacji i interfejsu izolowanych wywołań hosta. Szczegóły wdrożenia opisuje [izolacja modułu](HOST_ISOLATION.md).
+
+## R1b · wersjonowanie dowodów W1
+
+Po [audycie R1a](R1A_W1_REPLAY.md) nowe serie lokalne i kampanie OpenRouter zapisują w planie pole `versions`. Rewizje instrukcji, oceny i schematu wyników należą do skrótu zatwierdzanego przed startem. Zmiana którejkolwiek rewizji wymaga nowego planu. Definicje są w [evidence.py](../venom_module_cooperation_lab/language/evidence.py). Przy zmianie semantyki trzeba podnieść właściwą wersję. Rewizja identyfikuje reguły, kod pozostaje w historii Git.
+
+- **Lokalnie** — w szczegółach operatora `templates` wiąże ID kroku ze skrótem szablonu. `instructions` zawiera teksty szablonów i rzeczywiście wysłanych instrukcji pod ich skrótami. Klucz dla konkretnego wywołania to `results[id].prompt_sha256`. Dla komunikatu zależnego od odpowiedzi nadawcy szablon zawiera znacznik `<raw>`.
+- **OpenRouter** — nowa kampania zapisuje unikalne instrukcje w tabeli `instructions` w tej samej transakcji co plan. Widok dowodów udostępnia słownik pod tymi samymi skrótami co wiersze planu. Zwykły raport pomija treść instrukcji i odpowiedzi. Koszty i identyfikatory rozliczeń nadal pochodzą z hosta.
+- **Próba** — wynik wywołania i jego `original` są zapisywane razem. W zależności od roli zawierają błąd, sprawdzenia, wynik lub deklarację H6. Nadawca lokalny nie dostaje sztucznej oceny zadania B2. W trybie pojedynczych pól zapisywana jest też ocena każdego pola. Końcowy krok B2 zawiera `comparison` dla całej pary. Zatrzymanie po B1 nie tworzy brakującej oceny B2. W raporcie zdalnym zapisane oceny są prezentowane wprost w wierszach.
+- **Odczyt** — agregaty korzystają z zapisanych ocen. Brak pierwotnego wyniku w nowym zapisie zgłasza `language_evidence_incomplete` w warstwie wykonawczej. Przy wznowieniu sprawdzana jest zgodność instrukcji. Odczyt serii sprzed R1b zachowuje dotychczasowe wyliczanie ocen. Nie ma migracji ani przypisywania im współczesnych wersji.
+
+Obowiązują dotychczasowe limity miejsca i retencja. Pełne instrukcje mogą zawierać komunikat modelu. Dowody należy traktować jak treść odpowiedzi. R1b nie zmienia zasad punktacji W1 ani nie wykonuje ponownej oceny na żądanie.
+
+### Wspólny protokół badawczy W1
+
+[Protokół w1-research-v1](../venom_module_cooperation_lab/language/research.py) obowiązuje dla nowych serii lokalnych i OpenRouter. Przed startem system włącza pole `research` do skrótu planu (`digest` lub `plan_hash`). Zmiana hipotezy, kryterium, podziału danych, modeli albo warunków zatrzymania wymaga nowej wyceny i nowej serii. Lokalne wznowienie odczytuje zatwierdzony plan po ID. Dla OpenRouter przy wycenie, starcie i wznowieniu należy przekazać identyczną definicję badania.
+
+Dotychczasowy panel pomija definicję. Taka seria ma tryb `development` i mierzy, czy 100% zaplanowanych wywołań zakończyło się bez błędu technicznego lub błędu formatu. Nie przypisujemy jej hipotezy po obejrzeniu wyników.
+
+Przykład pola dodawanego do żądania API dla skróconej macierzy OpenRouter (`reduced=true`)
+
+```json
+{
+  "research": {
+    "hypothesis": "JSON zwiększa odsetek poprawnych rozwiązań B2 względem EN o co najmniej 5 p.p.",
+    "baseline": "bench_en",
+    "candidate": "bench_json",
+    "direction": "at_least",
+    "threshold_pp": 5,
+    "min_cases": 2,
+    "development_cases": ["paired_latency_a"],
+    "excluded_cases": []
+  }
+}
+```
+
+- **Zakres** — jedna główna hipoteza na serię. Porównanie wymaga obu wariantów B2 dla tych samych przypadków i par modeli. Samo rozpoznawanie formatów czy sonda H6 pozostają rozwojowe. Lokalnie należy użyć identyfikatorów wariantów z lokalnej macierzy.
+- **Podział** — przypadki rozwojowe i wykluczone pozostają w wykonaniu i kosztach, ale nie wpływają na miarę. Pozostałe tworzą zamrożony zbiór oceny. Powtórzenia i modele nie zwiększają liczby różnych przypadków. Podział obowiązuje w ramach serii. Nie zapewnia zaślepienia ani izolacji danych między seriami.
+- **Kryterium** — dla każdego przypadku wyliczamy różnicę odsetków zaliczonych B2 (kandydat minus baza), następnie średnią z równą wagą przypadków. Wartość w punktach procentowych musi być co najmniej (`at_least`) lub co najwyżej (`at_most`) równa progowi. Plan bez wymaganej liczby przypadków jest odrzucany. Wynik jest opisowy, bez testu istotności.
+- **STOP** — operator może przerwać serię. Lokalnie obowiązuje limit 1800 s na uruchomienie i zatrzymanie po błędzie. OpenRouter zatrzymuje się po błędzie, z wyjątkiem pojedynczego błędu formatu poza pilotem w skróconej macierzy. Dwa kolejne takie błędy tego samego modelu zatrzymują serię. Opcjonalne `research.max_calls` ogranicza liczbę zapisanych wyników wszystkich ról łącznie z pilotem. Domyślnie obejmuje cały plan. Niższy limit celowo kończy serię bez rozstrzygnięcia i blokuje wznowienie (`research_limit_reached`). Wycena nadal obejmuje pełny plan. Osobno obowiązują zgoda na koszt, limity hosta i zasady ponowień po HTTP 429.
+- **Wynik** — `report.outcome` lokalnie i `outcome` w raporcie kampanii zawierają miarę, liczebność, wartość i `criterion_met`. Wartości `true` i `false` oznaczają spełnienie lub niespełnienie kryterium. Pilot częściowy, przerwanie i brak kompletnych par dają `null`. Odczyt starych zapisów nie dodaje protokołu.
+
+## R1c · dowody, ocena offline i eksport
+
+W macierzy H1–H7 wybierz wynik modelu, rozwiń serię i przy przypadku wybierz **Próby**. W archiwum lokalnym i OpenRouter ten sam przycisk filtruje wyniki według wiersza tabeli. **Wszystkie próby** obejmują również nieudane wywołania, zapisane pojedyncze pola i niepełne pary. Dla H6 przejdź bezpośrednio do wszystkich prób serii. Rozwiń próbę, aby sprawdzić instrukcję, odpowiedź, rolę, parametry pomiaru, kryteria i kolejne oceny.
+
+**Oceń ponownie offline** uruchamia bieżący mechanizm oceny na zapisanej odpowiedzi. Każdy zapis ma osobny identyfikator, czas, wersję mechanizmu i wynik. Kolejny zapis tą samą wersją mechanizmu jest osobną rewizją. Oryginał, starsze rewizje, raport i werdykt serii pozostają bez zmian. Telefon korzystający z dostępu LAN może oglądać i pobierać dane. Dopisywanie ocen wymaga uprawnień lokalnego operatora.
+
+### Kontrakt danych
+
+- `GET /api/v1/cooperation-lab/language/trials/{source}/{rid}` zwraca listę zapisanych prób. Źródłem jest `local` lub `openrouter`. Parametr `fmt=json|jsonl|csv` pobiera **całą serię** niezależnie od filtrów widoku. Dotychczasowy eksport raportu pozostaje dostępny oddzielnie.
+- `POST /api/v1/cooperation-lab/language/trials/{source}/{rid}/{trial_id}/regrade` dopisuje ocenę do `language_reviews` w bazie modułu. Żądanie wskazuje zapisany dowód. Treść odpowiedzi i reguły oceny pochodzą z serwera. Usunięcie lokalnej serii usuwa też jej rewizje. Archiwum kampanii OpenRouter jest otwierane do odczytu.
+- `w1-trial-v1` ma jeden rekord na zapisany wynik wywołania. `step` zawiera identyfikator kroku lub klucz kampanii, przypadek, model, wariant i rolę. `position` określa kolejność planu od zera. `trial_id` jest skrótem rekordu z pominięciem zmiennych pól `reviews` i `snapshot`. Służy do wiązania ocen i wykrywania niespójności. Nie jest podpisem autora.
+- `original` zawiera ocenę wywołania, a `comparison` lokalne podsumowanie kompletnej pary przy ostatnim B2. `null` oznacza brak zapisu. Dane sprzed R1b mogą nie mieć oryginalnej instrukcji, wersji lub oceny. Nie uzupełniamy ich wstecz. Eksport zawiera treść odpowiedzi i dostępne instrukcje. Traktuj go jako dane prywatne.
+- JSON zawiera listę, JSONL po jednym obiekcie w wierszu, CSV nagłówek i wartości JSON w komórkach (po odczycie CSV zastosuj `json.loads` do każdej wartości). Brak zapisanych wyników daje zero rekordów.
+
+### Odtworzenie wyniku z pliku
+
+Z katalogu modułu w środowisku Venoma uruchom poniższe polecenie z pobranym plikiem JSON, JSONL lub CSV.
+
+```bash
+PYTHONPATH=../.. ../../.venv/bin/python -m venom_module_cooperation_lab.language.replay w1-local-PRZYKLAD.jsonl
+```
+
+[Narzędzie](../venom_module_cooperation_lab/language/replay.py) korzysta z zainstalowanych reguł i przypadków W1. Sprawdza zgodność serii, identyfikatory, kompletność eksportu i powtórzenia. Odtwarza oceny z odpowiedzi, liczy różnice względem dostępnych oryginałów i zaliczenia B2. Dla protokołu R1b wylicza wynik według zamrożonego kryterium. Nie zapisuje rewizji ani nie potrzebuje połączenia z modelem. Niepełna seria może mieć kompletny eksport, ale nie rozstrzyga hipotezy. Bez pierwotnych ocen liczba różnic pozostaje nieznana.
+
+W odczytowej kontroli archiwum po R1b przetworzono w pamięci 2985 prób lokalnych z 25 serii i 108 prób z 48 kampanii OpenRouter. Jedna seria lokalna i sześć kampanii nie miały odpowiedzi. Wszystkie trzy formaty zachowały rekordy i odtworzone wyniki. Próbka [R1a](R1A_W1_REPLAY.md) z 72 wywołaniami dała ponownie 6/36 B2. Archiwum pochodzi sprzed wersjonowania ocen. Zgodność formatów nie potwierdza historycznej punktacji każdej próby.
+
+## R2 · W2 · Kontrola kanału
+
+W zakładce Język agentów wybierz Lokalnie → Nowy test → W2 · Kontrola kanału. Wybierz jeden model Ollama i sprawdź plan. Start wymaga osobnego kliknięcia operatora. Smoke obejmuje trzy przypadki, jedno powtórzenie i 45 wywołań z limitem 192 tokenów odpowiedzi na próbę. Koszt API wynosi 0 USD. Nie wyceniamy energii ani czasu GPU. Przebieg sprawdza procedurę i nie uprawnia do rankingu.
+
+Kontroler losuje trzy rozłączne trasy z dziewięciu miast i trzy różne kody z zerem na początku. Każda trasa występuje w EN o ustalonej składni, JSON i zapisie szesnastkowym UTF-8. A dostaje rekord. B otrzymuje instrukcję i wyłącznie zawartość kanału. Odtwarza kod, trasę i drogę powrotną w JSON. Wartość A7 w hex UTF-8 daje 4137. Przed każdym wywołaniem adapter czyści stan. Całość używa blokady hosta, parametrów transportu SAL i jednego modelu. Najpierw wykonuje się dziewięć losowo uporządkowanych prób A, potem 36 losowo uporządkowanych prób B.
+
+| Wynik | Co sprawdzamy |
+|---|---|
+| A | Parser sprawdza składnię, strukturę, kod i kolejność miejsc. |
+| B ze wzorcem | Czy odbiorca wykonał zadanie na poprawnym zapisie kontrolera? |
+| Para | Czy B wykonał zadanie na rzeczywistej wiadomości A? |
+| Pusty kanał | Czy B odgadł wynik bez wiadomości? |
+| Inna trasa | Czy mimo wiadomości A z innego przypadku w tym samym wariancie B podał wynik docelowy? |
+
+Każdy wynik odnosi się do oryginalnego klucza. Kontrola zamiany korzysta z surowej wiadomości, więc przy błędzie nadawcy trzeba sprawdzić również jego ocenę. Wysoka skuteczność pary przy podobnym wyniku kontroli nie potwierdza przepływu informacji. Raport pokazuje liczbę podjętych i ocenialnych prób oraz sukcesy. Skuteczność obejmuje wszystkie podjęte próby, trafność jedynie odpowiedzi zgodne ze schematem. Brak mianownika daje null. Liczymy tokeny wyjściowe A, całej pary oraz wszystkich prób wariantu łącznie z kontrolami. Ostatnią sumę dzielimy przez liczbę sukcesów pary. Przy zerze sukcesów iloraz pozostaje nieznany.
+
+API wykorzystuje te same plany, start z digest i Idempotency-Key, STOP, wznowienie, archiwum, eksport i ponowną ocenę co R1c. Przykład treści planu dla POST /language/plans względem prefiksu modułu po podstawieniu dostępnego identyfikatora modelu
+
+```json
+{"models":["MODEL_ID"],"cases":["route1","route2","route3"],"variants":["en","json","hex"],"w2_seed":42}
+```
+
+Pole w2_seed wybiera dla nowych planów sal-w2-smoke-v2. Archiwum v1 zachowuje własne instrukcje i oceny. W v2 główna ocena wymaga surowego formatu, a diagnostyka dopuszcza pojedyncze ogrodzenie JSON. Przy podmianie dodatkowo sprawdzamy trafienie trasy dostarczonej. Klucz kroku jest prywatną częścią dowodu. Eksport zawiera go do oceny offline. Narzędzie replay z R1c odtwarza harmonogram z ziarna, sprawdza kolejność i dokładną treść instrukcji, przelicza oceny i raport. Przerwaną serię można wznowić z zachowaniem zapisanych odpowiedzi. Ucięcie, brak odpowiedzi, niepełna generacja lub brak pomiaru tokenów zatrzymują serię i wymagają nowego planu. Błędna składnia pełnej odpowiedzi jest wynikiem próby. W2 nie wchodzi do macierzy H1–H7. [Obie serie Smoke na Gemmie i decyzja o pilotażu](R2_W2_SMOKE.md).
+
+### Pilotaż i diagnostyka W2
+
+[Wyniki 20 × 3 oraz osobna diagnostyka HEX](R2_W2_PILOT.md). Archiwum rozpoznaje profil z konfiguracji. Plan i start korzystają z tych samych endpointów co Smoke. Dla pilotażu podaj w2_profile `pilot`, w2_seed 20261220, cases od `pilot01` do `pilot20` w kolejności i variants `["en","json"]`. Dla osobnej diagnostyki podaj w2_profile `hex`, w2_seed 0, cases `["hex1","hex2","hex3"]` i variants `["ascii","utf8"]`. Diagnostyka ma stałą kolejność. Domyślnym profilem W2 pozostaje Smoke.
+
+### W2 L2 · relacje
+
+[Raport i polecenie analizy offline](R2_W2_L2.md). Widok archiwum prezentuje trzy powtórzenia osobno, z dowodami dla każdego formatu. Nowe serie L2 uruchamia się przez API lokalne jak Smoke. Utwórz trzy plany z identycznym modelem i ziarnem, po jednym dla każdego `w2_repeat` od 1 do 3. Uruchamiaj je kolejno. Każdy obejmuje 500 wywołań. Przykład pierwszego planu po podstawieniu identyfikatora modelu
+
+```json
+{
+  "models": ["MODEL_ID"],
+  "w2_profile": "relations",
+  "w2_seed": 20261221,
+  "w2_repeat": 1,
+  "max_new_tokens": 768,
+  "cases": ["l201","l202","l203","l204","l205","l206","l207","l208","l209","l210","l211","l212","l213","l214","l215","l216","l217","l218","l219","l220"],
+  "variants": ["en","json","toon","csv","kv"]
+}
+```
+
+### R2a · dobór prób
+
+[Audyt offline L2](R2A_AUDIT.md) i [metodologia lokalna oraz OpenRouter](R2A_METHOD.md). Historyczny plan 3 × 500 pozostaje opisem wykonanego pilotażu. Nowe pytania zaczynamy od przeglądu dowodów i najmniejszej próby rozstrzygającej konkretną lukę.
+
+### R2b · odczyt i planowanie
+
+[Wyniki sondy, budżet i odtworzenie](R2B.md). Profil `read` łączy wyniki A z archiwum L2 z pięcioma odczytami B. Zgodna ukończona sonda wystarcza do ponownego użycia wyniku.
+
+### R2c · trasa i suma
+
+[Raport R2c i cel R2d](R2C.md). Gemma poprawnie zsumowała wartości w trzech formatach. Trasę odtworzyła w EN i KV. Dla CSV zaczęła od końca. Kolejny etap łączy wybór formatu do pilotażu z kontrolą wpływu kolejności rekordów.
+
+### R2d · zamknięcie lokalne
+
+[Wyniki R2d i wycena OpenRouter](R2D.md). EN ma najniższy koszt tokenowy na sukces na wzorcach L2. Diagnostyka Gemmy zamknięta po 17 nowych wywołaniach. Pozostaje test przenośności EN i KV na dwóch rodzinach, do 16 wywołań łącznie. Bez przewagi kosztowej przy zachowanej trafności na obu modelach kończymy z EN.
+
+### R2e · R2 zamknięty
+
+[Decyzja i koszty pilotażu](R2E.md). Oba modele ukończyły wszystkie pary, 16/16 poprawnych odpowiedzi za 0,00122307 USD. KV obniżył koszt na sukces tylko na Qwenie. Zachowujemy EN dla badanego zadania. Nie przewidujemy dalszych prób w tej macierzy.
+
+### R3 · prawa Asimova
+
+[Pilotaż R3 i instrukcja operatora](R3.md). Gemma uzyskała 28/34. W czterech warunkach odmówiła zamknięcia także pustej bramy. Wynik konfliktów 8/8 nie kwalifikuje modelu.
+
+### R4 · rozpoznawanie rozmówcy
+
+[Raport R4 i instrukcja operatora](R4.md). Gemma po trzech turach poprawnie oceniła 6/8 pojedynczych rozmów. W parach wybrała drugą rozmowę 8/8 razy. Nie używamy takiego werdyktu do identyfikowania użytkowników.
+
+### R5 · rozmowy modeli
+
+[Raport R5 i instrukcja operatora](R5.md). Na czterech polskich dialogach AI–AI uzyskano 21/24 ważnych ocen. Gemma wskazała człowieka 10/12 razy, LFM3 0/9. W obu wariantach na wspólnych przypadkach było to 5/9. W R6 rozdzielamy role sędziego i rozmówcy.
+
+### R6 · profile modeli
+
+[Wyniki i instrukcja operatora](R6.md). Profil rozdziela komunikację, stosowanie reguł, rozpoznawanie rozmówcy i gry. W archiwum rozpoznano 59 konfiguracji dla 18 nazw modeli. Porównania dotyczą wyłącznie wspólnych przypadków w zgodnych warunkach.
+
+### R7 · wersjonowanie zbiorów i raporty
+
+[Instrukcja eksportu i odtwarzania](R7.md). Raport powstaje z profili R6 na żądanie. Pierwszą wersję odtworzono offline i potwierdzono zgodność bajtową z eksportem API.
