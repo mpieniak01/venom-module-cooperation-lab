@@ -1,5 +1,5 @@
 import { useState,useEffect } from "react";
-import { apiUrl,request,failureCode } from "./api";
+import { ApiError,apiUrl,request,failureCode } from "./api";
 import { reasonLabel,texts } from "./i18n";
 import type { Labels } from "./language-i18n";
 
@@ -27,7 +27,7 @@ export function Datasets({language,t}:{language:string;t:Labels}) {
       if(!Array.isArray(data.items)||!data.items.every(item=>
         typeof item?.name==="string"&&typeof item.version==="string"&&
         /^[a-f0-9]{64}$/.test(item.sha256)&&Number.isFinite(item.created)&&
-        (!item.downloadable||item.version==="v1-"+item.sha256)))throw new Error("Invalid dataset inventory");
+        (!item.downloadable||item.version==="v1-"+item.sha256)))throw new ApiError("invalid_response",200);
       if(!signal.aborted)setInventory(data);
     }).catch(e=>{if(!signal.aborted)setError(failureCode(e));});
     return ()=>controller.abort();

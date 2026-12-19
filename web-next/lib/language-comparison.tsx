@@ -284,7 +284,6 @@ function Boundary({t,download}:Pick<Props,"t"|"download">){
   async function load(){
     setLoading(true);
     setError("");
-    setData(undefined);
     try{
       const report=await request<BoundaryReport>("/language/boundary",{cache:"no-store"});
       setData(report.version?report:null);
@@ -294,7 +293,8 @@ function Boundary({t,download}:Pick<Props,"t"|"download">){
   return <section style={{overflowWrap:"anywhere",minWidth:0}}>
     <button className="coop-button" disabled={loading} onClick={()=>void load()}>{t.boundaryTitle}</button>
     {error&&<p role="alert">{error}</p>}
-    {data===null&&<p>{t.boundaryMissing}</p>}
+    {loading&&<output>{t.loadingHistory}</output>}
+    {data===null&&!loading&&!error&&<p>{t.boundaryMissing}</p>}
     {data&&<div aria-live="polite">
       <p>{t.boundaryHint}</p>
       <b>{data.local_name} · {t.boundaryPast} · {data.historical}/{data.rows.length}</b>
@@ -309,6 +309,11 @@ function Boundary({t,download}:Pick<Props,"t"|"download">){
       <button className="coop-button" onClick={()=>download(data.version,data,"R21")}>R21 · {t.exportRun}</button>
     </div>}
   </section>;
+}
+
+function pilotAction(t:Labels,pilot:string,quote:ValidationPlan){
+  if(quote.calls+quote.local_calls===0&&!["probe","pool","order"].includes(pilot))return t.finalizeReport;
+  return ["direct","search","probe","pool","order"].includes(pilot)?t.start:t.compareApprove;
 }
 
 function Validation({t,language,operator,ready,models,busy,onBusy,download,refresh,pilot}:Props&{pilot:"validation"|"coding"|"routing"|"direct"|"search"|"probe"|"pool"|"order"}){
@@ -362,19 +367,25 @@ function Validation({t,language,operator,ready,models,busy,onBusy,download,refre
       <button className="coop-button" disabled={!selected} onClick={()=>void submit("plan")}>{t[`${pilot}Plan`]}</button>
       {quote&&selected&&<div aria-live="polite">
         <p>{t.researchLocal} × {quote.local_calls} · OpenRouter ≤ {quote.calls} · ≤ {quote.maximum_usd} USD</p>
-        {quote.calls+quote.local_calls>0||pilot==="probe"||pilot==="pool"||pilot==="order"?<button className="coop-button coop-start" style={{whiteSpace:"normal"}} disabled={!ready} onClick={()=>void submit("start")}>{stage} · {(["direct","search","probe","pool","order"].includes(pilot))?t.start:t.compareApprove}</button>:<p>{t.autoDone}</p>}
+        {quote.digest?<button className="coop-button coop-start" style={{whiteSpace:"normal"}} disabled={!ready} onClick={()=>void submit("start")}>{stage} · {pilotAction(t,pilot,quote)}</button>:<p>{t.autoDone}</p>}
       </div>}
     </fieldset>}
     {pending==="start"&&<output>{t.compareRunning} <button className="coop-button" onClick={()=>void stop()}>STOP</button></output>}
     {error&&<p role="alert">{error==="pool_evidence_required"?t.orderMissing:reasonLabel(texts(language),error)} · {error}</p>}
     <button className="coop-button" disabled={!!pending} onClick={()=>void submit("latest")}>{t[`${pilot}Latest`]}</button>
-    {result===null&&<p>{t.compareEmpty}</p>}
+    {pending==="latest"&&<output>{t.loadingHistory}</output>}
+    {result===null&&!pending&&!error&&<p>{t.compareEmpty}</p>}
     {result&&<div aria-live="polite">
       <p>{result.local_name} · OpenRouter × {result.used} · {result.spent_usd} USD</p>
       {pilotScores(t,language,result)}
       <button className="coop-button" onClick={()=>download(result.approval,result,stage)}>{stage} · {t.exportRun}</button>
     </div>}
   </section>;
+}
+
+function isComparison(row:Saved){
+  if(!row?.request||typeof row.request!=="object")return false;
+  return "rounds" in row?Array.isArray(row.rounds):"goal" in row.request;
 }
 
 function studyStage(r:Saved){
@@ -390,6 +401,7 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
   const endpoint=legacy?path:"/language/studies";
   const [catalog,setCatalog]=useState<Awaited<ReturnType<typeof routerCatalog>>["models"]>([]);
   const [history,setHistory]=useState<Saved[]>([]);
+  const [historyLoaded,setHistoryLoaded]=useState(false);
   const [plan,setPlan]=useState<Plan>();
   const preview=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(plan)preview.current?.scrollIntoView?.({block:"nearest"});},[plan]);
@@ -398,7 +410,11 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
   useEffect(()=>{
     const c=new AbortController();
     function fail(e:unknown){if(!c.signal.aborted)setError(failureCode(e));}
-    request<Saved[]>(path,{signal:c.signal}).then(rows=>{if(!c.signal.aborted)setHistory(rows);}).catch(fail);
+    request<Saved[]>(path,{signal:c.signal}).then(rows=>{
+      if(c.signal.aborted)return;
+      setHistory(rows.filter(isComparison));
+      setHistoryLoaded(true);
+    }).catch(fail);
 
     return ()=>c.abort();
   },[]);
@@ -506,7 +522,8 @@ export function Comparison({t,language,operator,ready,models,busy,onBusy,downloa
     )}
     <h3>{t.archive}</h3>
     <Escalation t={t} language={language} download={download}/>
-    {!history.length&&!error&&<p>{t.compareEmpty}</p>}
+    {!historyLoaded&&!error&&<output>{t.loadingHistory}</output>}
+    {historyLoaded&&!history.length&&!error&&<p>{t.compareEmpty}</p>}
     {history.map((r,i)=><details className="coop-panel" key={r.approval} open={i===0}>
       <summary>{new Date(r.created*1000).toLocaleString(language)} · {"rounds" in r?t.autoFormats:studyTitle(t,r.request.goal)} · {r.local_name??r.request.local} / {"rounds" in r?r.request.remote:r.peer_name??r.request.peer}</summary>
       <p>{t.autoNew} {r.used}/{r.calls} · {r.spent_usd} USD</p>

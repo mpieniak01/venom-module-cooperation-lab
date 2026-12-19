@@ -1103,14 +1103,16 @@ test("Campaign quotes first, invalidates on change and reports archive-only cove
   const source={id:"old",calls:8,report:{groups:[]}};
   const {box,button,click,choose,close}=await setup(async(url,init)=>{
     if(String(url).endsWith("/capabilities"))return response({...caps,campaigns:true});
+    const route=init?.method+" "+new URL(String(url),window.location.href).pathname;
+    posts.push(route);
     const body=JSON.parse(String(init?.body));
-    posts.push(String(url).split("/").pop()!);
     const campaign={request:body,baseline,calls:8,minimum:8,reused:8,remaining:[],variants:["bench_en"],sources:[source],digest:"f".repeat(64),output_tokens_max:1536};
-    if(String(url).endsWith("/start")){
+    if(route==="POST /api/v1/cooperation-lab/language/campaigns/start"){
       assert.ok(new Headers(init?.headers).get("Idempotency-Key"));
       assert.equal(body.digest,campaign.digest);
       return response({...run,status:"completed",campaign,campaign_report:{...baseline,covered:2,complete:true}});
     }
+    assert.equal(route,"POST /api/v1/cooperation-lab/language/campaigns/plan");
     assert.equal(body.model,"a");
     return response(body.goal==="exchange"?{...campaign,calls:0,baseline:{...baseline,complete:true}}:campaign);
   });
@@ -1128,7 +1130,7 @@ test("Campaign quotes first, invalidates on change and reports archive-only cove
     await click(button("Sprawdź plan"));
     await click(button("Uruchom lokalnie"));
     assert.match(box.textContent!,/Raport kampanii/);
-    assert.deepEqual(posts,["plan","plan","plan","start"]);
+    assert.deepEqual(posts,["plan","plan","plan","start"].map(action=>"POST /api/v1/cooperation-lab/language/campaigns/"+action));
   }finally{await close();}
 });
 
@@ -1144,7 +1146,7 @@ test("R9 compares only after consent and clears stale offers",async()=>{
     const path=String(url);
     if(path.endsWith("/capabilities"))return response({...caps,comparisons:true});
     if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
-    if(path.endsWith("/comparisons"))return response(posts.includes("start")?[result]:[]);
+    if(path.endsWith("/comparisons"))return response(posts.includes("start")?[result]:[{version:"r19-pool-v1",approval:"pilot"}]);
     posts.push(path.split("/").pop()!);
     if(path.endsWith("/start")){
       assert.deepEqual(JSON.parse(String(init?.body)),{...request,digest});
@@ -1419,7 +1421,7 @@ test(`${stage} runs locally, distinguishes partial checks and reuses the audited
     if(path.includes("/models/search?"))return response({...catalog,fetched_at:new Date().toISOString()});
     if(path.endsWith("/comparisons"))return response([]);
     if(path.endsWith(`/language/${pilot}`))return response(starts?report:{});
-    if(path.endsWith(`/language/${pilot}/plan`))return response(starts?{report}:{digest,calls:0,local_calls:stage==="R18"?0:2,maximum_usd:"0"});
+    if(path.endsWith(`/language/${pilot}/plan`))return response(starts?{report}:{digest,calls:0,local_calls:stage==="R17"?2:0,maximum_usd:"0"});
     assert.ok(path.endsWith(`/language/${pilot}/start`));
     assert.deepEqual(JSON.parse(String(init?.body)),{local:"a",digest});
     starts++;
@@ -1430,7 +1432,7 @@ test(`${stage} runs locally, distinguishes partial checks and reuses the audited
     await click(button(`Ostatni wynik ${stage}`));
     await choose(index,"a");
     await click(button(`Zaplanuj ${stage}`));
-    await click(button(`${stage} · Uruchom lokalnie`));
+    await click(button(stage==="R16"?"R16 · Zapisz raport bez nowych wywołań":`${stage} · Uruchom lokalnie`));
     if(stage==="R18"){
       assert.match(box.textContent!,/Łączna liczba wywołań · 2/);
       assert.match(box.textContent!,/Limit dodatkowych testów · 2 — .* · 3\/3/);
@@ -1553,4 +1555,24 @@ test("R21 reads the archive without a model selection or start",async()=>{
     assert.match(box.textContent!,/stream_stop · × → and >= ✓/);
     assert.ok(button("R21 · Eksport JSON"));
   }finally{await close();}
+});
+
+test("Comparison deep link retries capabilities and rejects invalid dataset inventory",async()=>{
+  window.location.hash="#research-compare";
+  let reads=0;
+  const {box,button,click,close}=await setup(async url=>{
+    if(String(url).endsWith("/capabilities")){
+      reads++;
+      return reads===1?response({},504):response({...caps,comparisons:true,read_only:true});
+    }
+    return response(String(url).endsWith("/comparisons")?[]:{});
+  });
+  try{
+    assert.match(box.textContent!,/request_timeout/);
+    await click(button("Odśwież"));
+    assert.equal(reads,2);
+    assert.ok(button("Ostatni wynik R16"));
+    await click(button("Raporty"));
+    assert.match(box.textContent!,/nieprawidłowe dane/);
+  }finally{window.location.hash="";await close();}
 });

@@ -4,6 +4,7 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
+from ..errors import LabError
 from ..storage import LabStore
 from . import channel, laws, live, pilot_quote, pilot_run, turing
 from .profile_identity import configuration, revision
@@ -289,13 +290,8 @@ def merge(items: list[Row]) -> list[Row]:
     )
 
 
-def collect(store: LabStore) -> Row:
-    from . import profile_games, profile_w1
-
-    items, skipped = profile_w1.collect(store)
-    games, missing = profile_games.collect(store)
-    items.extend(games)
-    skipped += missing
+def _local_profiles(store: LabStore, items: list[Row]) -> int:
+    skipped = 0
     archive = LanguageStore(store)
     for h in archive.history():
         if h["config"].get("w2_seed") is None:
@@ -304,9 +300,27 @@ def collect(store: LabStore) -> Row:
             skipped += 1
             continue
         try:
-            items.extend(local(archive.get(h["id"])))
+            state = archive.get(h["id"])
+        except LabError as exc:
+            if exc.code != "language_run_not_found":
+                raise
+            skipped += 1
+            continue
+        try:
+            items.extend(local(state))
         except (ValueError, TypeError, KeyError):
             skipped += 1
+    return skipped
+
+
+def collect(store: LabStore) -> Row:
+    from . import profile_games, profile_w1
+
+    items, skipped = profile_w1.collect(store)
+    games, missing = profile_games.collect(store)
+    items.extend(games)
+    skipped += missing
+    skipped += _local_profiles(store, items)
     for model in pilot_quote.MODELS:
         try:
             entries = pilot_run._archive(store, model)

@@ -461,6 +461,10 @@ export function LanguageWorkspace({language,onNavigate}:{language:string;onNavig
           onNavigate?.(hash);
         }}>{title}{key==="local"&&running?" · "+run?.done+"/"+run?.calls:""}</button>)}
     </nav>
+    {view==="compare"&&!caps&&<section aria-busy={busy}>
+      {error?<p role="alert">{reasonLabel(texts(language),error)} <code>{error}</code></p>:<output>{t.loadingHistory}</output>}
+      <button className="coop-button" disabled={busy} onClick={refresh}>{t.refresh}</button>
+    </section>}
     {view==="compare"&&caps?.comparisons&&<Comparison t={t} language={language} operator={!caps.read_only} models={models} busy={remoteBusy} onBusy={setRemoteBusy} download={download} ready={caps.ready&&!running} refresh={refresh}/> }
     {view==="datasets" && <Datasets language={language} t={t}/>}
     {view==="profiles" && <Profiles language={language} t={t} operator={!!caps&&!caps.read_only}/>}

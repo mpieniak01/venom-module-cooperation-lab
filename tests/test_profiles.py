@@ -148,3 +148,23 @@ def test_revision_does_not_merge_distinct_weights():
     assert revision(dict(revision="tag", digest="one")) != revision(
         dict(revision="tag", digest="two")
     )
+
+
+@pytest.mark.asyncio
+async def test_profile_collection_skips_only_deleted_runs(rig, monkeypatch):
+    store = rig[0].store
+    rows = [dict(id="missing", status="completed", config=dict(w2_seed=1))]
+    monkeypatch.setattr(profiles.LanguageStore, "history", lambda self: rows)
+
+    def missing(self, rid):
+        raise profiles.LabError("language_run_not_found", 404)
+
+    monkeypatch.setattr(profiles.LanguageStore, "get", missing)
+    assert profiles.collect(store) == dict(profiles=[], skipped=1)
+
+    def forbidden(self, rid):
+        raise profiles.LabError("permission_denied", 403)
+
+    monkeypatch.setattr(profiles.LanguageStore, "get", forbidden)
+    with pytest.raises(profiles.LabError, match="permission_denied"):
+        profiles.collect(store)
