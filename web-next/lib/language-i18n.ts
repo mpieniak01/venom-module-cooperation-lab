@@ -146,7 +146,7 @@ const labels = {
 } satisfies Record<string,[string,string,string]>;
 export type Labels = Record<keyof typeof labels,string>;
 export function languageLabels(language:string) {
-  const index = language === "pl" ? 0 : language === "de" ? 2 : 1;
+  const index = new Map([["pl",0],["de",2]]).get(language) ?? 1;
   return Object.fromEntries(Object.entries(labels).map(([key,row])=>[key,row[index]])) as Labels;
 }
 export function label(t:Labels,key:string) {

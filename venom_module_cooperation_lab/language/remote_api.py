@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import nullcontext
 from decimal import Decimal
+from functools import partial
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request, Response
@@ -74,24 +75,95 @@ def _routes(host: Any, payload: Preview) -> Any:
     return host.temporary_routes(payload.models)
 
 
-def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
-    def context(request: Request) -> Any:
+def _check_storage(store: Any, campaign: str) -> None:
+    directory = store.root / "language-remote"
+    if directory.is_symlink():
+        raise LabError("unsafe_storage", 503)
+
+    if (
+        directory.exists()
+        and not (directory / campaign).exists()
+        and sum(1 for _ in directory.iterdir()) >= store.limits.max_runs
+    ):
+        raise LabError("run_limit_reached")
+    store._space(reserve=store.limits.run_bytes)
+
+
+async def _execute(
+    request: Request, store: Any, host: Any, stop: asyncio.Event, **kwargs: Any
+) -> dict[str, Any]:
+    state = request.app.state
+    if kwargs["model"].endswith(":free"):
+        loop = asyncio.get_running_loop()
+        delay = getattr(state, "sal_next_free", 0.0) - loop.time()
+        if delay > 0:
+            await asyncio.sleep(delay)
+        state.sal_next_free = loop.time() + 3.2
+    if stop.is_set() or await request.is_disconnected():
+        raise host.IsolatedNotSent(409, "campaign_stopped")
+    try:
+        store._space(reserve=store.limits.run_bytes)
+    except LabError as exc:
+        raise host.IsolatedNotSent(507, exc.code) from exc
+    result: dict[str, Any] = await host.execute_isolated(**kwargs)
+    # Finish accounting for this call before honoring STOP or a disconnect.
+    if await request.is_disconnected():
+        stop.set()
+    return result
+
+
+async def _run_stages(
+    request: Request,
+    campaign: str,
+    payload: Approval,
+    store: Any,
+    host: Any,
+    stop: asyncio.Event,
+) -> dict[str, Any]:
+    from .remote import run_campaign
+
+    directory = store.root / "language-remote"
+    execute = partial(_execute, request, store, host, stop)
+    options = payload.model_dump(exclude={"temporary", "stage"})
+    stages = ("pilot", "full") if payload.stage == "series" else (payload.stage,)
+    for stage in stages:
+        if stop.is_set() or await request.is_disconnected():
+            raise LabError("campaign_stopped")
+        report = await run_campaign(
+            directory=directory,
+            campaign_id=campaign,
+            quote=host.quote_isolated,
+            execute=execute,
+            verify_limit=getattr(host, "verify_isolated_rate_limit", None),
+            space=store._space,
+            stop=stop.is_set,
+            stage=stage,
+            approve_series=payload.stage == "series",
+            **options,
+        )
+        if report["status"] != "pilot_complete" or stop.is_set():
+            break
+    return report
+
+
+class _Endpoints:
+    def __init__(self, require_runner: Callable[[Request], Any]) -> None:
+        self.require_runner = require_runner
+
+    def context(self, request: Request) -> Any:
         from venom_core.api.operator_origin import require_operator_origin
 
         if not getattr(request.state, "w1_reader", False):
             require_operator_origin(request, "openrouter_local_operator_required")
-        store = require_runner(request).store
+        store = self.require_runner(request).store
         store._access(OWNER, "language.remote")
         store._safe_root()
         return store
 
-    prefix = "/language/openrouter"
-
-    @router.post(prefix + "/plans")
-    async def preview(request: Request, payload: QuoteRequest) -> dict[str, Any]:
+    async def preview(self, request: Request, payload: QuoteRequest) -> dict[str, Any]:
         from .remote import RemoteError, plan_campaign, resume_quote
 
-        store = context(request)
+        store = self.context(request)
         if payload.resume_campaign:
             if not payload.temporary or not payload.reduced or payload.independent:
                 raise LabError("campaign_not_resumable")
@@ -125,73 +197,24 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
         except ValueError as exc:
             raise LabError("invalid_campaign_plan", 422) from exc
 
-    @router.post(prefix + "/runs/{campaign}")
     async def run(
-        request: Request, campaign: Campaign, payload: Approval
+        self, request: Request, campaign: Campaign, payload: Approval
     ) -> dict[str, Any]:
-        from .remote import RemoteError, run_campaign
+        from .remote import RemoteError
 
-        store = context(request)
-        directory = store.root / "language-remote"
-        if directory.is_symlink():
-            raise LabError("unsafe_storage", 503)
-        if directory.exists():
-            if (
-                not (directory / campaign).exists()
-                and sum(1 for _ in directory.iterdir()) >= store.limits.max_runs
-            ):
-                raise LabError("run_limit_reached")
-        store._space(reserve=store.limits.run_bytes)
+        store = self.context(request)
+
+        _check_storage(store, campaign)
         host = _host()
         state = request.app.state
         if getattr(state, "sal_remote_active", None):
             raise LabError("campaign_busy")
         stop = asyncio.Event()
 
-        async def execute(**kwargs: Any) -> dict[str, Any]:
-            if kwargs["model"].endswith(":free"):
-                loop = asyncio.get_running_loop()
-                delay = getattr(state, "sal_next_free", 0.0) - loop.time()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                state.sal_next_free = loop.time() + 3.2
-            if stop.is_set() or await request.is_disconnected():
-                raise host.IsolatedNotSent(409, "campaign_stopped")
-            try:
-                store._space(reserve=store.limits.run_bytes)
-            except LabError as exc:
-                raise host.IsolatedNotSent(507, exc.code) from exc
-            result: dict[str, Any] = await host.execute_isolated(**kwargs)
-            # Finish accounting for this call before honoring STOP or a disconnect.
-            if await request.is_disconnected():
-                stop.set()
-            return result
-
         state.sal_remote_active = (campaign, stop)
         try:
             async with _routes(host, payload):
-                options = payload.model_dump(exclude={"temporary", "stage"})
-                stages = (
-                    ("pilot", "full") if payload.stage == "series" else (payload.stage,)
-                )
-                for stage in stages:
-                    if stop.is_set() or await request.is_disconnected():
-                        raise LabError("campaign_stopped")
-                    report = await run_campaign(
-                        directory=directory,
-                        campaign_id=campaign,
-                        quote=host.quote_isolated,
-                        execute=execute,
-                        verify_limit=getattr(host, "verify_isolated_rate_limit", None),
-                        space=store._space,
-                        stop=stop.is_set,
-                        stage=stage,
-                        approve_series=payload.stage == "series",
-                        **options,
-                    )
-                    if report["status"] != "pilot_complete" or stop.is_set():
-                        break
-                return report
+                return await _run_stages(request, campaign, payload, store, host, stop)
         except RemoteError as exc:
             raise LabError(str(exc)) from exc
         except ValueError as exc:
@@ -201,20 +224,18 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
         finally:
             state.sal_remote_active = None
 
-    @router.post(prefix + "/runs/{campaign}/stop", status_code=202)
-    async def stop_run(request: Request, campaign: Campaign) -> dict[str, bool]:
-        context(request)
+    async def stop_run(self, request: Request, campaign: Campaign) -> dict[str, bool]:
+        self.context(request)
         current = getattr(request.app.state, "sal_remote_active", None)
         if current is None or current[0] != campaign:
             raise LabError("campaign_not_active", 404)
         current[1].set()
         return {"stopping": True}
 
-    @router.get(prefix + "/runs", name="w1_remote_history")
-    def history(request: Request, response: Response) -> dict[str, Any]:
+    def history(self, request: Request, response: Response) -> dict[str, Any]:
         from .remote import campaign_history
 
-        store = context(request)
+        store = self.context(request)
         response.headers["Cache-Control"] = "no-store"
         try:
             data = campaign_history(store.root / "language-remote")
@@ -227,23 +248,21 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
         except OSError as exc:
             raise LabError("campaign_storage_error", 503) from exc
 
-    @router.get(prefix + "/runs/{campaign}/evidence", name="w1_remote_evidence")
     def evidence(
-        request: Request, campaign: Campaign, response: Response
+        self, request: Request, campaign: Campaign, response: Response
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
-        return read_campaign(request, campaign, True)
+        return self.read_campaign(request, campaign, True)
 
-    @router.get(prefix + "/runs/{campaign}")
-    def report(request: Request, campaign: Campaign) -> dict[str, Any]:
-        return read_campaign(request, campaign, False)
+    def report(self, request: Request, campaign: Campaign) -> dict[str, Any]:
+        return self.read_campaign(request, campaign, False)
 
     def read_campaign(
-        request: Request, campaign: str, include_text: bool
+        self, request: Request, campaign: str, include_text: bool
     ) -> dict[str, Any]:
         from .remote import report_campaign
 
-        store = context(request)
+        store = self.context(request)
         try:
             data = report_campaign(
                 directory=store.root / "language-remote",
@@ -259,3 +278,16 @@ def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> Non
             raise LabError("campaign_not_found", 404) from exc
         except (OSError, sqlite3.Error) as exc:
             raise LabError("campaign_storage_error", 503) from exc
+
+
+def register(router: APIRouter, require_runner: Callable[[Request], Any]) -> None:
+    endpoints = _Endpoints(require_runner)
+    prefix = "/language/openrouter"
+    router.post(prefix + "/plans")(endpoints.preview)
+    router.post(prefix + "/runs/{campaign}")(endpoints.run)
+    router.post(prefix + "/runs/{campaign}/stop", status_code=202)(endpoints.stop_run)
+    router.get(prefix + "/runs", name="w1_remote_history")(endpoints.history)
+    router.get(prefix + "/runs/{campaign}/evidence", name="w1_remote_evidence")(
+        endpoints.evidence
+    )
+    router.get(prefix + "/runs/{campaign}")(endpoints.report)

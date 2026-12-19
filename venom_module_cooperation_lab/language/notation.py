@@ -15,7 +15,7 @@ FILTERED = tuple(f"bench_{fmt}_{n}" for fmt in SHORT for n in (3, 9))
 def subset(key: str, size: int) -> dict[str, int]:
     """Read keys from the trusted code template, never from answers or scores."""
     values = PAIRED[key]
-    required = set(re.findall(r'"([a-z][a-z0-9_]*)": _[0-9]+_', CASES[key].code))
+    required = set(re.findall(r'(?a)"([a-z][a-z\d_]*)": _\d+_', CASES[key].code))
     if len(required) != 3 or not required.issubset(values):
         raise ValueError("invalid_projection")
     extras = [k for k in values if k not in required]

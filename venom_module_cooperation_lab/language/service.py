@@ -209,42 +209,7 @@ class LanguageService:
             adapter = self.runner.adapter_factory(model, lease)
             try:
                 await asyncio.to_thread(adapter.load, time.monotonic() + 120)
-                parameters = replace(
-                    PARAMS, max_new_tokens=state["parameters"]["max_new_tokens"]
-                )
-                for i, step in enumerate(steps):
-                    if state["status"] == "stopping" or time.monotonic() >= deadline:
-                        state["status"] = "stopped"
-                        break
-                    msg = delivered(
-                        state["results"].get(step["source"], {}), step["variant"]
-                    )
-                    result = await asyncio.to_thread(
-                        self._call, adapter, step, prompt(step, msg), parameters
-                    )
-                    if step["role"] == "A" and step["variant"] == "hybrid_toon":
-                        result["raw_text"] = result["text"]
-                        result["text"] = serialize_queues(
-                            result["raw_text"], SCALE[step["case"]]
-                        )
-                        if not result["text"] and not result["error"]:
-                            result["error"] = "invalid_queue_map"
-                    if step["role"] == "A" and step["variant"] == "paired_map":
-                        result["messages"], result["map_exact"] = paired_messages(
-                            result["text"], PAIRED[step["case"]]
-                        )
-                        if not result["messages"] and not result["error"]:
-                            result["error"] = "invalid_map"
-                    result["error"] = local_issue(
-                        step, result, parameters.max_new_tokens
-                    )
-                    state["results"][step["id"]] = {**result, "first_in_batch": i == 0}
-                    state["done"] = len(state["results"])
-                    if result["error"]:
-                        state.update(status="stopped", error=result["error"])
-                    self.store.save(state)
-                    if result["error"]:
-                        break
+                await self._run_steps(state, adapter, steps, deadline)
             finally:
 
                 def cleanup() -> None:
@@ -258,6 +223,48 @@ class LanguageService:
                 if adapter is not None:
                     self.pending_cleanup = (lease, adapter)
                 raise LabError("runtime_not_quiescent")
+
+    @staticmethod
+    def _encode_sender(step: dict[str, str], result: State) -> None:
+        if step["role"] == "A" and step["variant"] == "hybrid_toon":
+            result["raw_text"] = result["text"]
+            result["text"] = serialize_queues(result["raw_text"], SCALE[step["case"]])
+            if not result["text"] and not result["error"]:
+                result["error"] = "invalid_queue_map"
+        if step["role"] == "A" and step["variant"] == "paired_map":
+            result["messages"], result["map_exact"] = paired_messages(
+                result["text"], PAIRED[step["case"]]
+            )
+            if not result["messages"] and not result["error"]:
+                result["error"] = "invalid_map"
+
+    async def _run_steps(
+        self,
+        state: State,
+        adapter: ModelAdapter,
+        steps: list[dict[str, str]],
+        deadline: float,
+    ) -> None:
+        parameters = replace(
+            PARAMS, max_new_tokens=state["parameters"]["max_new_tokens"]
+        )
+        for i, step in enumerate(steps):
+            if state["status"] == "stopping" or time.monotonic() >= deadline:
+                state["status"] = "stopped"
+                break
+            msg = delivered(state["results"].get(step["source"], {}), step["variant"])
+            result = await asyncio.to_thread(
+                self._call, adapter, step, prompt(step, msg), parameters
+            )
+            self._encode_sender(step, result)
+            result["error"] = local_issue(step, result, parameters.max_new_tokens)
+            state["results"][step["id"]] = {**result, "first_in_batch": i == 0}
+            state["done"] = len(state["results"])
+            if result["error"]:
+                state.update(status="stopped", error=result["error"])
+            self.store.save(state)
+            if result["error"]:
+                break
 
     async def recover_quiescent(self, rid: str) -> State:
         from ..adapters.ollama import OllamaAdapter, backend_model_idle

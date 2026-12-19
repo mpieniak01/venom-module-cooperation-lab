@@ -84,7 +84,7 @@ export function RemoteHistory({t,language,download,operator,onBusy,busy}:{busy:b
       history={history} resumeOnly={selected} refresh={()=>reload(n=>n+1)}/>}
     <div className="w1-archive"><h3 className="w1-heading">{t.archive}</h3><p>{t.readOnly}</p></div>
     {error && <p role="alert" className="break-words">{reasonLabel(texts(language),error)} <code>{error}</code></p>}
-    {!data && !error && <p role="status">{t.loadingHistory}</p>}
+    {!data && !error && <output>{t.loadingHistory}</output>}
     {data && ("rows" in data ? <Details t={t} data={data}/> : <>
       {data.skipped>0 && <p role="alert">{t.skippedRuns} {data.skipped}</p>}
       {!data.items.length && <p>{t.noRuns}</p>}

@@ -8,6 +8,9 @@ These scores do not estimate unconstrained prose or repository patch quality.
 
 from dataclasses import dataclass, replace
 
+TOKEN_OPTIONS = "256/512/1024"
+TURN_OPTIONS = "6/8/9"
+
 
 @dataclass(frozen=True)
 class Criterion:
@@ -281,9 +284,9 @@ modes = {
         "huginn 256; rwkv7 1024; hrm 256.",
         'token_caps = {"rwkv7": _1_, "hrm": _2_, "huginn": _3_}',
         (
-            _quantity("rwkv7", "tok", "256/512/1024", 1024),
-            _quantity("hrm", "tok", "256/512/1024", 256),
-            _quantity("huginn", "tok", "256/512/1024", 256),
+            _quantity("rwkv7", "tok", TOKEN_OPTIONS, 1024),
+            _quantity("hrm", "tok", TOKEN_OPTIONS, 256),
+            _quantity("huginn", "tok", TOKEN_OPTIONS, 256),
         ),
     ),
     "storage_table": Case(
@@ -317,9 +320,9 @@ modes = {
         "operator_review 6; tic_tac_toe 9; dialog 8.",
         'turns = {"tic_tac_toe": _1_, "dialog": _2_, "operator_review": _3_}',
         (
-            _quantity("tic_tac_toe", "turns", "6/8/9", 9),
-            _quantity("dialog", "turns", "6/8/9", 8),
-            _quantity("operator_review", "turns", "6/8/9", 6),
+            _quantity("tic_tac_toe", "turns", TURN_OPTIONS, 9),
+            _quantity("dialog", "turns", TURN_OPTIONS, 8),
+            _quantity("operator_review", "turns", TURN_OPTIONS, 6),
         ),
     ),
 }
@@ -378,8 +381,28 @@ def _paired_case(
 
 
 for _variant, _values in (
-    ("a", dict(index=2, cache=8, import_csv=4, audit=2, export_csv=8, render=4)),
-    ("b", dict(render=2, audit=8, cache=4, index=8, export_csv=4, import_csv=2)),
+    (
+        "a",
+        {
+            "index": 2,
+            "cache": 8,
+            "import_csv": 4,
+            "audit": 2,
+            "export_csv": 8,
+            "render": 4,
+        },
+    ),
+    (
+        "b",
+        {
+            "render": 2,
+            "audit": 8,
+            "cache": 4,
+            "index": 8,
+            "export_csv": 4,
+            "import_csv": 2,
+        },
+    ),
 ):
     _paired_case(
         f"paired_workers_{_variant}",
@@ -394,37 +417,37 @@ for _variant, _values in (
 for _variant, _values in (
     (
         "a",
-        dict(
-            login=100,
-            docs=50,
-            orders=200,
-            feed=50,
-            profile=100,
-            search=200,
-            cart=50,
-            upload=200,
-            status=100,
-            billing=50,
-            checkout=100,
-            inbox=50,
-        ),
+        {
+            "login": 100,
+            "docs": 50,
+            "orders": 200,
+            "feed": 50,
+            "profile": 100,
+            "search": 200,
+            "cart": 50,
+            "upload": 200,
+            "status": 100,
+            "billing": 50,
+            "checkout": 100,
+            "inbox": 50,
+        },
     ),
     (
         "b",
-        dict(
-            profile=200,
-            inbox=100,
-            upload=50,
-            search=50,
-            docs=100,
-            status=50,
-            checkout=200,
-            login=50,
-            billing=100,
-            feed=200,
-            cart=100,
-            orders=50,
-        ),
+        {
+            "profile": 200,
+            "inbox": 100,
+            "upload": 50,
+            "search": 50,
+            "docs": 100,
+            "status": 50,
+            "checkout": 200,
+            "login": 50,
+            "billing": 100,
+            "feed": 200,
+            "cart": 100,
+            "orders": 50,
+        },
     ),
 ):
     _paired_case(
@@ -440,49 +463,49 @@ for _variant, _values in (
 for _variant, _values in (
     (
         "a",
-        dict(
-            logs=7,
-            builds=14,
-            traces=28,
-            reports=7,
-            metrics=28,
-            events=14,
-            uploads=7,
-            dumps=28,
-            errors=14,
-            sessions=7,
-            drafts=14,
-            exports=7,
-            snapshots=28,
-            notes=7,
-            scans=14,
-            previews=7,
-            images=14,
-            backups=28,
-        ),
+        {
+            "logs": 7,
+            "builds": 14,
+            "traces": 28,
+            "reports": 7,
+            "metrics": 28,
+            "events": 14,
+            "uploads": 7,
+            "dumps": 28,
+            "errors": 14,
+            "sessions": 7,
+            "drafts": 14,
+            "exports": 7,
+            "snapshots": 28,
+            "notes": 7,
+            "scans": 14,
+            "previews": 7,
+            "images": 14,
+            "backups": 28,
+        },
     ),
     (
         "b",
-        dict(
-            dumps=14,
-            drafts=7,
-            exports=28,
-            scans=7,
-            reports=14,
-            backups=7,
-            errors=28,
-            builds=7,
-            logs=14,
-            snapshots=7,
-            uploads=28,
-            images=7,
-            sessions=28,
-            notes=14,
-            events=7,
-            previews=28,
-            traces=14,
-            metrics=7,
-        ),
+        {
+            "dumps": 14,
+            "drafts": 7,
+            "exports": 28,
+            "scans": 7,
+            "reports": 14,
+            "backups": 7,
+            "errors": 28,
+            "builds": 7,
+            "logs": 14,
+            "snapshots": 7,
+            "uploads": 28,
+            "images": 7,
+            "sessions": 28,
+            "notes": 14,
+            "events": 7,
+            "previews": 28,
+            "traces": 14,
+            "metrics": 7,
+        },
     ),
 ):
     _paired_case(

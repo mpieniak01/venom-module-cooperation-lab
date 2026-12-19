@@ -13,7 +13,7 @@ type Plan={
   remaining_requests?:number;remaining_usd?:string;max_requests?:number;replace_429?:string|null;rate_limit_reserved_usd?:string;
 };
 function validQuote(plan:Plan,target?:ResumeCampaign){
-  const money=(usd?:string)=>typeof usd==="string"&&/^[0-9]{1,12}(\.[0-9]{1,18})?$/.test(usd);
+  const money=(usd?:string)=>typeof usd==="string"&&/^\d{1,12}(\.\d{1,18})?$/.test(usd);
   if(!/^[a-f0-9]{64}$/.test(plan.plan_hash)||!money(plan.max_usd)||!Number.isInteger(plan.requests)||plan.requests<1||!plan.providers)return false;
   if(!target)return plan.remaining_requests===undefined;
   if(!target.resumable||!/^[a-zA-Z0-9_-]{1,64}$/.test(target.campaign_id))return false;
@@ -37,25 +37,36 @@ function valid(m:Model){
   return typeof m?.id==="string"&&!!m.id&&typeof m.name==="string"&&
     [m.input_price_per_million,m.output_price_per_million].every(p=>p===null||typeof p==="string");
 }
-export async function routerCatalog(signal:AbortSignal):Promise<Catalog>{
+function cachedCatalog():Catalog|undefined{
   const cache=read(cacheKey);
   if(Number.isFinite(cache?.at)&&cache.at<=Date.now()&&Date.now()-cache.at<day&&
     Array.isArray(cache.models)&&cache.models.length&&cache.models.every(valid))return cache;
+  return undefined;
+}
+
+function validatePage(page:Page,offset:number,models:Model[]){
+  if(page.next_offset===null){
+    if(page.total!==models.length||new Set(models.map(m=>m.id)).size!==page.total)throw new Error("Incomplete or duplicate OpenRouter catalog entries");
+    return;
+  }
+  if(page.next_offset<=offset||page.next_offset!==models.length||page.next_offset>=page.total)throw new Error("Invalid OpenRouter catalog offset");
+}
+
+export async function routerCatalog(signal:AbortSignal):Promise<Catalog>{
+  const cache=cachedCatalog();
+  if(cache)return cache;
   const models:Model[]=[];
   let at=0;
   let offset=0;
   while(true){
     const page:Page=await routerModels<Page>(`search?offset=${offset}&limit=100`,{signal});
     if(!offset)at=Date.parse(page.fetched_at);
-    if(!Number.isFinite(at)||Date.parse(page.fetched_at)!==at||!page.models.every(valid))throw Error();
+    if(!Number.isFinite(at)||Date.parse(page.fetched_at)!==at||!page.models.every(valid))throw new Error("Invalid OpenRouter catalog page");
     for(const {id,name,input_price_per_million,output_price_per_million} of page.models){
       models.push({id,name,input_price_per_million,output_price_per_million});
     }
-    if(page.next_offset===null){
-      if(page.total!==models.length||new Set(models.map(m=>m.id)).size!==page.total)throw Error();
-      break;
-    }
-    if(page.next_offset<=offset||page.next_offset!==models.length||page.next_offset>=page.total)throw Error();
+    validatePage(page,offset,models);
+    if(page.next_offset===null)break;
     offset=page.next_offset;
   }
   if(models.length&&!signal.aborted)save(cacheKey,{models,at});
@@ -64,7 +75,33 @@ export async function routerCatalog(signal:AbortSignal):Promise<Catalog>{
 
 function prices(m:Model){
   return [m.input_price_per_million,m.output_price_per_million]
-    .map(p=>p==null||!p.trim()||!Number.isFinite(Number(p))?"—":"$"+Number(p)).join(" / ");
+    .map(p=>!p?.trim()||!Number.isFinite(Number(p))?"—":"$"+Number(p)).join(" / ");
+}
+
+function findSuggestion(history:ResumeCampaign[],attempt:string,chosen:Model[]){
+  return history.find(item=>{
+    if(!item.resumable)return false;
+    if(attempt)return item.campaign_id===attempt;
+    return !chosen.length||chosen.length===item.models.length&&chosen.every(m=>item.models.includes(m.id));
+  });
+}
+
+function QuoteSummary({plan,resume,busy,selected,t}:{plan?:Plan;resume:boolean;busy:boolean;selected:boolean;t:Labels}){
+  if(!plan){
+    if(busy)return <small>{t.routerEstimating}</small>;
+    if(resume)return null;
+    return <small>{selected?t.routerNote:t.routerChoose}</small>;
+  }
+  return <>
+          {resume?<>
+            <span className="block"><b>{t.routerRemaining} · {plan.remaining_usd} USD</b> · {t.calls} {plan.remaining_requests}</span>
+            {plan.replace_429&&<small>{t.routerReplace}</small>}
+            {Number(plan.rate_limit_reserved_usd)>0&&<small>{t.routerReserved} · {plan.rate_limit_reserved_usd} USD</small>}
+          </>:<strong>{t.routerReady}</strong>}
+          <span className="block"><b>{t.routerLimit} · {plan.max_usd} USD</b> · {t.calls} {plan.max_requests??plan.requests}</span>
+          {Object.entries(plan.providers).map(([m,p])=><small key={m}>{m} · {p}</small>)}
+          {!resume&&<small>{t.routerPilot}</small>}
+        </>;
 }
 
 export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
@@ -111,8 +148,7 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
     setResult(undefined);setAttempt("");select(ids);save(choiceKey,ids);show(false);highlight(0);search("");fail("");quote(undefined);
   }
   const base="/language/openrouter";
-  const suggestion=history.find(item=>item.resumable&&(attempt?item.campaign_id===attempt:
-    !chosen.length||chosen.length===item.models.length&&chosen.every(m=>item.models.includes(m.id))));
+  const suggestion=findSuggestion(history,attempt,chosen);
   const config=(item?:ResumeCampaign)=>({models:item?.models??chosen.map(m=>m.id),reduced:true,temporary:true});
   const post=(body:unknown)=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const [progress,setProgress]=useState<Result>();
@@ -174,7 +210,7 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
       .w1-picker .w1-resume {display:grid;gap:6px;border-inline-start:3px solid #2dd4bf;padding-inline-start:12px;min-width:0}
       .w1-picker [role=listbox] {max-height:17rem;overflow:auto;background:#0b1528;border-radius:9px}
       .w1-picker [role=option],.w1-picker .w1-choice {display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:10px;border-bottom:1px solid #334155}
-      .w1-picker [role=option] {cursor:pointer;min-height:44px}
+      .w1-picker [role=option] {cursor:pointer;min-height:44px;width:100%;text-align:left}
       .w1-picker [role=option]:hover,.w1-picker [aria-selected=true] {background:#16424c}
       .w1-picker .w1-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:10px}
       .w1-picker .w1-actions button {min-width:0;min-height:44px;white-space:normal}
@@ -193,7 +229,7 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
     </div>}
     {!resume&&!campaign&&<>
       <strong>{t.routerPick}</strong>
-      {!catalog&&!catalogError&&<span role="status">{t.routerLoading}</span>}
+      {!catalog&&!catalogError&&<output>{t.routerLoading}</output>}
       {!catalog&&catalogError&&<button className="coop-button" onClick={()=>{setCatalogError("");reload(n=>n+1);}}>{t.refresh}</button>}
       {catalog&&<>
         <div>{t.routerPrices}<small>{t.routerCache} · {new Date(catalog.at).toLocaleString(language)}</small></div>
@@ -212,46 +248,38 @@ export function RouterPicker({t,language,onBusy,refresh,history,resumeOnly}:{
               if(e.key==="Enter"&&open&&matches[active]){e.preventDefault();change([...selected,matches[active].id]);}
               if(["ArrowDown","ArrowUp"].includes(e.key)&&matches.length){
                 e.preventDefault();show(true);
-                const next=open?(active+(e.key==="ArrowDown"?1:-1)+matches.length)%matches.length:0;
+                const step=e.key==="ArrowDown"?1:-1;
+                const next=open?(active+step+matches.length)%matches.length:0;
                 highlight(next);document.getElementById(list+next)?.scrollIntoView?.({block:"nearest"});
               }
             }}/>
           <div role="listbox" id={list} hidden={!open} aria-label={t.routerSearch}>
-            {matches.map((m,i)=><div key={m.id} id={list+i} role="option" aria-selected={i===active}
+            {matches.map((m,i)=><button type="button" tabIndex={-1} key={m.id} id={list+i} role="option" aria-selected={i===active}
               onMouseDown={e=>e.preventDefault()} onClick={()=>change([...selected,m.id])}>
               <strong>{m.name}<small>{m.id}</small></strong><b>{prices(m)}</b>
-            </div>)}
+            </button>)}
             {!matches.length&&<p>{t.routerEmpty}</p>}
           </div>
         </>}
       </>}
     </>}
     {!campaign&&<>
-      {(catalog||resume)&&!problem&&!result&&<div role="status">
-        {plan?<>
-          {resume?<>
-            <div><b>{t.routerRemaining} · {plan.remaining_usd} USD</b> · {t.calls} {plan.remaining_requests}</div>
-            {plan.replace_429&&<small>{t.routerReplace}</small>}
-            {Number(plan.rate_limit_reserved_usd)>0&&<small>{t.routerReserved} · {plan.rate_limit_reserved_usd} USD</small>}
-          </>:<strong>{t.routerReady}</strong>}
-          <div><b>{t.routerLimit} · {plan.max_usd} USD</b> · {t.calls} {plan.max_requests??plan.requests}</div>
-          {Object.entries(plan.providers).map(([m,p])=><small key={m}>{m} · {p}</small>)}
-          {!resume&&<small>{t.routerPilot}</small>}
-        </>:<small>{busy?t.routerEstimating:!resume&&(chosen.length?t.routerNote:t.routerChoose)}</small>}
-      </div>}
+      {(catalog||resume)&&!problem&&!result&&<output>
+        <QuoteSummary plan={plan} resume={!!resume} busy={busy} selected={!!chosen.length} t={t}/>
+      </output>}
       <div className="w1-actions">
         <button className="coop-button" disabled={busy||(!resume&&!chosen.length)} onClick={()=>void check(resume)}>{resume?t.routerResumeQuote:t.routerQuote}</button>
         <button className="coop-button coop-start" disabled={busy||!plan||!!problem||(!resume&&!chosen.length)} onClick={()=>void start()}>{resume?t.routerResumeStart:t.routerStart}</button>
         {resume&&!fixed&&<button className="coop-button" disabled={busy} onClick={()=>{setTarget(undefined);quote(undefined);fail("");}}>← {t.newTest}</button>}
       </div>
     </>}
-    {campaign&&<><span role="status">{stopping?t.stopping:t.running} · {campaign}
-      {progress&&<div>{t.receipts} {progress.requests}/{progress.planned} · {t.success} {progress.passed} · {progress.cost_usd} USD</div>}
-      <small>{t.routerKeepOpen}</small></span>
+    {campaign&&<><output>{stopping?t.stopping:t.running} · {campaign}
+      {progress&&<span className="block">{t.receipts} {progress.requests}/{progress.planned} · {t.success} {progress.passed} · {progress.cost_usd} USD</span>}
+      <small>{t.routerKeepOpen}</small></output>
       <button className="coop-button coop-stop" disabled={stopping} onClick={()=>void stop()}>STOP</button></>}
-    {result&&<div role="status">{label(t,result.status)} · {t.receipts} {result.requests}/{result.planned} · {t.success} {result.passed} · {result.cost_usd} USD
-      {result.format_errors>0&&<div>{t.formatErrors} · {result.format_errors}</div>}
-      {result.issue&&<div>{label(t,result.issue)}</div>}</div>}
+    {result&&<output>{label(t,result.status)} · {t.receipts} {result.requests}/{result.planned} · {t.success} {result.passed} · {result.cost_usd} USD
+      {result.format_errors>0&&<span className="block">{t.formatErrors} · {result.format_errors}</span>}
+      {result.issue&&<span className="block">{label(t,result.issue)}</span>}</output>}
     {problem&&<div role="alert" className="break-words">{messages[problem]??<>{reasonLabel(texts(language),problem)} <code>{problem}</code> {t.routerUnknown}</>}</div>}
     </section>
   </section>;

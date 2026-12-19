@@ -6,8 +6,10 @@ import json
 import math
 import statistics
 from collections import defaultdict
+from collections.abc import Iterator
 from typing import Any
 
+from .cases import Case
 from .hybrid import PAIRED_FORMATS, delivered
 from .references import REFERENCES, diagnostic, reference
 
@@ -43,17 +45,7 @@ def _json_valid(text: str) -> bool:
     return True
 
 
-def _row(
-    step: dict[str, str], results: dict[str, Record], b1: Record, b2: Record
-) -> Record:
-    case, fixed = reference(step["case"], step["variant"])
-    variant = step["variant"]
-    a = results[step["source"]] if step["source"] else {}
-    message = delivered(a, variant) if step["source"] else fixed
-    path = [a, b2] if step["source"] else [b2]
-    error = a.get("error")
-    if step["source"] and not message.strip():
-        error = error or "empty_message"
+def _assessment(case: Case, b1: Record, b2: Record, error: str | None) -> Record:
     interpretation = b1.get("text", "")
     patch = b2.get("text", "")
     read_error = b1.get("error") or (None if interpretation.strip() else "empty_read")
@@ -69,6 +61,31 @@ def _row(
         else case.grade(patch)
     )
     return {
+        "interpretation": interpretation,
+        "patch": patch,
+        "read_values": bool(read) and diagnostic(case, interpretation, patch=False),
+        "patch_values": bool(checks) and diagnostic(case, patch, patch=True),
+        "interpret_checks": read,
+        "patch_checks": checks,
+        "understood": not read_error and bool(read) and all(read.values()),
+        "passed": not patch_error and bool(checks) and all(checks.values()),
+        "error": error or read_error or patch_error,
+        "errors": {"A": error, "B1": read_error, "B2": patch_error},
+    }
+
+
+def _row(
+    step: dict[str, str], results: dict[str, Record], b1: Record, b2: Record
+) -> Record:
+    case, fixed = reference(step["case"], step["variant"])
+    variant = step["variant"]
+    a = results[step["source"]] if step["source"] else {}
+    message = delivered(a, variant) if step["source"] else fixed
+    path = [a, b2] if step["source"] else [b2]
+    error = a.get("error")
+    if step["source"] and not message.strip():
+        error = error or "empty_message"
+    return {
         **{k: step[k] for k in ("case", "sender", "receiver", "variant", "source")},
         "message": message,
         **(
@@ -76,8 +93,7 @@ def _row(
             if variant in PAIRED_FORMATS
             else {}
         ),
-        "interpretation": interpretation,
-        "patch": patch,
+        **_assessment(case, b1, b2, error),
         "json_valid": _json_valid(message)
         if variant.removesuffix("_flip")
         in (
@@ -92,20 +108,10 @@ def _row(
             "bench_map_9",
         )
         else None,
-        "read_values": bool(read) and diagnostic(case, interpretation, patch=False),
-        "patch_values": bool(checks) and diagnostic(case, patch, patch=True),
-        "interpret_checks": read,
-        "patch_checks": checks,
-        "understood": not read_error and bool(read) and all(read.values()),
-        "passed": not patch_error and bool(checks) and all(checks.values()),
-        "error": error or read_error or patch_error,
-        "errors": {"A": error, "B1": read_error, "B2": patch_error},
         "tokens": _cost(path),
         "sender_output_tokens": a.get("output_tokens"),
         "receiver_input_tokens": b2.get("input_tokens"),
-        "seconds": sum(r["seconds"] for r in path)
-        if all(r.get("seconds") is not None for r in path)
-        else None,
+        "seconds": _seconds(path),
     }
 
 
@@ -163,23 +169,22 @@ def _merge_fields(receipts: list[Record]) -> Record:
         "error": ", ".join(errors) or None,
         "input_tokens": _total([r.get("input_tokens") for r in receipts]),
         "output_tokens": _total([r.get("output_tokens") for r in receipts]),
-        "seconds": sum(r["seconds"] for r in receipts)
-        if all(r.get("seconds") is not None for r in receipts)
-        else None,
+        "seconds": _seconds(receipts),
     }
 
 
-def report(steps: list[dict[str, str]], results: dict[str, Record]) -> Record:
-    """Only join complete triples. Actual spend includes B1 and unfinished rows."""
-    rows: list[Record] = []
-    recognition: list[Record] = []
-    readers: dict[str, list[bool]] = defaultdict(list)
-    expected: dict[str, int] = defaultdict(int)
+def _seconds(receipts: list[Record]) -> float | None:
+    if any(r.get("seconds") is None for r in receipts):
+        return None
+    return sum(r["seconds"] for r in receipts)
+
+
+def _receipts(
+    steps: list[dict[str, str]], results: dict[str, Record]
+) -> Iterator[tuple[dict[str, str], Record | None]]:
     fields: list[Record] = []
-    interpretations: dict[tuple[str, ...], Record] = {}
     for step in steps:
         result = results.get(step["id"])
-        source = step["source"]
         if "field" in step:
             if step["field"] == "1":
                 fields = []
@@ -190,6 +195,18 @@ def report(steps: list[dict[str, str]], results: dict[str, Record]) -> Record:
             result = (
                 _merge_fields(fields) if len(fields) == int(step["field"]) else None
             )
+        yield step, result
+
+
+def report(steps: list[dict[str, str]], results: dict[str, Record]) -> Record:
+    """Only join complete triples. Actual spend includes B1 and unfinished rows."""
+    rows: list[Record] = []
+    recognition: list[Record] = []
+    readers: dict[str, list[bool]] = defaultdict(list)
+    expected: dict[str, int] = defaultdict(int)
+    interpretations: dict[tuple[str, ...], Record] = {}
+    for step, result in _receipts(steps, results):
+        source = step["source"]
         if source and step["role"] == "B2":
             expected[source] += 1
         if result is None or (source and source not in results):

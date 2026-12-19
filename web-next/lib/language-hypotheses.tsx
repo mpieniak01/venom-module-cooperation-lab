@@ -19,7 +19,27 @@ const name=(id:string)=>id.replace(/^(qwen|mistralai)\//,"");
 const format=(v:string)=>v.replace(/^bench_/,"").toUpperCase();
 const stamp=(date:number,lang:string)=>new Date(date*1000).toLocaleString(lang,{dateStyle:"short",timeStyle:"short"});
 const tokens=(rows:Trial[])=>rows.some(r=>r.tokens==null)?null:rows.reduce((s,r)=>s+(r.tokens??0),0);
-const decision=(r:Trial,c:Copy)=>r.answer==="tak"?c.yes:r.answer==="nie"?c.no:c.unknown;
+function decision(r:Trial,c:Copy){
+  if(r.answer==="tak")return c.yes;
+  return r.answer==="nie"?c.no:c.unknown;
+}
+
+function relevant(role:Trial["role"],h:number){
+  if(h>=5)return role==="H"+h;
+  if(h===3)return role==="B1";
+  if(h===1)return role==="B1"||role==="B2";
+  return role==="B2";
+}
+
+function seriesSize(h:number){
+  if(h===1)return 24;
+  return h===3?9:15;
+}
+
+function seriesPlan(h:number){
+  if(h===1)return "B1 × 9 · B2 × 15";
+  return h===3?"B1 × 9":"B2 × 15";
+}
 function variants(rows:Trial[]){
   return Array.from(new Set(rows.map(r=>r.variant)),v=>rows.filter(r=>r.variant===v));
 }
@@ -32,8 +52,7 @@ function summary(rows:Trial[],h:number,c:Copy){
 }
 function splitSeries(groups:Series[],h:number,filter:string){
   return groups.flatMap(g=>{
-    const selected=g.rows.filter(r=>!r.control&&(!filter||r.model===filter)&&(
-      h===6?r.role==="H6":h===5||h===7?r.role==="H"+h:h===3?r.role==="B1":h===1?["B1","B2"].includes(r.role):r.role==="B2"));
+    const selected=g.rows.filter(r=>!r.control&&(!filter||r.model===filter)&&relevant(r.role,h));
     const buckets=new Map<string,Trial[]>();
     for(const row of selected){
       const key=JSON.stringify([row.sender,row.model]);
@@ -49,27 +68,32 @@ function complete(group:Series,size:number){
   return group.rows.length===size&&new Set(group.rows.map(r=>[r.case,r.variant,r.role].join("/"))).size===size;
 }
 
+function savingsVerdict(series:Series[]){
+  const results=series.filter(g=>complete(g,15)).flatMap(g=>{
+    const comparable=variants(g.rows).filter(v=>v.length===3&&v.every(r=>r.passed&&r.tokens!=null));
+    const en=comparable.find(v=>v[0].variant==="bench_en");
+    const others=comparable.filter(v=>v[0].variant!=="bench_en");
+    if(!en||!others.length)return [];
+    return [others.some(v=>Number(tokens(v))<Number(tokens(en)))];
+  });
+  if(!results.length||new Set(results).size>1)return "partial";
+  return results[0]?"pass":"fail";
+}
+
 function verdict(series:Series[],h:number){
   const rows=series.flatMap(g=>g.rows);
   if(!rows.length)return "missing";
   if(h===6){
     const answers=new Set(rows.map(r=>r.answer));
     if(answers.size!==1)return "partial";
-    return answers.has("tak")?"pass":answers.has("nie")?"fail":"partial";
+    if(answers.has("tak"))return "pass";
+    return answers.has("nie")?"fail":"partial";
   }
   if(h===2){
-    const results=series.filter(g=>complete(g,15)).flatMap(g=>{
-      const comparable=variants(g.rows).filter(v=>v.length===3&&v.every(r=>r.passed&&r.tokens!=null));
-      const en=comparable.find(v=>v[0].variant==="bench_en");
-      const others=comparable.filter(v=>v[0].variant!=="bench_en");
-      if(!en||!others.length)return [];
-      return [others.some(v=>Number(tokens(v))<Number(tokens(en)))];
-    });
-    if(!results.length||new Set(results).size>1)return "partial";
-    return results[0]?"pass":"fail";
+    return savingsVerdict(series);
   }
   if(rows.some(r=>r.passed===false||r.read===false))return "fail";
-  if(h<=4&&!series.some(g=>complete(g,h===1?24:h===3?9:15)))return "partial";
+  if(h<=4&&!series.some(g=>complete(g,seriesSize(h))))return "partial";
   return rows.every(r=>r.passed&&((h!==5&&h!==7)||r.read))?"pass":"partial";
 }
 
@@ -108,7 +132,7 @@ function conclusion(data:Series[],h:number,c:Copy){
     return [c.yes,c.no,c.unknown].map(a=>a+" "+rows.filter(r=>decision(r,c)===a).length).join(" · ");
   }
   if(h===5||h===7)return summary(data.flatMap(g=>g.rows),h,c);
-  const size=h===1?24:h===3?9:15;
+  const size=seriesSize(h);
   const full=data.filter(g=>complete(g,size));
   if(h===2){
     return full.flatMap(({rows})=>{
@@ -125,6 +149,20 @@ function conclusion(data:Series[],h:number,c:Copy){
   return score(data.flatMap(g=>g.rows))+" · "+(h===1?c.complete+" · "+full.length+"/"+data.length+" · ":"")+c.all+" · "+(perfect.join(", ")||"0");
 }
 
+function trialLabel(r:Trial){
+  if(r.role!=="H5"&&r.role!=="H7")return r.role;
+  return "B1 "+(r.read?"✓":"✗")+" · B2";
+}
+
+function controlLabel(control:string,label:string,c:Copy){
+  if(label===c.control)return control==="control_plain"?c.plain:c.example;
+  return control.endsWith("_aligned")?c.aligned:c.reversed;
+}
+
+function checkSummary(r:Trial){
+  return Object.entries(r.checks??{}).map(([field,ok])=>field+" "+(ok?"✓":"✗")).join(" · ");
+}
+
 function SeriesDetails({group,h,c,lang}:{group:Series;h:number;c:Copy;lang:string}){
   const {rows}=group;
   const first=rows[0];
@@ -138,8 +176,8 @@ function SeriesDetails({group,h,c,lang}:{group:Series;h:number;c:Copy;lang:strin
       <div key={items[0].variant} className="w1-variant">
         <b>{format(items[0].variant)} · {score(items)} · {tokens(items)??"—"} tok.
           {items.every(x=>x.cost_usd!=null) && " · $"+items.reduce((s,x)=>s+Number(x.cost_usd),0).toFixed(8)}</b>
-        {items.map((r,i)=><div key={i}>
-          {r.role==="H5"||r.role==="H7"?"B1 "+(r.read?"✓":"✗")+" · B2":r.role} {r.passed?"✓":"✗"} · {r.case.replace(/^paired_/,"")} · {r.tokens??"—"} tok. {r.issue}
+        {items.map(r=><div key={JSON.stringify([r.role,r.case,r.control])}>
+          {trialLabel(r)} {r.passed?"✓":"✗"} · {r.case.replace(/^paired_/,"")} · {r.tokens??"—"} tok. {r.issue}
         </div>)}
       </div>)}
     <small>{group.id}</small>
@@ -166,7 +204,7 @@ export function Hypotheses({language}:{language:string}){
   },[revision]);
   const probes=data?.groups.flatMap(g=>g.rows.filter(r=>(r.control||r.role==="A")&&(!filter||r.model===filter))
     .map(r=>({...g,trial:r})))??[];
-  const models=Array.from(new Set(data?.groups.flatMap(g=>g.rows.map(r=>r.model)))).sort();
+  const models=Array.from(new Set(data?.groups.flatMap(g=>g.rows.map(r=>r.model)))).sort((a,b)=>a.localeCompare(b));
   return <div className="w1-study">
     <style>{`
       .w1-study {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
@@ -213,7 +251,7 @@ export function Hypotheses({language}:{language:string}){
 
     </header>
     {error && <p role="alert" className="break-words">{reasonLabel(texts(language),error)} <code>{error}</code></p>}
-    {!data&&!error && <p role="status">{t.loadingHistory}</p>}
+    {!data&&!error && <output>{t.loadingHistory}</output>}
     {data && <>
       <select aria-label={c.filter} className="coop-field" value={filter} onChange={e=>setFilter(e.target.value)}>
         <option value="">{c.filter}</option>
@@ -232,14 +270,15 @@ export function Hypotheses({language}:{language:string}){
           {title:c.order,info:c.orderInfo,items:extra.filter(({trial:r})=>r.control!=="control_example")},
           {title:c.control,info:c.separate,items:extra.filter(({trial:r})=>r.control==="control_example"||r.control==="control_plain")}
         ]:[{title:c.writer,info:c.writerInfo,items:extra}];
+        const finding=h===6?c.declarations:c.partial;
         return <section className="coop-panel" key={h}>
-          <small>H{h} · {series.length||(h===3&&extra.length)?(h===6?c.declarations:c.partial):c.noData}</small>
+          <small>H{h} · {series.length||(h===3&&extra.length)?finding:c.noData}</small>
           <h2>{title}</h2>
           {series.length>0 && <><b>{conclusion(series,h,c)}</b><p>{c.findings[i]}</p></>}
           <p><strong>{c.missing}</strong> · {c.gaps[i]}</p>
           {series.length>0 && <details open={h===1||h===6}>
             <summary>{c.tests} · {series.length}</summary>
-            {h<=4 && <small>{c.plan} · {h===1?"B1 × 9 · B2 × 15":h===3?"B1 × 9":"B2 × 15"}</small>}
+            {h<=4 && <small>{c.plan} · {seriesPlan(h)}</small>}
             {h===7 && <small>{c.transfer}</small>}
             {series.map(g=><SeriesDetails key={JSON.stringify([g.id,g.rows[0].model,g.rows[0].sender])} group={g} c={c} h={h} lang={language}/>)}
           </details>}
@@ -250,12 +289,12 @@ export function Hypotheses({language}:{language:string}){
               const results=items.filter(x=>x.trial.model===model);
               return <div key={model}>
                 <p><strong>{name(model)}</strong> · {variants(results.map(x=>x.trial)).map(v=>format(v[0].variant)+" "+score(v)).join(" · ")}</p>
-                {results.map(({trial:r,id,date})=><details key={id} className="w1-series">
+                {results.map(({trial:r,id,date})=><details key={JSON.stringify([id,r.variant,r.role,r.case,r.control])} className="w1-series">
                   <summary>
                     <strong>{format(r.variant)} · {r.case.replace(/^paired_/,"")} · {r.role} {r.passed?"✓":"✗"}</strong>
-                    {r.control&&<div>{label===c.control?(r.control==="control_plain"?c.plain:c.example):r.control.endsWith("_aligned")?c.aligned:c.reversed}</div>}
+                    {r.control&&<div>{controlLabel(r.control,label,c)}</div>}
                     <small>OpenRouter · {stamp(date,language)} · {r.tokens??"—"} tok.</small>
-                    <div>{Object.entries(r.checks??{}).map(([field,ok])=>field+" "+(ok?"✓":"✗")).join(" · ")}</div>
+                    <div>{checkSummary(r)}</div>
                     {r.fallback&&<small>{c[r.fallback]}</small>}
                   </summary>
                   <pre>{r.text}</pre>

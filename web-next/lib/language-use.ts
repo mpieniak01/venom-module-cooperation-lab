@@ -57,6 +57,14 @@ export function useLanguageRun() {
   useEffect(()=>{
     const controller=new AbortController();
     const {signal}=controller;
+    async function loadSnapshot(id:string,isActive:boolean){
+      const token=++revision.current;
+      loadingActive.current=isActive;
+      try{
+        const snapshot=await read(id,signal);
+        if(!signal.aborted&&token===revision.current)setRun(snapshot);
+      }finally{if(!signal.aborted)loadingActive.current=false;}
+    }
     async function load() {
       const data=await request<Capabilities>(base+"/capabilities",{signal});
       if(signal.aborted)return;
@@ -72,16 +80,10 @@ export function useLanguageRun() {
         }
       }
       const current=!data.read_only && data.runs.find(item=>active(item.status));
-      const id=current?current.id:refreshSelection.current?selected.current:undefined;
+      const fallback=refreshSelection.current?selected.current:undefined;
       refreshSelection.current=false;
-      if(id){
-        const token=++revision.current;
-        loadingActive.current=!!current;
-        try{
-          const snapshot=await read(id,signal);
-          if(!signal.aborted&&token===revision.current)setRun(snapshot);
-        }finally{if(!signal.aborted)loadingActive.current=false;}
-      }
+      const id=current?current.id:fallback;
+      if(id)await loadSnapshot(id,!!current);
     }
     load().catch(e=>{if(!signal.aborted)setError(failureCode(e));});
     return ()=>{controller.abort();loadingActive.current=false;};
@@ -100,6 +102,12 @@ export function useLanguageRun() {
   },[run,running,busy]);
 
   function edit(next:Selection){setConfig(next);setPlan(undefined);setError("");}
+  async function openRun(id:string){
+    if(loadingActive.current || (running&&!caps?.read_only))return;
+    const token=++revision.current;
+    const snapshot=run?.id===id?undefined:await read(id);
+    if(token===revision.current)setRun(snapshot);
+  }
   async function act(action:"start"|"plan"|"stop"|"resume"|"delete"|"open",id=run?.id){
     if(busy||(caps?.read_only&&action!=="open"))return;
     setBusy(true);
@@ -116,13 +124,10 @@ export function useLanguageRun() {
       } else if(id) {
         if(action==="delete"){
           await request(runPath(id),{method:"DELETE"});
-          setRun(undefined);
+          setRun();
           setCaps(prev=>prev && {...prev,runs:prev.runs.filter(r=>r.id!==id)});
         }else if(action==="open"){
-          if(loadingActive.current || (running&&!caps?.read_only))return;
-          const token=++revision.current;
-          const snapshot=run?.id===id?undefined:await read(id);
-          if(token===revision.current)setRun(snapshot);
+          await openRun(id);
           return;
         }else setRun(await request<Run>(runPath(id)+"/"+action,{method:"POST"}));
       }

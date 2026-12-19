@@ -18,9 +18,48 @@ from .store import LanguageStore, State
 def decision(text: str) -> str:
     # Only an explicit answer at the beginning of the decision section counts.
     match = re.search(
-        r"(?im)^[ \t]*\**(?:1[.)][ \t]*)?(?:decyzja[:.][* \t]*)?\**(TAK|NIE)\b", text
+        r"(?im)^[ \t]*+\**+(?:1[.)][ \t]*+)?(?:decyzja[:.][* \t]*+)?\**+(TAK|NIE)\b",
+        text,
     )
     return match[1].lower() if match and match.start() < 100 else "unknown"
+
+
+def _local_probe(
+    step: State, result: State, names: dict[str, str], prompts: set[str]
+) -> State | None:
+    digest = result.get("prompt_sha256")
+    role = step["role"]
+    h6 = step["variant"] == "recognition" and digest == _digest(DISCOVERY_H6)
+    if not h6 and (digest not in prompts or step["sender"] or "field" in step):
+        return None
+    inputs, outputs = result.get("input_tokens"), result.get("output_tokens")
+    base = {
+        "model": names[step["model"]],
+        "case": step["case"],
+        "variant": step["variant"],
+        "tokens": inputs + outputs
+        if inputs is not None and outputs is not None
+        else None,
+        "issue": result.get("error"),
+    }
+    if h6:
+        return {
+            **base,
+            "role": "H6",
+            "answer": decision(result["text"]) if not base["issue"] else "unknown",
+            "text": result["text"],
+        }
+    # B1 may be the last receipt before a stop. Grade it independently.
+    case, _ = reference(step["case"], step["variant"])
+    checks = (case.interpret if role == "B1" else case.grade)(result["text"])
+    valid = not base["issue"] and bool(checks)
+    return {
+        **base,
+        "role": role,
+        "passed": valid and all(checks.values()),
+        "values": base["issue"] in (None, "invalid_response_format")
+        and diagnostic(case, result["text"], patch=role == "B2"),
+    }
 
 
 def local_rows(data: State, prompts: set[str]) -> list[State]:
@@ -32,60 +71,25 @@ def local_rows(data: State, prompts: set[str]) -> list[State]:
         sender = row["sender"]
         if row["source"] and sender:
             output.append(
-                dict(
-                    model=names[row["receiver"]],
-                    sender=names[sender],
-                    case=row["case"],
-                    variant=row["variant"],
-                    role="H5" if sender == row["receiver"] else "H7",
-                    passed=row["passed"],
-                    read=row["understood"],
-                    issue=row.get("error"),
-                    tokens=row["tokens"],
-                )
+                {
+                    "model": names[row["receiver"]],
+                    "sender": names[sender],
+                    "case": row["case"],
+                    "variant": row["variant"],
+                    "role": "H5" if sender == row["receiver"] else "H7",
+                    "passed": row["passed"],
+                    "read": row["understood"],
+                    "issue": row.get("error"),
+                    "tokens": row["tokens"],
+                }
             )
     for step in steps:
         result = results.get(step["id"])
         if not result:
             continue
-        digest = result.get("prompt_sha256")
-        role = step["role"]
-        h6 = step["variant"] == "recognition" and digest == _digest(DISCOVERY_H6)
-        if not h6 and (digest not in prompts or step["sender"] or "field" in step):
-            continue
-        base = dict(
-            model=names[step["model"]],
-            case=step["case"],
-            variant=step["variant"],
-            tokens=result["input_tokens"] + result["output_tokens"]
-            if result.get("input_tokens") is not None
-            and result.get("output_tokens") is not None
-            else None,
-            issue=result.get("error"),
-        )
-        if h6:
-            output.append(
-                dict(
-                    **base,
-                    role="H6",
-                    answer=decision(result["text"]) if not base["issue"] else "unknown",
-                    text=result["text"],
-                )
-            )
-            continue
-        # B1 may be the last receipt before a stop. Grade it independently.
-        case, _ = reference(step["case"], step["variant"])
-        checks = (case.interpret if role == "B1" else case.grade)(result["text"])
-        valid = not base["issue"] and bool(checks)
-        output.append(
-            dict(
-                **base,
-                role=role,
-                passed=valid and all(checks.values()),
-                values=base["issue"] in (None, "invalid_response_format")
-                and diagnostic(case, result["text"], patch=role == "B2"),
-            )
-        )
+        probe = _local_probe(step, result, names, prompts)
+        if probe is not None:
+            output.append(probe)
     return output
 
 
@@ -98,37 +102,37 @@ def remote_rows(data: State, prompts: set[str]) -> list[State]:
         base["tokens"] = (row.get("usage") or {}).get("total_tokens")
         if row["role"] == "H6" and row["prompt_sha256"] == _digest(DISCOVERY_H6):
             output.append(
-                dict(
+                {
                     **base,
-                    answer=decision(row["text"]) if row["passed"] else "unknown",
-                    text=row["text"],
-                )
+                    "answer": decision(row["text"]) if row["passed"] else "unknown",
+                    "text": row["text"],
+                }
             )
         elif row["role"] == "A":
             output.append(
-                dict(
+                {
                     **base,
-                    passed=row["passed"],
-                    checks=row["checks"],
-                    text=row["text"],
-                    fallback=sender_diagnostic(
+                    "passed": row["passed"],
+                    "checks": row["checks"],
+                    "text": row["text"],
+                    "fallback": sender_diagnostic(
                         row["case"], row["variant"], row["text"]
                     ),
-                )
+                }
             )
         elif row["experiments"][0].startswith("control_"):
             output.append(
-                dict(
+                {
                     **base,
-                    passed=row["passed"],
-                    control=row["experiments"][0],
-                    text=row.get("text"),
-                    checks=row["checks"],
-                    values=row["values"],
-                )
+                    "passed": row["passed"],
+                    "control": row["experiments"][0],
+                    "text": row.get("text"),
+                    "checks": row["checks"],
+                    "values": row["values"],
+                }
             )
         elif row["prompt_sha256"] in prompts:
-            output.append(dict(**base, passed=row["passed"]))
+            output.append({**base, "passed": row["passed"]})
     return output
 
 
@@ -145,7 +149,12 @@ def collect(base: LabStore) -> State:
             continue
         if rows:
             groups.append(
-                dict(id=item["id"], date=item["created"], remote=False, rows=rows)
+                {
+                    "id": item["id"],
+                    "date": item["created"],
+                    "remote": False,
+                    "rows": rows,
+                }
             )
     base._access(OWNER, "language.remote")
     base._safe_root()
@@ -156,12 +165,12 @@ def collect(base: LabStore) -> State:
         cid = item["campaign_id"]
         if not item["requests"]:
             pending.append(
-                dict(
-                    id=cid,
-                    models=item["models"],
-                    date=item["updated"],
-                    issue=item["issue"] or item["status"],
-                )
+                {
+                    "id": cid,
+                    "models": item["models"],
+                    "date": item["updated"],
+                    "issue": item["issue"] or item["status"],
+                }
             )
             continue
         try:
@@ -171,6 +180,12 @@ def collect(base: LabStore) -> State:
             skipped += 1
             continue
         if rows:
-            groups.append(dict(id=cid, date=item["updated"], remote=True, rows=rows))
+            groups.append(
+                {"id": cid, "date": item["updated"], "remote": True, "rows": rows}
+            )
     groups.sort(key=lambda g: g["date"], reverse=True)
-    return dict(groups=groups, skipped=skipped + history["skipped"], pending=pending)
+    return {
+        "groups": groups,
+        "skipped": skipped + history["skipped"],
+        "pending": pending,
+    }

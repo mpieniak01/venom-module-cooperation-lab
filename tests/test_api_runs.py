@@ -42,7 +42,8 @@ def payload():
 async def test_operator_can_discover_start_observe_export_and_delete(client, rig):
     runner, adapters = rig
     caps = (await client.get("/api/v1/cooperation-lab/capabilities")).json()
-    assert caps["ready"] and caps["generation"]
+    assert caps["ready"]
+    assert caps["generation"]
     assert caps["qualified_models"] == [SPEC.model_id]
     assert len(caps["scenarios"]) == 6
     assert adapters == []
@@ -162,9 +163,11 @@ async def test_sse_replays_exact_persisted_sequences_and_cursor_recovery(
         f"/api/v1/cooperation-lab/runs/{run_id}/events/stream",
         headers={"Last-Event-ID": "not-int"},
     )
-    assert bad.status_code == 400 and bad.json()["detail"]["code"] == "invalid_cursor"
+    assert bad.status_code == 400
+    assert bad.json()["detail"]["code"] == "invalid_cursor"
     gap = await client.get(f"/api/v1/cooperation-lab/runs/{run_id}/events?after=99999")
-    assert gap.status_code == 409 and gap.json()["detail"]["code"] == "resync_required"
+    assert gap.status_code == 409
+    assert gap.json()["detail"]["code"] == "resync_required"
     gap = await client.get(
         f"/api/v1/cooperation-lab/runs/{run_id}/events/stream?after=99999"
     )
@@ -341,7 +344,8 @@ async def test_installed_ollama_starts_directly_without_qualification_receipt(
     _, spec, _ = install(runner)
     caps = (await client.get("/api/v1/cooperation-lab/capabilities")).json()
     model = next(m for m in caps["models"] if m["model_id"] == spec.model_id)
-    assert model["can_run"] and not model["qualified"]
+    assert model["can_run"]
+    assert not model["qualified"]
     assert caps["ready"]
     for index in range(2):
         result = await client.post(
@@ -392,8 +396,10 @@ async def test_verified_lan_reads_only_run_summaries(rig, monkeypatch):
         headers=headers,
     ) as phone:
         caps = await phone.get("capabilities")
-        assert caps.json()["read_only"] and not caps.json()["ready"]
-        assert caps.json()["models"] == [] and "runtime" not in caps.json()
+        assert caps.json()["read_only"]
+        assert not caps.json()["ready"]
+        assert caps.json()["models"] == []
+        assert "runtime" not in caps.json()
         listing = await phone.get("runs?limit=100")
         detail = await phone.get("runs/sample")
         for response in (listing, detail, caps):

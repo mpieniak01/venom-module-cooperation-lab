@@ -72,10 +72,16 @@ function Results({t,report:source,identities}:{t:Labels;report:Report;identities
   </section>;
 }
 
+function initialView():string {
+  if(typeof window==="undefined")return "local";
+  if(window.location.hash==="#w1-openrouter")return "remote";
+  return window.location.hash==="#w1-hypotheses"?"study":"local";
+}
+
 export function LanguageWorkspace({language}:{language:string}){
   const t=languageLabels(language);
   const [remoteBusy,setRemoteBusy]=useState(false);
-  const [view,setView]=useState(()=>typeof window==="undefined"?"local":window.location.hash==="#w1-openrouter"?"remote":window.location.hash==="#w1-hypotheses"?"study":"local");
+  const [view,setView]=useState(initialView);
   const viewport=useWorkspaceViewport();
   const {hypothesis,setHypothesis,caps,history,run,config,plan,busy,error,running,edit,act,refresh}=useLanguageRun();
   const outcomes=run?.results && Object.values(run.results);
@@ -87,7 +93,7 @@ export function LanguageWorkspace({language}:{language:string}){
   const archive=history.filter(item=>!running||item.id!==run?.id);
   const details=run&&<div className="w1-report">
     <div className="coop-controls">
-        <span role="status">{label(t,run.status)} · {run.done}/{run.calls} · {t.tokens} {run.report?.actual_tokens??"—"}</span>
+        <output>{label(t,run.status)} · {run.done}/{run.calls} · {t.tokens} {run.report?.actual_tokens??"—"}</output>
         <p>{t.limit} {options(t,run.config)} · {t.capped} {outcomes?.filter(r=>r.stop_reason==="length"||r.error==="token_limit").length??"—"} · {t.blank} {outcomes?.filter(r=>r.error==="empty_response").length??"—"}</p>
         {!caps?.read_only && running && <><progress aria-label={t.calls} max={run.calls} value={run.done}/><button className="coop-button coop-stop" disabled={busy||run.status==="stopping"} onClick={()=>void act("stop")}>STOP</button></>}
         {!caps?.read_only && ["failed","stopped"].includes(run.status) && !outcomes?.some(r=>r.error) && <button className="coop-button" disabled={busy||!caps?.ready} onClick={()=>void act("resume")}>{t.resume}</button>}
@@ -147,12 +153,14 @@ export function LanguageWorkspace({language}:{language:string}){
       <button className="coop-button" disabled={remoteBusy} aria-pressed={view==="remote"} onClick={()=>setView("remote")}>{t.remote}</button>
       <button className="coop-button" disabled={remoteBusy} aria-pressed={view==="study"} onClick={()=>setView("study")}>{hypothesisCopy(language).title}</button>
     </div>
-    {view==="study"?<Hypotheses language={language}/>:view==="remote" ? <RemoteHistory busy={remoteBusy} onBusy={setRemoteBusy} operator={!!caps&&!caps.read_only} language={language} t={t} download={download}/> : <>
+    {view==="study" && <Hypotheses language={language}/> }
+    {view==="remote" && <RemoteHistory busy={remoteBusy} onBusy={setRemoteBusy} operator={!!caps&&!caps.read_only} language={language} t={t} download={download}/> }
+    {view==="local" && <>
     <header className="coop-header"><div><h2>W1 · {t.local}</h2><p>{caps?.read_only?t.viewOnly:t.intro}</p></div>
       <button className="coop-button" disabled={locked} onClick={refresh}>{t.refresh}</button>
     </header>
     {error && <p role="alert" className="break-words">{reasonLabel(texts(language),error)} <code>{error}</code></p>}
-    {caps && !caps.read_only && !running && (!caps.ready || models.length===0) && <p role="status">{t.unavailable}</p>}
+    {caps && !caps.read_only && !running && (!caps.ready || models.length===0) && <output>{t.unavailable}</output>}
     {caps && !caps.read_only && !running && <fieldset className="coop-panel" disabled={locked}>
       <legend className="w1-heading">{t.newTest}</legend>
       <MatrixControls caps={caps} h={hypothesis} setH={setHypothesis} config={config} edit={edit} t={t} language={language}/>
@@ -179,7 +187,7 @@ export function LanguageWorkspace({language}:{language:string}){
       </details>
       <div className="coop-controls">
         <button className="coop-button" disabled={!valid||busy} onClick={()=>void act("plan")}>{t.plan}</button>
-        {plan?<><span role="status">{t.calls} {plan.calls} · {t.comparisons} {plan.comparisons} · {t.budget} {plan.calls*limit}</span>
+        {plan?<><output>{t.calls} {plan.calls} · {t.comparisons} {plan.comparisons} · {t.budget} {plan.calls*limit}</output>
           <button className="coop-button coop-start" disabled={!valid||busy} onClick={()=>void act("start")}>{t.start}</button></>:<span className="coop-settings-hint">{t.empty}</span>}
       </div>
     </fieldset>}

@@ -170,7 +170,8 @@ def test_three_keyed_decisions(key: str) -> None:
 def test_paired_maps(name: str, size: int) -> None:
     a, b = [f"paired_{name}_{version}" for version in "ab"]
     left, right = PAIRED[a], PAIRED[b]
-    assert len(left) == size and left.keys() == right.keys()
+    assert len(left) == size
+    assert left.keys() == right.keys()
     assert CASES[a].code == CASES[b].code
     assert CASES[a].patch_instruction == CASES[b].patch_instruction
     names = {target.name for target in CASES[a].criteria}
@@ -183,7 +184,8 @@ def test_paired_maps(name: str, size: int) -> None:
             _, english = reference(key, "ref_en" + suffix)
             rows = json.loads(text)["rows"]
             values = {row["key"]: row["value"] for row in rows}
-            assert len(rows) == size and list(values) == list(PAIRED[key])
+            assert len(rows) == size
+            assert list(values) == list(PAIRED[key])
             if not suffix:
                 assert values == PAIRED[key]
             assert all(f"{k} {v}" in english for k, v in values.items())

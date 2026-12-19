@@ -30,9 +30,13 @@ def request(probe: str) -> dict[str, str]:
         }[fmt]
         + f"Configuration: {values}."
     )
-    return dict(
-        case=key, variant="bench_" + fmt, experiment="sender_v1", role="A", user=user
-    )
+    return {
+        "case": key,
+        "variant": "bench_" + fmt,
+        "experiment": "sender_v1",
+        "role": "A",
+        "user": user,
+    }
 
 
 def unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -41,30 +45,38 @@ def unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(items)
 
 
+def _decode_json(text: str) -> list[dict[str, Any]]:
+    obj = json.loads(text, object_pairs_hook=unique)
+    if (
+        not isinstance(obj, dict)
+        or list(obj) != ["rows"]
+        or not isinstance(obj["rows"], list)
+    ):
+        raise ValueError("schema")
+    rows = obj["rows"]
+    if not all(isinstance(r, dict) and list(r) == ["key", "value"] for r in rows):
+        raise ValueError("columns")
+    return rows
+
+
+def _decode_toon(text: str) -> list[dict[str, Any]]:
+    header, *lines = text.splitlines()
+    if header != f"rows[{len(lines)}]{{key,value}}:":
+        raise ValueError("header")
+    result = []
+    for line in lines:
+        row = re.fullmatch(r' {2}([a-z_]+|"[a-z_]+"),(.+)', line)
+        if not row:
+            raise ValueError("record")
+        result.append({"key": row[1].strip('"'), "value": json.loads(row[2])})
+    return result
+
+
 def decode(fmt: str, text: str) -> list[dict[str, Any]]:
     if fmt == "json":
-        obj = json.loads(text, object_pairs_hook=unique)
-        if (
-            not isinstance(obj, dict)
-            or list(obj) != ["rows"]
-            or not isinstance(obj["rows"], list)
-        ):
-            raise ValueError("schema")
-        rows = obj["rows"]
-        if not all(isinstance(r, dict) and list(r) == ["key", "value"] for r in rows):
-            raise ValueError("columns")
-        return rows
+        return _decode_json(text)
     if fmt == "toon":
-        header, *lines = text.splitlines()
-        if header != f"rows[{len(lines)}]{{key,value}}:":
-            raise ValueError("header")
-        result = []
-        for line in lines:
-            row = re.fullmatch(r'  ([a-z_]+|"[a-z_]+"),(.+)', line)
-            if not row:
-                raise ValueError("record")
-            result.append(dict(key=row[1].strip('"'), value=json.loads(row[2])))
-        return result
+        return _decode_toon(text)
     match = re.fullmatch(
         r'class A: *key, *value\s+\{\s*"rows"\s*:\s*\[(.*)\]\s*\}', text, re.S
     )
@@ -78,7 +90,7 @@ def decode(fmt: str, text: str) -> list[dict[str, Any]]:
     result = []
     for part in parts:
         key, value = json.loads("[" + part + "]")
-        result.append(dict(key=key, value=value))
+        result.append({"key": key, "value": value})
     return result
 
 
@@ -93,17 +105,17 @@ def grade(case: str, variant: str, text: str) -> dict[str, bool]:
             raise ValueError("type")
     except (ValueError, RecursionError):
         return {"format": False}
-    return dict(
-        format=True,
-        keys=[r["key"] for r in rows] == list(expected),
-        values=[json.dumps(r["value"]) for r in rows]
+    return {
+        "format": True,
+        "keys": [r["key"] for r in rows] == list(expected),
+        "values": [json.dumps(r["value"]) for r in rows]
         == [json.dumps(v) for v in expected.values()],
-    )
+    }
 
 
 def diagnostic(case: str, variant: str, text: str) -> str | None:
     """Identify lossless JSON fallbacks without changing the strict sender score."""
-    fenced = re.fullmatch(r"`{3}json\s*\n(.*)\n`{3}", text.strip(), re.S)
+    fenced = re.fullmatch(r"`{3}json[ \t\r]*\n(.*)\n`{3}", text.strip(), re.S)
     if (
         variant == "bench_json"
         and fenced

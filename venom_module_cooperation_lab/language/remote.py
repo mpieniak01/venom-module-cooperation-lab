@@ -7,9 +7,10 @@ import re
 import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import closing
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 from ..storage import RECEIPT_FILES
 from . import sender
@@ -109,20 +110,7 @@ def control_entry(entries: list[dict[str, str]], b1_control: str) -> dict[str, s
     return row
 
 
-def plan_campaign(
-    *,
-    models: list[str],
-    quote: Quote,
-    independent: bool = False,
-    reduced: bool = False,
-    discovery: bool = False,
-    b1_control: str | None = None,
-    sender_probe: str | None = None,
-) -> Record:
-    if not 1 <= len(models) <= 2 or len(set(models)) != len(models):
-        raise RemoteError("invalid_models")
-    providers: dict[str, str] = {}
-    calls: dict[str, Record] = {}
+def _verified_entries(reduced: bool) -> list[dict[str, str]]:
     entries = manifest()
     # Pin the offline export audited with the independent notation libraries.
     data = json.dumps(entries, ensure_ascii=False, indent=2) + "\n"
@@ -134,6 +122,17 @@ def plan_campaign(
         entries = reduced_entries(entries)
         if len(entries) != 24 or len({e["prompt_sha256"] for e in entries}) != 24:
             raise RemoteError("invalid_reduced_manifest")
+    return entries
+
+
+def _campaign_entries(
+    independent: bool,
+    reduced: bool,
+    discovery: bool,
+    b1_control: str | None,
+    sender_probe: str | None,
+) -> list[dict[str, str]]:
+    entries = _verified_entries(reduced)
     if b1_control is not None:
         if (
             b1_control
@@ -154,65 +153,100 @@ def plan_campaign(
         ):
             raise RemoteError("invalid_sender_mode")
         entry = sender.request(sender_probe)
-        entries = [dict(**entry, prompt_sha256=_digest(entry["user"]))]
-    params = dict(_PARAMS)
+        entries = [{**entry, "prompt_sha256": _digest(entry["user"])}]
     if discovery:
         if reduced or independent:
             raise RemoteError("invalid_discovery_mode")
-        params["max_tokens"] = 768
         entries = [
-            dict(
-                experiment="discovery",
-                case="h6",
-                variant="recognition",
-                role="H6",
-                user=DISCOVERY_H6,
-                prompt_sha256=_digest(DISCOVERY_H6),
-            )
-        ]
-    for model in models:
-        pilot = True
-        for item in entries:
-            request = dict(model=model, user=item["user"], **params)
-            offer = quote(**request)
-            provider = offer["provider"]
-            if not provider or providers.setdefault(model, provider) != provider:
-                raise RemoteError("unstable_route")
-            key = _digest(
-                [
-                    request,
-                    provider,
-                    offer["quote_hash"],
-                    item["experiment"] if independent else None,
-                ]
-            )
-            if key in calls:
-                calls[key]["experiments"].append(item["experiment"])
-                continue
-            sample = (
-                sender_probe is not None
-                or b1_control is not None
-                or discovery
-                or (pilot and item["role"] == "B2")
-            )
-            calls[key] = {
-                **{k: item[k] for k in ("case", "variant", "role", "prompt_sha256")},
-                "key": key,
-                "pilot": sample,
-                "experiments": [item["experiment"]],
-                "model": model,
-                "provider": provider,
-                "quote_hash": offer["quote_hash"],
-                "estimated_usd": str(_usd(offer["estimated_usd"])),
+            {
+                "experiment": "discovery",
+                "case": "h6",
+                "variant": "recognition",
+                "role": "H6",
+                "user": DISCOVERY_H6,
+                "prompt_sha256": _digest(DISCOVERY_H6),
             }
-            if sample:
-                pilot = False
+        ]
+
+    return entries
+
+
+def _quote_model(
+    model: str,
+    quote: Quote,
+    entries: list[dict[str, str]],
+    params: Record,
+    providers: dict[str, str],
+    calls: dict[str, Record],
+    independent: bool,
+    single: bool,
+) -> None:
+    pilot = True
+    for item in entries:
+        request = {"model": model, "user": item["user"], **params}
+        offer = quote(**request)
+        provider = offer["provider"]
+        if not provider or providers.setdefault(model, provider) != provider:
+            raise RemoteError("unstable_route")
+        key = _digest(
+            [
+                request,
+                provider,
+                offer["quote_hash"],
+                item["experiment"] if independent else None,
+            ]
+        )
+        if key in calls:
+            calls[key]["experiments"].append(item["experiment"])
+            continue
+
+        sample = single or (pilot and item["role"] == "B2")
+        calls[key] = {
+            **{k: item[k] for k in ("case", "variant", "role", "prompt_sha256")},
+            "key": key,
+            "pilot": sample,
+            "experiments": [item["experiment"]],
+            "model": model,
+            "provider": provider,
+            "quote_hash": offer["quote_hash"],
+            "estimated_usd": str(_usd(offer["estimated_usd"])),
+        }
+        if sample:
+            pilot = False
+
+
+def plan_campaign(
+    *,
+    models: list[str],
+    quote: Quote,
+    independent: bool = False,
+    reduced: bool = False,
+    discovery: bool = False,
+    b1_control: str | None = None,
+    sender_probe: str | None = None,
+) -> Record:
+    if not 1 <= len(models) <= 2 or len(set(models)) != len(models):
+        raise RemoteError("invalid_models")
+    providers: dict[str, str] = {}
+    calls: dict[str, Record] = {}
+
+    entries = _campaign_entries(
+        independent, reduced, discovery, b1_control, sender_probe
+    )
+    params: Record = _PARAMS.copy()
+    if discovery:
+        params["max_tokens"] = 768
+    single = sender_probe is not None or b1_control is not None or discovery
+    for model in models:
+        _quote_model(
+            model, quote, entries, params, providers, calls, independent, single
+        )
     rows = list(calls.values())
     samples = [r for r in rows if r["pilot"]]
     # Reuse planned calls as early checks, without paying for extra probes.
     sizes = {e["prompt_sha256"]: len(e["user"].encode()) for e in entries}
     first = samples.copy()
-    for role in () if discovery or b1_control or sender_probe else ("B1", "B2"):
+    for role in () if single else ("B1", "B2"):
         for model in models:
             candidates = (
                 r
@@ -221,16 +255,16 @@ def plan_campaign(
             )
             first.append(max(candidates, key=lambda r: sizes[r["prompt_sha256"]]))
     rows = first + [r for r in rows if r not in first]
-    result: Record = dict(
-        rows=rows,
-        requests=len(rows),
-        estimated_usd=str(_estimate(rows)),
-        pilot_requests=len(samples),
-        pilot_estimated_usd=str(_estimate(samples)),
-        providers=providers,
-        independent=independent,
-        parameters=params,
-    )
+    result: Record = {
+        "rows": rows,
+        "requests": len(rows),
+        "estimated_usd": str(_estimate(rows)),
+        "pilot_requests": len(samples),
+        "pilot_estimated_usd": str(_estimate(samples)),
+        "providers": providers,
+        "independent": independent,
+        "parameters": params,
+    }
     if reduced:
         result["reduced"] = True
         # Bind the stop rule to the approved quote. Older archives stay strict.
@@ -267,11 +301,11 @@ def _total(values: list[int | None]) -> int | None:
 def _summary(rows: list[Record]) -> Record:
     cost = sum((_usd(r["cost_usd"]) for r in rows), Decimal(0))
     passed = sum(r["passed"] for r in rows)
-    return dict(
-        requests=len(rows),
-        passed=passed,
-        elapsed_ms=_total([r.get("elapsed_ms") for r in rows]),
-        usage={
+    return {
+        "requests": len(rows),
+        "passed": passed,
+        "elapsed_ms": _total([r.get("elapsed_ms") for r in rows]),
+        "usage": {
             name: _total([(r.get("usage") or {}).get(name) for r in rows])
             for name in ("prompt_tokens", "completion_tokens", "total_tokens")
         }
@@ -284,9 +318,9 @@ def _summary(rows: list[Record]) -> Record:
                 ("completion_tokens_details", "reasoning_tokens"),
             )
         },
-        cost_usd=str(cost),
-        usd_per_success=str(cost / passed) if passed else None,
-    )
+        "cost_usd": str(cost),
+        "usd_per_success": str(cost / passed) if passed else None,
+    }
 
 
 def _score(row: Record, result: Record) -> Record:
@@ -382,7 +416,57 @@ def campaign_history(directory: Path) -> Record:
             ):
                 skipped += 1
     items.sort(key=lambda item: item["updated"], reverse=True)
-    return dict(items=items, skipped=skipped)
+    return {"items": items, "skipped": skipped}
+
+
+def _status(
+    plan: Record,
+    rows: list[Record],
+    pending: tuple[str] | None,
+    failure: tuple[str] | None,
+) -> tuple[str, str | None]:
+    issue = _blocking_issue(plan, rows)
+    status = "stopped"
+    if pending:
+        status = "pending"
+        if failure:
+            issue = failure[0]
+    elif issue or any(_usd(r["cost_usd"]) > _usd(r["estimated_usd"]) for r in rows):
+        status = "blocked"
+        issue = issue or "estimate_exceeded"
+    elif len(rows) == plan["requests"]:
+        status = "completed"
+    elif len(rows) == plan["pilot_requests"] and all(r["pilot"] for r in rows):
+        status = "pilot_complete"
+
+    return status, issue
+
+
+def _resumable(
+    plan: Record,
+    rows: list[Record],
+    pending: tuple[str] | None,
+    failure: tuple[str] | None,
+    replacement: tuple[str, str, str] | None,
+) -> bool:
+    # Eligibility is provisional. The operator must refresh the quote and the
+    # host must verify any rate limit before a replacement can be approved.
+    return bool(
+        plan.get("reduced")
+        and not plan["independent"]
+        and len(rows) < plan["requests"]
+        and (not pending or (not replacement and failure == ("openrouter_http_429",)))
+        and not _blocking_issue({**plan, "format_policy": FORMAT_POLICY}, rows)
+        and all(_usd(r["cost_usd"]) <= _usd(r["estimated_usd"]) for r in rows)
+    )
+
+
+def _call_id(
+    campaign_id: str, key: str, replacement: tuple[str, str, str] | None
+) -> str:
+    if replacement and replacement[0] == key:
+        key += ":replacement"
+    return _request_id(campaign_id, key)
 
 
 def report_campaign(
@@ -417,29 +501,9 @@ def report_campaign(
     if evidence:
         for row in rows:
             row["text"] = saved[row["key"]]["text"]
-    issue = _blocking_issue(plan, rows)
-    status = "stopped"
-    if pending:
-        status = "pending"
-        if failure:
-            issue = failure[0]
-    elif issue or any(_usd(r["cost_usd"]) > _usd(r["estimated_usd"]) for r in rows):
-        status = "blocked"
-        issue = issue or "estimate_exceeded"
-    elif len(rows) == plan["requests"]:
-        status = "completed"
-    elif len(rows) == plan["pilot_requests"] and all(r["pilot"] for r in rows):
-        status = "pilot_complete"
-    # Eligibility is provisional. The operator must refresh the quote and the
-    # host must verify any rate limit before a replacement can be approved.
-    resumable = bool(
-        plan.get("reduced")
-        and not plan["independent"]
-        and len(rows) < plan["requests"]
-        and (not pending or (not replacement and failure == ("openrouter_http_429",)))
-        and not _blocking_issue({**plan, "format_policy": FORMAT_POLICY}, rows)
-        and all(_usd(r["cost_usd"]) <= _usd(r["estimated_usd"]) for r in rows)
-    )
+
+    status, issue = _status(plan, rows, pending, failure)
+    resumable = _resumable(plan, rows, pending, failure, replacement)
     return dict(
         campaign_id=campaign_id,
         resumable=resumable,
@@ -452,12 +516,7 @@ def report_campaign(
         issue=issue,
         rate_limit_receipt=replacement[1] if replacement else None,
         rate_limit_reserved_usd=replacement[2] if replacement else None,
-        pending_request_id=_request_id(
-            campaign_id,
-            pending[0] + ":replacement"
-            if replacement and replacement[0] == pending[0]
-            else pending[0],
-        )
+        pending_request_id=_call_id(campaign_id, pending[0], replacement)
         if pending
         else None,
         rows=rows,
@@ -592,6 +651,77 @@ def _replacement(db: sqlite3.Connection) -> tuple[str, str, str] | None:
     return None
 
 
+def _persist_plan(
+    db: sqlite3.Connection, plan: Record, stage: str, resume_hash: str | None
+) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS plan(data TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY,result TEXT)")
+    previous = db.execute("SELECT data FROM plan").fetchone()
+    if previous is None:
+        if stage != "pilot":
+            raise RemoteError("pilot_required")
+        db.execute("INSERT INTO plan VALUES (?)", (json.dumps(plan),))
+    elif json.loads(previous[0]) != plan:
+        # A newly approved full resume may only add the format stop rule.
+        legacy = dict(plan)
+        policy = legacy.pop("format_policy", None)
+        legacy.pop("plan_hash")
+        legacy["plan_hash"] = _legacy_hash(plan)
+        if stage != "full" or not policy or json.loads(previous[0]) != legacy:
+            raise RemoteError("campaign_plan_changed")
+        if not resume_hash:
+            raise RemoteError("campaign_not_approved")
+        # Preserve the original approval. Any guard below rolls this back.
+        db.execute("CREATE TABLE prior_plan(data TEXT NOT NULL)")
+        db.execute("INSERT INTO prior_plan VALUES (?)", previous)
+        db.execute("UPDATE plan SET data=?", (json.dumps(plan),))
+
+
+def _check_receipts(
+    plan: Record,
+    saved: dict[str, Record],
+    stage: str,
+    resume_hash: str | None,
+    replacement: tuple[str, str, str] | None,
+    max_usd: str,
+    max_requests: int,
+) -> None:
+    if replacement and stage == "full":
+        total = sum(
+            (
+                _usd(
+                    saved[r["key"]]["cost_usd"]
+                    if r["key"] in saved
+                    else r["estimated_usd"]
+                )
+                for r in plan["rows"]
+            ),
+            Decimal(0),
+        )
+        if (
+            total + _usd(replacement[2]) > _usd(max_usd)
+            or max_requests < plan["requests"] + 1
+        ):
+            raise RemoteError("replacement_limit")
+    if any(
+        _usd(saved[r["key"]]["cost_usd"]) > _usd(r["estimated_usd"])
+        for r in plan["rows"]
+        if r["key"] in saved
+    ):
+        raise RemoteError("estimate_exceeded")
+    scored = [_score(r, saved[r["key"]]) for r in plan["rows"] if r["key"] in saved]
+    if issue := _blocking_issue(plan, scored):
+        raise RemoteError(issue)
+    # Resume runs pilots first in manifest order, with the same strict
+    # pilot stop rule. A normal full run still requires all pilot receipts.
+    if (
+        stage == "full"
+        and not resume_hash
+        and any(row["pilot"] and row["key"] not in saved for row in plan["rows"])
+    ):
+        raise RemoteError("pilot_required")
+
+
 def _prepare(
     db: sqlite3.Connection,
     plan: Record,
@@ -605,27 +735,8 @@ def _prepare(
 ) -> dict[str, Record]:
     with db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("CREATE TABLE IF NOT EXISTS plan(data TEXT NOT NULL)")
-        db.execute("CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY,result TEXT)")
-        previous = db.execute("SELECT data FROM plan").fetchone()
-        if previous is None:
-            if stage != "pilot":
-                raise RemoteError("pilot_required")
-            db.execute("INSERT INTO plan VALUES (?)", (json.dumps(plan),))
-        elif json.loads(previous[0]) != plan:
-            # A newly approved full resume may only add the format stop rule.
-            legacy = dict(plan)
-            policy = legacy.pop("format_policy", None)
-            legacy.pop("plan_hash")
-            legacy["plan_hash"] = _legacy_hash(plan)
-            if stage != "full" or not policy or json.loads(previous[0]) != legacy:
-                raise RemoteError("campaign_plan_changed")
-            if not resume_hash:
-                raise RemoteError("campaign_not_approved")
-            # Preserve the original approval. Any guard below rolls this back.
-            db.execute("CREATE TABLE prior_plan(data TEXT NOT NULL)")
-            db.execute("INSERT INTO prior_plan VALUES (?)", previous)
-            db.execute("UPDATE plan SET data=?", (json.dumps(plan),))
+
+        _persist_plan(db, plan, stage, resume_hash)
         if replace_429:
             if stage != "full" or not plan.get("reduced") or _replacement(db):
                 raise RemoteError("unresolved_request")
@@ -640,40 +751,10 @@ def _prepare(
         ):
             raise RemoteError("campaign_not_approved")
         replacement = _replacement(db)
-        if replacement and stage == "full":
-            total = sum(
-                (
-                    _usd(
-                        saved[r["key"]]["cost_usd"]
-                        if r["key"] in saved
-                        else r["estimated_usd"]
-                    )
-                    for r in plan["rows"]
-                ),
-                Decimal(0),
-            )
-            if (
-                total + _usd(replacement[2]) > _usd(max_usd)
-                or max_requests < plan["requests"] + 1
-            ):
-                raise RemoteError("replacement_limit")
-        if any(
-            _usd(saved[r["key"]]["cost_usd"]) > _usd(r["estimated_usd"])
-            for r in plan["rows"]
-            if r["key"] in saved
-        ):
-            raise RemoteError("estimate_exceeded")
-        scored = [_score(r, saved[r["key"]]) for r in plan["rows"] if r["key"] in saved]
-        if issue := _blocking_issue(plan, scored):
-            raise RemoteError(issue)
-        # Resume runs pilots first in manifest order, with the same strict
-        # pilot stop rule. A normal full run still requires all pilot receipts.
-        if (
-            stage == "full"
-            and not resume_hash
-            and any(row["pilot"] and row["key"] not in saved for row in plan["rows"])
-        ):
-            raise RemoteError("pilot_required")
+
+        _check_receipts(
+            plan, saved, stage, resume_hash, replacement, max_usd, max_requests
+        )
         return saved
 
 
@@ -688,38 +769,44 @@ def _reserve(db: sqlite3.Connection, key: str) -> None:
         db.execute("INSERT INTO calls(id) VALUES (?)", (key,))
 
 
-async def run_campaign(
-    *,
-    directory: Path,
-    campaign_id: str,
-    models: list[str],
-    quote: Quote,
-    execute: Execute,
+class _RunOptions(TypedDict, total=False):
+    approve_series: bool
+    verify_limit: VerifyLimit | None
+    replace_429: str | None
+    independent: bool
+    reduced: bool
+    discovery: bool
+    b1_control: str | None
+    sender_probe: str | None
+    stage: str
+    space: Callable[[int], None]
+    stop: Callable[[], bool]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Settings:
+    approve_series: bool = False
+    verify_limit: VerifyLimit | None = None
+    replace_429: str | None = None
+    independent: bool = False
+    reduced: bool = False
+    discovery: bool = False
+    b1_control: str | None = None
+    sender_probe: str | None = None
+    stage: str = "pilot"
+    space: Callable[[int], None] = lambda size: None
+    stop: Callable[[], bool] = lambda: False
+
+
+def _approved_rows(
+    plan: Record,
+    stage: str,
+    reduced: bool,
     approved_hash: str,
-    approve_series: bool = False,
-    verify_limit: VerifyLimit | None = None,
-    replace_429: str | None = None,
-    max_usd: str,
+    approve_series: bool,
     max_requests: int,
-    independent: bool = False,
-    reduced: bool = False,
-    discovery: bool = False,
-    b1_control: str | None = None,
-    sender_probe: str | None = None,
-    stage: str = "pilot",
-    space: Callable[[int], None] = lambda size: None,
-    stop: Callable[[], bool] = lambda: False,
-) -> Record:
-    plan = await asyncio.to_thread(
-        plan_campaign,
-        models=models,
-        quote=quote,
-        independent=independent,
-        reduced=reduced,
-        discovery=discovery,
-        b1_control=b1_control,
-        sender_probe=sender_probe,
-    )
+    max_usd: str,
+) -> tuple[list[Record], str | None]:
     resume_hash = (
         approved_hash
         if stage == "full" and reduced and plan["plan_hash"] != approved_hash
@@ -735,15 +822,125 @@ async def run_campaign(
         raise RemoteError("request_limit")
     if _estimate(approved_rows) > _usd(max_usd):
         raise RemoteError("usd_limit")
+
+    return rows, resume_hash
+
+
+def _prompts(
+    b1_control: str | None, sender_probe: str | None, discovery: bool
+) -> dict[str, str]:
     entries = manifest()
     if b1_control:
         entries = [control_entry(entries, b1_control)]
     if sender_probe:
         entry = sender.request(sender_probe)
-        entries = [dict(**entry, prompt_sha256=_digest(entry["user"]))]
+        entries = [{**entry, "prompt_sha256": _digest(entry["user"])}]
     prompts = {r["prompt_sha256"]: r["user"] for r in entries}
     if discovery:
         prompts[_digest(DISCOVERY_H6)] = DISCOVERY_H6
+
+    return prompts
+
+
+def _record_failure(db: sqlite3.Connection, key: str, exc: Exception) -> None:
+    if getattr(exc, "openrouter_not_sent", False) is True:
+        with db:
+            db.execute("DELETE FROM calls WHERE id=?", (key,))
+    else:
+        detail = getattr(exc, "detail", None)
+        if isinstance(detail, str) and re.fullmatch(
+            r"openrouter_http_[45]\d{2}", detail, re.ASCII
+        ):
+            with db:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS failures("
+                    "id TEXT PRIMARY KEY, code TEXT)"
+                )
+                db.execute("INSERT INTO failures VALUES (?,?)", (key, detail))
+
+
+async def _execute_row(
+    db: sqlite3.Connection,
+    row: Record,
+    rid: str,
+    campaign_id: str,
+    execute: Execute,
+    prompts: dict[str, str],
+    plan: Record,
+    space: Callable[[int], None],
+) -> Record:
+    key = row["key"]
+    space(16384)
+    _reserve(db, key)
+    try:
+        result = await execute(
+            model=row["model"],
+            user=prompts[row["prompt_sha256"]],
+            request_id=rid,
+            campaign_id=campaign_id,
+            quote_hash=row["quote_hash"],
+            **plan["parameters"],
+        )
+    except Exception as exc:
+        _record_failure(db, key, exc)
+        raise
+    if (
+        result["receipt_id"] != rid
+        or result["provider"] != row["provider"]
+        or result["model"] != row["model"]
+        or not isinstance(result["text"], str)
+    ):
+        raise RemoteError("invalid_execution_receipt")
+    cost = _usd(result["cost_usd"])
+    encoded = json.dumps(result, allow_nan=False)
+    space(len(encoded.encode()) + 8192)
+    with db:
+        db.execute(
+            "UPDATE calls SET result=? WHERE id=?",
+            (encoded, key),
+        )
+    if cost > _usd(row["estimated_usd"]):
+        raise RemoteError("estimate_exceeded")
+
+    return _score(row, result)
+
+
+async def run_campaign(
+    *,
+    directory: Path,
+    campaign_id: str,
+    models: list[str],
+    quote: Quote,
+    execute: Execute,
+    approved_hash: str,
+    max_usd: str,
+    max_requests: int,
+    **options: Unpack[_RunOptions],
+) -> Record:
+    settings = _Settings(**options)
+    stage = settings.stage
+    space = settings.space
+    plan = await asyncio.to_thread(
+        plan_campaign,
+        models=models,
+        quote=quote,
+        independent=settings.independent,
+        reduced=settings.reduced,
+        discovery=settings.discovery,
+        b1_control=settings.b1_control,
+        sender_probe=settings.sender_probe,
+    )
+
+    rows, resume_hash = _approved_rows(
+        plan,
+        stage,
+        settings.reduced,
+        approved_hash,
+        settings.approve_series,
+        max_requests,
+        max_usd,
+    )
+    prompts = _prompts(settings.b1_control, settings.sender_probe, settings.discovery)
     path = _path(directory, campaign_id)
     space(len(json.dumps(plan).encode()) + 32768)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -755,10 +952,10 @@ async def run_campaign(
             plan,
             stage,
             campaign_id,
-            replace_429,
+            settings.replace_429,
             max_requests,
             max_usd,
-            verify_limit,
+            settings.verify_limit,
             resume_hash,
         )
         replacement = _replacement(db)
@@ -767,59 +964,15 @@ async def run_campaign(
             key = row["key"]
             if key in saved:
                 continue
-            if stop():
+            if settings.stop():
                 break
-            rid = _request_id(
-                campaign_id,
-                key + ":replacement" if replacement and replacement[0] == key else key,
+
+            rid = _call_id(campaign_id, key, replacement)
+            scored.append(
+                await _execute_row(
+                    db, row, rid, campaign_id, execute, prompts, plan, space
+                )
             )
-            space(16384)
-            _reserve(db, key)
-            try:
-                result = await execute(
-                    model=row["model"],
-                    user=prompts[row["prompt_sha256"]],
-                    request_id=rid,
-                    campaign_id=campaign_id,
-                    quote_hash=row["quote_hash"],
-                    **plan["parameters"],
-                )
-            except Exception as exc:
-                if getattr(exc, "openrouter_not_sent", False) is True:
-                    with db:
-                        db.execute("DELETE FROM calls WHERE id=?", (key,))
-                else:
-                    detail = getattr(exc, "detail", None)
-                    if isinstance(detail, str) and re.fullmatch(
-                        r"openrouter_http_[45][0-9]{2}", detail
-                    ):
-                        with db:
-                            db.execute(
-                                "CREATE TABLE IF NOT EXISTS failures("
-                                "id TEXT PRIMARY KEY, code TEXT)"
-                            )
-                            db.execute(
-                                "INSERT INTO failures VALUES (?,?)", (key, detail)
-                            )
-                raise
-            if (
-                result["receipt_id"] != rid
-                or result["provider"] != row["provider"]
-                or result["model"] != row["model"]
-                or not isinstance(result["text"], str)
-            ):
-                raise RemoteError("invalid_execution_receipt")
-            cost = _usd(result["cost_usd"])
-            encoded = json.dumps(result, allow_nan=False)
-            space(len(encoded.encode()) + 8192)
-            with db:
-                db.execute(
-                    "UPDATE calls SET result=? WHERE id=?",
-                    (encoded, key),
-                )
-            if cost > _usd(row["estimated_usd"]):
-                raise RemoteError("estimate_exceeded")
-            scored.append(_score(row, result))
             if scored[-1]["issue"] and _blocking_issue(plan, scored):
                 break
     return report_campaign(directory=directory, campaign_id=campaign_id)

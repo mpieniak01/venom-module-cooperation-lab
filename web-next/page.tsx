@@ -199,7 +199,7 @@ function ConversationWorkspace({ title }: Readonly<{ title: string }>) {
     <ul className="divide-y divide-slate-500/30">{lab.runs.map(run =>
       <li key={run.id} className="py-2 break-words">
         <strong>{statusLabel(t,run.status)}</strong> · {new Date(run.created*1000).toLocaleString(view.language)}
-        <div>{scenarioLabel(t,String(run.config.scenario_id ?? ""))} · {modeLabel(t,String(run.config.mode ?? ""))}</div>
+        <div>{scenarioLabel(t,typeof run.config.scenario_id==="string"?run.config.scenario_id:"")} · {modeLabel(t,typeof run.config.mode==="string"?run.config.mode:"")}</div>
       </li>)}</ul>
   </section>;
   return <section aria-labelledby="cooperation-conversation-title" className="coop-workspace" data-operator={operatorChat} ref={viewport}>

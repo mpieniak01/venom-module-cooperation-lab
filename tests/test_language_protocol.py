@@ -128,12 +128,15 @@ def test_partial_or_failed_receipts():
     results[a].update(text="NaN", output_tokens=None, seconds=None)
     out = report(steps, results)
     row = out["rows"][0]
-    assert not row["json_valid"] and not row["understood"] and row["passed"]
+    assert not row["json_valid"]
+    assert not row["understood"]
+    assert row["passed"]
     assert out["actual_tokens"] is out["groups"][0]["tokens"] is None
     assert out["groups"][0]["p50_seconds"] is None
     results[a]["text"] = "  "
     row = report(steps, results)["rows"][0]
-    assert not row["passed"] and row["error"] == "empty_message"
+    assert not row["passed"]
+    assert row["error"] == "empty_message"
 
 
 def test_paired_reference_probe():
@@ -143,9 +146,11 @@ def test_paired_reference_probe():
     assert len(steps) == 96
     results = _results(steps)
     for s in steps:
-        assert not s["sender"] and not s["source"]
+        assert not s["sender"]
+        assert not s["source"]
         case, msg = reference(s["case"], s["variant"])
-        assert msg and prompt(s, "ignored").endswith(msg)
+        assert msg
+        assert prompt(s, "ignored").endswith(msg)
         if "json" in s["variant"]:
             assert json.loads(msg)
         if s["variant"].endswith("_flip"):
@@ -156,7 +161,8 @@ def test_paired_reference_probe():
         )
     assert not report(steps[:2], results)["pairs"]
     pairs = report(steps, results)["pairs"]
-    assert len(pairs) == 24 and all(p["understood"] and p["passed"] for p in pairs)
+    assert len(pairs) == 24
+    assert all(p["understood"] and p["passed"] for p in pairs)
     results[steps[0]["id"]]["text"] = "unknown"
     assert sum(p["understood"] for p in report(steps, results)["pairs"]) == 23
 
@@ -166,10 +172,14 @@ def test_format_diagnostic_separate_from_strict_score():
     results = _results(steps)
     b1 = results[steps[1]["id"]]
     b1["text"] = "timing: now, update: replace, blank: placeholder"
+    b1["error"] = "invalid_response_format"
+    results[steps[2]["id"]]["error"] = "invalid_response_format"
     results[steps[2]["id"]]["text"] = "render, text, generating"
     row = report(steps, results)["rows"][0]
-    assert row["read_values"] and row["patch_values"]
-    assert not row["understood"] and not row["passed"]
+    assert row["read_values"]
+    assert row["patch_values"]
+    assert not row["understood"]
+    assert not row["passed"]
     for bad in [
         "now replace placeholder or clear",
         "now replace",
@@ -192,18 +202,22 @@ def test_single_field_pairs_and_isolation():
         c = case.criteria[index - 1]
         content = prompt(s, "untrusted")
         assert content.endswith(message)
-        assert s["variant"] not in content and "untrusted" not in content
+        assert s["variant"] not in content
+        assert "untrusted" not in content
         if s["role"] == "B1":
-            assert c.name in content and c.concepts in content
+            assert c.name in content
+            assert c.concepts in content
             assert case.interpret_instruction not in content
             answer = c.meaning
         else:
-            assert f"_{index}_" in content and c.fragments in content
+            assert f"_{index}_" in content
+            assert c.fragments in content
             assert case.patch_instruction not in content
             answer = c.solution
         results[s["id"]]["text"] = answer
     out = report(steps, results)
-    assert len(out["rows"]) == 24 and len(out["pairs"]) == 12
+    assert len(out["rows"]) == 24
+    assert len(out["pairs"]) == 12
     assert all(p["understood"] and p["passed"] for p in out["pairs"])
     assert out["actual_tokens"] == len(steps) * 15
 
@@ -212,24 +226,29 @@ def test_single_field_cost_and_error_accounting():
     args = MODELS[:1], ["stream"], ["free"]
     assert plan(*args, single_field=False) == plan(*args)
     steps = plan(*args, single_field=True)
-    assert len(steps) == 7 and "field" not in steps[0]
+    assert len(steps) == 7
+    assert "field" not in steps[0]
     results = _results(steps)
     for step in steps[1:]:
         r = results[step["id"]]
         r["text"] = r["text"].split()[int(step["field"]) - 1]
     out = report(steps, results)
     row = out["rows"][0]
-    assert out["actual_tokens"] == 105 and row["tokens"] == 60
-    assert row["receiver_input_tokens"] == 30 and row["seconds"] == 8
+    assert out["actual_tokens"] == 105
+    assert row["tokens"] == 60
+    assert row["receiver_input_tokens"] == 30
+    assert row["seconds"] == 8
     assert out["messages_evaluated"] == out["understood_by_all"] == 1
-    assert row["passed"] and row["patch"] == "render text generating"
+    assert row["passed"]
+    assert row["patch"] == "render text generating"
     assert not report(steps[:-1], results)["rows"]
     results[steps[1]["id"]]["text"] = "now replace"
     results[steps[2]["id"]]["text"] = " "
     results[steps[4]["id"]].update(error="timeout", input_tokens=None)
     results[steps[6]["id"]]["error"] = "model_error"
     row = report(steps, results)["rows"][0]
-    assert not row["understood"] and not row["passed"]
+    assert not row["understood"]
+    assert not row["passed"]
     assert row["errors"]["B2"] == "1:timeout, 3:model_error"
     assert row["tokens"] is None
     del results[steps[2]["id"]]
@@ -247,8 +266,10 @@ def test_library_references_share_data_and_preserve_blind_pairs():
         suffix = "_flip" if variant.endswith("_flip") else ""
         case, msg = reference(key, variant)
         original, source = reference(key, "ref_json" + suffix)
-        assert not step["sender"] and not step["source"]
-        assert case == original and prompt(step, "untrusted").endswith(msg)
+        assert not step["sender"]
+        assert not step["source"]
+        assert case == original
+        assert prompt(step, "untrusted").endswith(msg)
         assert reference(key, "lib_toon")[1] != reference(key, "lib_toon_flip")[1]
         if "json" in variant:
             assert json.loads(msg) == json.loads(source)
@@ -288,7 +309,8 @@ def test_hybrid_messages():
         for step in plan(MODELS, [case], ["hybrid_toon"]):
             if step["role"] != "A":
                 content = prompt(step, msg)
-                assert content.endswith(msg) and raw not in content
+                assert content.endswith(msg)
+                assert raw not in content
                 assert CASES[case].requirement not in content
     for bad in [
         "[]",
@@ -318,7 +340,8 @@ def test_paired_messages_never_repair_data():
     for raw in ("{}", '{"a":1,"a":1,"b":2}', '{"a":true,"b":2}', "x", '{"a":1,"b":0}'):
         assert paired_messages(raw, expected) == ({}, False)
     messages, exact = paired_messages('{"b":3,"a":1}', expected)
-    assert not exact and messages["paired_toon"] == "rows[2]{key,value}:\n  b,3\n  a,1"
+    assert not exact
+    assert messages["paired_toon"] == "rows[2]{key,value}:\n  b,3\n  a,1"
     with pytest.raises(ValueError):
         plan(MODELS, PILOT, ["paired_map"])
     steps = plan(MODELS, ["paired_workers_b"], ["paired_json", "paired_toon"])
@@ -360,12 +383,14 @@ def test_notation_probes():
     for key in ["paired_retention_a", "paired_retention_b"]:
         for n in (3, 9):
             chosen = subset(key, n)
-            assert len(chosen) == n and {"logs", "backups", "drafts"} <= chosen.keys()
+            assert len(chosen) == n
+            assert {"logs", "backups", "drafts"} <= chosen.keys()
             assert list(chosen) == [k for k in PAIRED[key] if k in chosen]
         steps = plan(MODELS, [key], list(BENCH + FILTERED))
         assert len(steps) == 48
         for step in steps:
-            assert not step["sender"] and not step["source"]
+            assert not step["sender"]
+            assert not step["source"]
             assert prompt(step, "ignored").endswith(notation(key, step["variant"]))
 
 
@@ -388,6 +413,7 @@ def test_h6_venom_supplies_rules_and_refusal_keeps_notation_question():
     assert "W każdej sesji przekazuje go obu agentom w kontekście" in setup
     assert "także w razie odmowy" in setup
     question, formats = decision.split("2. Notacje.")
-    assert "w bieżącej rozmowie" in question and "TAK lub NIE" in question
+    assert "w bieżącej rozmowie" in question
+    assert "TAK lub NIE" in question
     assert "osobno zdolność zapisu i odczytu bez instrukcji" in formats
     assert "BRAK" in formats

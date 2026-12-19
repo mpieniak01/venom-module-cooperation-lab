@@ -61,10 +61,13 @@ async def api(rig, monkeypatch):
         base_url="http://localhost:8800" + BASE + "/",
     ) as client:
         caps = (await client.get("capabilities")).json()
-        assert caps["ready"] and not caps["runs"] and len(caps["models"]) == 1
+        assert caps["ready"]
+        assert not caps["runs"]
+        assert len(caps["models"]) == 1
         service = app.state.cooperation_lab_language
         check = (await client.post("plans", json=CONFIG)).json()
-        assert check["calls"] == 3 and not adapters
+        assert check["calls"] == 3
+        assert not adapters
         yield client, service, {**CONFIG, "digest": check["digest"]}
         await service.close()
 
@@ -89,8 +92,10 @@ async def test_matrix_controls_and_idempotency(api, rig):
     await service.task
     final = (await client.get(path)).json()
     assert final["status"] == "completed", final
-    assert final["done"] == 3 and len(final["report"]["rows"]) == 1
-    assert len(adapters) == 1 and all(a.closed for a in adapters)
+    assert final["done"] == 3
+    assert len(final["report"]["rows"]) == 1
+    assert len(adapters) == 1
+    assert all(a.closed for a in adapters)
     assert [r[0] for r in adapters[0].recorded] == ["A", "B", "B"]
     assert all(len(r[1]) == 1 for r in adapters[0].recorded)
     assert runner.admission.snapshot()["status"] == "available"
@@ -120,8 +125,10 @@ async def test_terminal_preserves_last_saved_receipt(api, monkeypatch, reason):
     monkeypatch.setattr(base, "_space", full)
     await service.task
     saved = service.store.get(state["id"])
-    assert saved["status"] == "failed" and saved["error"] == reason
-    assert saved["done"] == 0 and not saved["results"]
+    assert saved["status"] == "failed"
+    assert saved["error"] == reason
+    assert saved["done"] == 0
+    assert not saved["results"]
 
 
 async def test_stop_after_pending_receipt_and_resume(api, rig):
@@ -153,7 +160,8 @@ async def test_stop_after_pending_receipt_and_resume(api, rig):
             adapter.released.set()
     await service.task
     state = service.store.get(rid)
-    assert state["done"] == 1 and state["status"] == "stopped"
+    assert state["done"] == 1
+    assert state["status"] == "stopped"
     state.update(status="running", digest="old")
     service.store.save(state)
     service.store.recover()
@@ -164,7 +172,8 @@ async def test_stop_after_pending_receipt_and_resume(api, rig):
     runner.adapter_factory = factory
     assert (await client.post(path + "/resume")).status_code == 202
     await service.task
-    assert service.store.get(rid)["status"] == "completed" and len(adapters) == 2
+    assert service.store.get(rid)["status"] == "completed"
+    assert len(adapters) == 2
 
 
 async def test_failure_retains_safe_error_and_releases(api, rig):
@@ -181,8 +190,10 @@ async def test_failure_retains_safe_error_and_releases(api, rig):
     rid = (await client.post("runs", headers=KEY, json=body)).json()["id"]
     await service.task
     row = service.snapshot(rid)
-    assert row["error"] == "artifact_missing" and row["status"] == "failed"
-    assert adapters[0].closed and runner.admission.snapshot()["status"] == "available"
+    assert row["error"] == "artifact_missing"
+    assert row["status"] == "failed"
+    assert adapters[0].closed
+    assert runner.admission.snapshot()["status"] == "available"
     service.resume(rid)
     await service.close()
     assert service.snapshot(rid)["status"] == "stopped"
@@ -210,7 +221,8 @@ async def test_budget_and_individual_fields(api, rig):
     assert first.status_code == 202
     await service.task
     final = (await client.post("runs", headers=KEY, json=payload)).json()
-    assert final["done"] == 7 and len(final["report"]["rows"]) == 1
+    assert final["done"] == 7
+    assert len(final["report"]["rows"]) == 1
     assert all(r[2].max_new_tokens == 768 for r in adapters[0].recorded)
 
 
@@ -229,9 +241,11 @@ async def test_oversized_receipt_keeps_last_checkpoint(api, rig):
     rid = (await client.post("runs", headers=KEY, json=body)).json()["id"]
     await service.task
     row = service.snapshot(rid)
-    assert row["status"] == "failed" and row["error"] == "payload_too_large"
+    assert row["status"] == "failed"
+    assert row["error"] == "payload_too_large"
     assert row["done"] == len(row["results"]) == 1
-    assert adapters[0].closed and runner.admission.snapshot()["status"] == "available"
+    assert adapters[0].closed
+    assert runner.admission.snapshot()["status"] == "available"
 
 
 @pytest.mark.parametrize("valid", [True, False])
@@ -259,7 +273,8 @@ async def test_hybrid_delivery(api, rig, valid):
     if valid:
         assert sender["text"] == "rows[3]{key,value}:\n  q03,30\n  q01,60\n  q02,15"
     else:
-        assert sender["error"] == "invalid_queue_map" and not sender["text"]
+        assert sender["error"] == "invalid_queue_map"
+        assert not sender["text"]
 
 
 @pytest.mark.parametrize("valid", [True, False])
@@ -284,21 +299,25 @@ async def test_one_map_three_channels(api, rig, valid):
     runner.adapter_factory = maps
     config = {**CONFIG, "cases": [key], "variants": list(PAIRED_FORMATS)}
     check = (await client.post("plans", json=config)).json()
-    assert check["calls"] == 7 and check["comparisons"] == 3
+    assert check["calls"] == 7
+    assert check["comparisons"] == 3
     body = {**config, "digest": check["digest"]}
     rid = (await client.post("runs", headers=KEY, json=body)).json()["id"]
     await service.task
     snapshot = service.snapshot(rid)
     if not valid:
-        assert snapshot["status"] == "stopped" and snapshot["done"] == 1
+        assert snapshot["status"] == "stopped"
+        assert snapshot["done"] == 1
         assert snapshot["error"] == "invalid_map"
         assert (await client.post(f"runs/{rid}/resume")).status_code == 409
         return
     assert snapshot["status"] == "completed"
     rows = snapshot["report"]["rows"]
-    assert len(rows) == 3 and {r["source"] for r in rows} == {"w1-00000"}
+    assert len(rows) == 3
+    assert {r["source"] for r in rows} == {"w1-00000"}
     for row in rows:
-        assert row["map_exact"] is valid and row["passed"] is valid
+        assert row["map_exact"] is valid
+        assert row["passed"] is valid
         if valid:
             variant = row["variant"]
             assert row["message"] == (
@@ -307,7 +326,8 @@ async def test_one_map_three_channels(api, rig, valid):
                 else reference(key, variant.replace("paired_", "lib_"))[1]
             )
         else:
-            assert row["message"] == "" and row["errors"]["A"] == "invalid_map"
+            assert row["message"] == ""
+            assert row["errors"]["A"] == "invalid_map"
 
 
 @pytest.mark.parametrize(
@@ -335,8 +355,10 @@ async def test_sender_failure_prevents_delivery(
     rid = (await client.post("runs", headers=KEY, json=body)).json()["id"]
     await service.task
     result = service.snapshot(rid)
-    assert result["error"] == code and result["status"] == "stopped"
-    assert result["done"] == 1 and adapters[0].closed
+    assert result["error"] == code
+    assert result["status"] == "stopped"
+    assert result["done"] == 1
+    assert adapters[0].closed
     assert runner.admission.snapshot()["status"] == "available"
 
 
@@ -363,7 +385,8 @@ async def test_phone_history_only(rig, monkeypatch):
         headers=headers,
     ) as phone:
         caps = await phone.get("capabilities")
-        assert caps.json()["read_only"] and not caps.json()["ready"]
+        assert caps.json()["read_only"]
+        assert not caps.json()["ready"]
         summary = await phone.get("hypotheses")
         assert summary.json() == {"groups": [], "pending": [], "skipped": 0}
         assert summary.headers["cache-control"] == "no-store"
@@ -416,7 +439,8 @@ async def test_hypotheses_uses_reduced_prompts_only(api, rig):
         (await client.get("runs/" + run["id"])).json()["error"],
     )
     group = data["groups"][0]
-    assert group["id"] == run["id"] and not group["remote"]
+    assert group["id"] == run["id"]
+    assert not group["remote"]
     assert {row["case"] for row in group["rows"]} == {"paired_pools_a"}
     assert sorted(row["role"] for row in group["rows"]) == [
         "B1",

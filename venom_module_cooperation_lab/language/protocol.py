@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass, field
+from itertools import product
 
 from .cases import CASES, PAIRED, SCALE
 from .hybrid import PAIRED_FORMATS
@@ -56,27 +58,29 @@ _FORMAT = {
 }
 
 
-def plan(
-    models: list[str], cases: list[str], variants: list[str], single_field: bool = False
-) -> list[dict[str, str]]:
-    """Reuse each A message across readers. B1 never feeds B2."""
+def _validate_matrix(models: list[str], cases: list[str], variants: list[str]) -> None:
     for items, allowed in ((models, models), (cases, CASES), (variants, VARIANTS)):
         if not items or len(items) != len(set(items)) or set(items).difference(allowed):
             raise ValueError("invalid_language_matrix")
     if "hybrid_toon" in variants and set(cases).difference(SCALE):
         raise ValueError("invalid_language_matrix")
-    paired = set(variants).intersection(PAIRED_FORMATS)
-    if paired and set(cases).difference(PAIRED):
-        raise ValueError("invalid_language_matrix")
-    if set(variants).intersection(BENCH + FILTERED) and set(cases).difference(PAIRED):
+    if set(variants).intersection((*PAIRED_FORMATS, *BENCH, *FILTERED)) and set(
+        cases
+    ).difference(PAIRED):
         raise ValueError("invalid_language_matrix")
     if set(variants).intersection(FILTERED) and any(
         not c.startswith("paired_retention_") for c in cases
     ):
         raise ValueError("invalid_language_matrix")
-    steps: list[dict[str, str]] = []
+
+
+@dataclass
+class _Plan:
+    single_field: bool
+    steps: list[dict[str, str]] = field(default_factory=list)
 
     def add(
+        self,
         case: str,
         variant: str,
         sender: str,
@@ -84,12 +88,12 @@ def plan(
         role: str = "A",
         source: str = "",
     ) -> str:
-        split = single_field and role != "A"
+        split = self.single_field and role != "A"
         size = len(CASES[case].criteria) if split else 1
-        key = f"w1-{len(steps):05}"
+        key = f"w1-{len(self.steps):05}"
         for index in range(1, size + 1):
             step = {
-                "id": f"w1-{len(steps):05}",
+                "id": f"w1-{len(self.steps):05}",
                 "sender": sender,
                 "receiver": receiver,
                 "model": receiver or sender,
@@ -100,39 +104,54 @@ def plan(
             }
             if split:
                 step.update(field=str(index), last="1" if index == size else "0")
-            steps.append(step)
+            self.steps.append(step)
         return key
 
-    if "recognition" in variants:
-        for sender in models:
-            add(cases[0], "recognition", sender)
-    for case in cases:
-        order = [v for v in variants if v != "recognition"]
-        order.extend([v + "_flip" for v in order if v in REFERENCES])
-        random.Random(f"sal-w1:{case}").shuffle(order)
+    def sources(
+        self, case: str, models: list[str], order: list[str]
+    ) -> dict[tuple[str, str], str]:
         sources = {
-            (sender, variant): add(case, variant, sender)
+            (sender, variant): self.add(case, variant, sender)
             for sender in models
             for variant in order
             if variant in _FORMAT
         }
+        paired = set(order).intersection(PAIRED_FORMATS)
         if paired:
             for sender in models:
-                source = add(case, "paired_map", sender)
+                source = self.add(case, "paired_map", sender)
                 for variant in paired:
                     sources[sender, variant] = source
-        for receiver in models:
-            for sender in models:
-                for variant in order:
-                    if variant.removesuffix("_flip") in REFERENCES + BENCH + FILTERED:
-                        if sender == receiver:
-                            for role in ("B1", "B2"):
-                                add(case, variant, "", receiver, role)
-                        continue
-                    source = sources.get((sender, variant), "")
-                    for role in ("B1", "B2"):
-                        add(case, variant, sender, receiver, role, source)
-    return sorted(steps, key=lambda s: (s["role"] != "A", models.index(s["model"])))
+        return sources
+
+    def add_case(self, case: str, models: list[str], variants: list[str]) -> None:
+        order = [v for v in variants if v != "recognition"]
+        order.extend([v + "_flip" for v in order if v in REFERENCES])
+        random.Random(f"sal-w1:{case}").shuffle(order)
+        sources = self.sources(case, models, order)
+        for receiver, sender, variant in product(models, models, order):
+            fixed = variant.removesuffix("_flip") in REFERENCES + BENCH + FILTERED
+            if fixed and sender != receiver:
+                continue
+            source = sources.get((sender, variant), "")
+            for role in ("B1", "B2"):
+                self.add(case, variant, "" if fixed else sender, receiver, role, source)
+
+
+def plan(
+    models: list[str], cases: list[str], variants: list[str], single_field: bool = False
+) -> list[dict[str, str]]:
+    """Reuse each A message across readers. B1 never feeds B2."""
+    _validate_matrix(models, cases, variants)
+    matrix = _Plan(single_field)
+    if "recognition" in variants:
+        for sender in models:
+            matrix.add(cases[0], "recognition", sender)
+    for case in cases:
+        matrix.add_case(case, models, variants)
+    return sorted(
+        matrix.steps, key=lambda s: (s["role"] != "A", models.index(s["model"]))
+    )
 
 
 def prompt(step: dict[str, str], message: str) -> str:

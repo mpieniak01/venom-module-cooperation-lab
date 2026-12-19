@@ -14,7 +14,7 @@ const formats:Record<number,string[]>={
 
 export function compatible(task:string,variant:string){
   if(variant==="hybrid_toon")return task.startsWith("scale_");
-  if(variant.startsWith("bench_") && /_(3|9)$/.test(variant))return task.startsWith("paired_retention_");
+  if(variant.startsWith("bench_") && /_[39]$/.test(variant))return task.startsWith("paired_retention_");
   return !/^(paired|bench)_/.test(variant)||task.startsWith("paired_");
 }
 
@@ -36,6 +36,10 @@ function Checklist({title,items,values,update,t}:{title:string;items:Task[];valu
         checked={values.includes(id)} onChange={()=>update(values.includes(id)?values.filter(v=>v!==id):[...values,id])}/> {title}</label>)}
     </div>
   </details>;
+}
+
+function setLabel(count:number,total:number,t:Labels){
+  return count===total?t.fullSet:t.extended;
 }
 
 export function MatrixControls({caps,h,setH,config,edit,t,language}:{
@@ -68,7 +72,7 @@ export function MatrixControls({caps,h,setH,config,edit,t,language}:{
         return <button key={n} type="button" className="coop-button"
           aria-pressed={config.cases.length===n&&cases.every(c=>config.cases.includes(c))}
           onClick={()=>edit({...config,cases})}>
-          {n===1?t.sample:n===ids.length?t.fullSet:t.extended} · {n}
+          {n===1?t.sample:setLabel(n,ids.length,t)} · {n}
         </button>;
       })}</div>}
       <small>{h?t.localProbe:t.compatible}</small>

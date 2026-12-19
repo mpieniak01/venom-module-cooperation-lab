@@ -89,23 +89,24 @@ class LabStore:
         if any(path.is_symlink() for path in (self.root, *self.root.parents)):
             raise LabError("unsafe_storage", 503)
 
+    @staticmethod
+    def _file_sizes(directory: Path, names: tuple[str, ...]) -> int:
+        total = 0
+        for name in names:
+            try:
+                info = (directory / name).lstat()
+            except FileNotFoundError:
+                # SQLite can unlink a journal between writes.
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise LabError("unsafe_storage", 503)
+            total += info.st_size
+        return total
+
     def _state_bytes(self) -> int:
         """Account for both SQLite stores, including transient SQLite sidecars."""
 
-        def sizes(directory: Path, names: tuple[str, ...]) -> int:
-            total = 0
-            for name in names:
-                try:
-                    info = (directory / name).lstat()
-                except FileNotFoundError:
-                    # SQLite can unlink a journal between writes.
-                    continue
-                if not stat.S_ISREG(info.st_mode):
-                    raise LabError("unsafe_storage", 503)
-                total += info.st_size
-            return total
-
-        used = sizes(self.root, STATE_FILES)
+        used = self._file_sizes(self.root, STATE_FILES)
         remote = self.root / "language-remote"
         if remote.is_symlink():
             raise LabError("unsafe_storage", 503)
@@ -114,7 +115,7 @@ class LabStore:
                 if campaign.is_symlink():
                     raise LabError("unsafe_storage", 503)
                 if campaign.is_dir():
-                    used += sizes(campaign, RECEIPT_FILES)
+                    used += self._file_sizes(campaign, RECEIPT_FILES)
         return used
 
     def _space(self, reserve: int = 0, *, reclaim: bool = False) -> None:

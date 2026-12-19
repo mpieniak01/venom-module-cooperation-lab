@@ -19,7 +19,8 @@ MODELS = ["a/one", "b/two"]
 
 def quote(**request):
     assert set(request) == {"model", "user", "temperature", "max_tokens"}
-    assert request["temperature"] == 0 and request["max_tokens"] == 192
+    assert request["temperature"] == 0
+    assert request["max_tokens"] == 192
     return dict(provider="vendor", estimated_usd="0.01", quote_hash="policy1")
 
 
@@ -67,7 +68,8 @@ def test_manifest():
     )
     for independent, n in [(False, 192), (True, 216)]:
         plan = plan_campaign(models=MODELS, quote=quote, independent=independent)
-        assert plan["requests"] == n and plan["pilot_requests"] == 2
+        assert plan["requests"] == n
+        assert plan["pilot_requests"] == 2
         assert plan["pilot_estimated_usd"] == "0.02"
         assert sum(len(row["experiments"]) for row in plan["rows"]) == 216
         assert all("user" not in row for row in plan["rows"])
@@ -151,7 +153,8 @@ async def test_uncertain(config, tmp_path, fault):
     report = report_campaign(directory=tmp_path, campaign_id="test")
     if fault == "price":
         assert report["issue"] == "estimate_exceeded"
-        assert report["status"] == "blocked" and report["cost_usd"] == "0.02"
+        assert report["status"] == "blocked"
+        assert report["cost_usd"] == "0.02"
         with pytest.raises(RemoteError, match="estimate_exceeded"):
             await run_campaign(**opts)
         assert len(calls) == 1
@@ -191,7 +194,8 @@ async def test_reject_receipt_sidecar_links(config, tmp_path, suffix):
     (folder / ("receipts.sqlite" + suffix)).symlink_to(tmp_path / "unrelated")
     with pytest.raises(RemoteError, match="invalid_campaign_directory"):
         await run_campaign(**opts)
-    assert not calls and not (folder / "receipts.sqlite").exists()
+    assert not calls
+    assert not (folder / "receipts.sqlite").exists()
 
 
 def test_invalid_plan_and_missing_report(tmp_path):
@@ -247,8 +251,10 @@ async def test_invalid_receipt_stops_before_next_request(config, change, issue):
         return {**await opts["execute"](**kwargs), **change}
 
     result = await run_campaign(**{**opts, "execute": broken})
-    assert result["status"] == "blocked" and result["issue"] == issue
-    assert result["passed"] == 0 and result["cost_usd"] == "0.001"
+    assert result["status"] == "blocked"
+    assert result["issue"] == issue
+    assert result["passed"] == 0
+    assert result["cost_usd"] == "0.001"
     for stage in ("pilot", "full"):
         with pytest.raises(RemoteError, match=issue):
             await run_campaign(**opts, stage=stage)
@@ -274,7 +280,8 @@ async def test_long_inputs_first_and_stop_in_full(config):
         return {**result, "text": ""} if len(calls) == 6 else result
 
     report = await run_campaign(**{**opts, "execute": execute}, stage="full")
-    assert report["status"] == "blocked" and len(calls) == 6
+    assert report["status"] == "blocked"
+    assert len(calls) == 6
     assert [(r["role"], r["model"]) for r in report["rows"][2:]] == [
         (role, model) for role in ("B1", "B2") for model in MODELS
     ]
@@ -291,8 +298,10 @@ async def test_valid_but_wrong_answers_are_observations(config):
         return {**await opts["execute"](**kwargs), "text": "2 2 2"}
 
     report = await run_campaign(**{**opts, "execute": wrong})
-    assert report["status"] == "pilot_complete" and len(calls) == 2
-    assert report["passed"] == 0 and report["issue"] is None
+    assert report["status"] == "pilot_complete"
+    assert len(calls) == 2
+    assert report["passed"] == 0
+    assert report["issue"] is None
 
 
 async def test_reduced_exact_subset_and_pilot_reuse(config):
@@ -301,8 +310,10 @@ async def test_reduced_exact_subset_and_pilot_reuse(config):
     opts, calls = config
     preview = Preview(models=MODELS, reduced=True)
     plan = plan_campaign(quote=quote, **preview.model_dump())
-    assert plan["reduced"] and plan["requests"] == 48
-    assert plan["pilot_requests"] == 2 and plan["estimated_usd"] == "0.48"
+    assert plan["reduced"]
+    assert plan["requests"] == 48
+    assert plan["pilot_requests"] == 2
+    assert plan["estimated_usd"] == "0.48"
     expected = {
         (model, "paired_" + family + "_a", role, "bench_" + fmt)
         for model in MODELS
@@ -329,7 +340,8 @@ async def test_reduced_exact_subset_and_pilot_reuse(config):
         approved_hash=plan["plan_hash"],
     )
     pilot = await run_campaign(**{**opts, **body.model_dump()})
-    assert pilot["status"] == "pilot_complete" and len(calls) == 2
+    assert pilot["status"] == "pilot_complete"
+    assert len(calls) == 2
     full = {
         **opts,
         **body.model_dump(),
@@ -338,7 +350,8 @@ async def test_reduced_exact_subset_and_pilot_reuse(config):
         "max_usd": "0.48",
     }
     report = await run_campaign(**full)
-    assert report["status"] == "completed" and report["passed"] == 48
+    assert report["status"] == "completed"
+    assert report["passed"] == 48
     assert report["by_role"]["B2"]["requests"] == 30
     assert report["by_role"]["B1"]["requests"] == 18
     assert await run_campaign(**full) == report
@@ -370,7 +383,8 @@ async def test_format_control(config):
         result = await run_campaign(**options)
         assert result["rows"][0]["passed"]
         assert result["rows"][0]["experiments"] == ["control_" + arm]
-    assert sent[0] == original and "red blue green" in sent[1]
+    assert sent[0] == original
+    assert "red blue green" in sent[1]
     assert sent[0].split("Message:")[1] == sent[1].split("Message:")[1]
     with pytest.raises(RemoteError, match="invalid_control_mode"):
         plan_campaign(models=MODELS, quote=quote, reduced=True, b1_control="example")
@@ -392,7 +406,8 @@ def test_control_fields_separate_from_pilot():
     )
     [trial] = remote_rows({"rows": [row]}, set())
     assert trial["control"] == "control_example"
-    assert not trial["passed"] and not trial["values"]
+    assert not trial["passed"]
+    assert not trial["values"]
     assert trial["checks"] == dict(
         format=True, export_csv=False, index=True, render=False
     )
@@ -410,7 +425,8 @@ def test_w1_same_order_map(fmt):
     ]
     assert a[0] == b[0]
     left, right = decode(fmt, a[1]), decode(fmt, b[1])
-    assert left[0]["key"] == "render" and right[0]["key"] == "export_csv"
+    assert left[0]["key"] == "render"
+    assert right[0]["key"] == "export_csv"
     left[0], left[4] = left[4], left[0]
     assert left == right
 
@@ -622,14 +638,17 @@ async def test_explicit_rate_limit_replacement(config):
 
     opts["verify_limit"] = verify
     preview = resume_quote(opts["directory"], "test", plan, verify)
-    assert preview["remaining_requests"] == 23 and preview["remaining_usd"] == "0.23"
-    assert preview["max_requests"] == 25 and preview["max_usd"] == "0.241"
+    assert preview["remaining_requests"] == 23
+    assert preview["remaining_usd"] == "0.23"
+    assert preview["max_requests"] == 25
+    assert preview["max_usd"] == "0.241"
     assert preview["replace_429"] == rid
     opts["approved_hash"] = preview["plan_hash"]
     with pytest.raises(RemoteError, match="replacement_limit"):
         await run_campaign(**opts)
     opts.update(max_requests=25, max_usd=preview["max_usd"])
     report = await run_campaign(**opts)
-    assert report["status"] == "completed" and report["requests"] == 24
+    assert report["status"] == "completed"
+    assert report["requests"] == 24
     assert report["rate_limit_receipt"] == rid
     assert len(calls) == len({c["request_id"] for c in calls}) == 25

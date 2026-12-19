@@ -1,5 +1,8 @@
 export function hypothesisCopy(language:string){
-  const tr=(pl:string,en:string,de:string)=>language==="pl"?pl:language==="de"?de:en;
+  const tr=(pl:string,en:string,de:string)=>{
+    if(language==="pl")return pl;
+    return language==="de"?de:en;
+  };
   return {
     title:tr("Hipotezy H1–H7","Hypotheses H1–H7","Hypothesen H1–H7"),
     intro:tr("B1 to odczyt danych, B2 to wykonanie zadania. Wynik pokazuje zaliczone próby spośród ocenionych. H1–H4 korzystają z tych samych prób.","B1 measures reading, B2 task completion. Scores show passes per assessed trials. H1–H4 reuse trials.","B1 prüft das Lesen, B2 die Ausführung. Angegeben sind bestandene von bewerteten Versuchen. H1–H4 nutzen dieselben Versuche."),

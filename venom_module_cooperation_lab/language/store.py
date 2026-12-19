@@ -9,6 +9,7 @@ from ..runner import OWNER
 from ..storage import LabStore, _identifier, _json
 
 State = dict[str, Any]
+SAVE_OPERATION = "language.save"
 
 
 class LanguageStore:
@@ -82,11 +83,11 @@ class LanguageStore:
 
     def save(self, state: State, *, key: str | None = None) -> None:
         base = self.base
-        base._access(OWNER, "language.save")
+        base._access(OWNER, SAVE_OPERATION)
         # Leave space for the terminal status and error on the last good snapshot.
         reserve = 128 if state["status"] in {"running", "stopping"} else 0
         text = _json(state, base.limits.run_bytes - reserve)
-        with base._lock, base._transaction("language.save", len(text.encode()) + 8192):
+        with base._lock, base._transaction(SAVE_OPERATION, len(text.encode()) + 8192):
             db = base._connection()
             if key is not None:
                 db.execute(
@@ -120,8 +121,8 @@ class LanguageStore:
 
     def fail_last(self, rid: str, code: str) -> None:
         base = self.base
-        base._access(OWNER, "language.save")
-        with base._lock, base._transaction("language.save", reclaim=True):
+        base._access(OWNER, SAVE_OPERATION)
+        with base._lock, base._transaction(SAVE_OPERATION, reclaim=True):
             state = self.get(rid)
             state.update(status="failed", error=code)
             base._connection().execute(

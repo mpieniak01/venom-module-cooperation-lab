@@ -196,7 +196,8 @@ async def test_shared_wheel_matrix(client, rig, monkeypatch, tmp_path, reason):
     def endpoint(request):
         data = json.loads(request.content)
         assert not data["provider"]["allow_fallbacks"]
-        assert "tools" not in data and len(data["messages"]) == 1
+        assert "tools" not in data
+        assert len(data["messages"]) == 1
         if temporary:
             assert data["provider"].get("zdr", False) == (data["model"] == MODELS[0])
         message = data["messages"][0]
@@ -239,7 +240,8 @@ async def test_shared_wheel_matrix(client, rig, monkeypatch, tmp_path, reason):
         preview = await client.post("plans", json=config)
         assert preview.status_code == 200, preview.text
         plan = preview.json()
-        assert not seen and chat._routes.get() is None
+        assert not seen
+        assert chat._routes.get() is None
         body = {
             **approval(plan),
             **config,
@@ -253,22 +255,25 @@ async def test_shared_wheel_matrix(client, rig, monkeypatch, tmp_path, reason):
         assert (
             await client.post(RUN, json={**body, "max_requests": 2})
         ).status_code == 409
-        assert not seen and chat._routes.get() is None
+        assert not seen
+        assert chat._routes.get() is None
         result = await client.post(RUN, json=body)
         if reason == "temporary_429":
-            assert result.status_code == 502 and result.json()["detail"] == (
-                "openrouter_http_429"
-            )
+            assert result.status_code == 502
+            assert result.json()["detail"] == ("openrouter_http_429")
             report = (await client.get(RUN)).json()
-            assert report["resumable"] and report["requests"] == 1
+            assert report["resumable"]
+            assert report["requests"] == 1
             receipt = report["pending_request_id"]
             resume = dict(**config, resume_campaign="compare")
             assert (await client.post("plans", json=resume)).status_code == 409
-            assert len(seen) == 1 and limited[0] not in seen
+            assert len(seen) == 1
+            assert limited[0] not in seen
             path = rt._STATE / "requests" / (receipt + ".json")
             os.utime(path, (1, 1))
             quote = (await client.post("plans", json=resume)).json()
-            assert quote["replace_429"] == receipt and quote["remaining_requests"] == 47
+            assert quote["replace_429"] == receipt
+            assert quote["remaining_requests"] == 47
             assert quote["max_requests"] == 49
             body.update(
                 stage="full",
@@ -279,34 +284,40 @@ async def test_shared_wheel_matrix(client, rig, monkeypatch, tmp_path, reason):
             )
             result = await client.post(RUN, json=body)
             assert result.status_code == 200, result.text
-            assert limited[0] in seen and result.json()["rate_limit_receipt"] == receipt
+            assert limited[0] in seen
+            assert result.json()["rate_limit_receipt"] == receipt
             assert json.loads(path.read_text())["state"] == "pending"
         assert result.status_code == 200, result.text
         assert result.json()["status"] == (
             "blocked" if reason.endswith("length") else "completed"
         )
         assert len(seen) == (1 if reason.endswith("length") else plan["requests"])
-        assert registry._path().read_bytes() == original and chat._routes.get() is None
+        assert registry._path().read_bytes() == original
+        assert chat._routes.get() is None
         return
     preview = await client.post("plans", json=PLAN)
     assert preview.status_code == 200, preview.text
     plan = preview.json()
-    assert plan["requests"] == 192 and not seen
+    assert plan["requests"] == 192
+    assert not seen
     body = approval(plan)
     pilot = await client.post(RUN, json=body)
     assert pilot.status_code == 200, pilot.text
     if reason == "length":
-        assert pilot.json()["status"] == "blocked" and len(seen) == 1
+        assert pilot.json()["status"] == "blocked"
+        assert len(seen) == 1
         assert pilot.json()["issue"] == "token_limit"
         assert pilot.json()["rows"][0]["finish_reason"] == "length"
         assert pilot.json()["cost_usd"] == "0.0001"
         return
-    assert pilot.json()["status"] == "pilot_complete" and len(seen) == 2
+    assert pilot.json()["status"] == "pilot_complete"
+    assert len(seen) == 2
     body.update(stage="full", max_requests=192)
     full = await client.post(RUN, json=body)
     assert full.status_code == 200, full.text
     report = full.json()
-    assert report["status"] == "completed" and report["requests"] == 192
+    assert report["status"] == "completed"
+    assert report["requests"] == 192
     assert Decimal(report["cost_usd"]) == Decimal("0.0192")
     assert seen == {(m, r["user"]) for m in MODELS for r in manifest()}
     assert (await client.post(RUN, json=body)).json() == report
@@ -340,7 +351,8 @@ async def test_discovery_free(client, monkeypatch, count):
     calls = []
 
     def quote(**request):
-        assert request["user"] == DISCOVERY_H6 and request["max_tokens"] == 768
+        assert request["user"] == DISCOVERY_H6
+        assert request["max_tokens"] == 768
         return dict(provider="mock", estimated_usd="0", quote_hash="policy")
 
     async def execute(**request):
@@ -360,7 +372,8 @@ async def test_discovery_free(client, monkeypatch, count):
     plan = (await client.post("plans", json=config)).json()
     body = {**approval(plan), **config, "max_usd": "0"}
     result = await client.post(RUN, json=body)
-    assert result.json()["status"] == "completed" and "private" not in result.text
+    assert result.json()["status"] == "completed"
+    assert "private" not in result.text
     assert (await client.post(RUN, json=body)).json() == result.json()
     history = await client.get("runs")
     assert "private" not in history.text
@@ -370,7 +383,8 @@ async def test_discovery_free(client, monkeypatch, count):
     assert detail.json()["rows"][0]["text"] == "private"
     overview = (await client.get("../hypotheses")).json()
     rows = overview["groups"][0]["rows"]
-    assert len(rows) == count and rows[0]["answer"] == "unknown"
+    assert len(rows) == count
+    assert rows[0]["answer"] == "unknown"
     assert "passed" not in rows[0]
     assert "private" not in (await client.get(RUN)).text
     assert (await client.get("runs/missing/evidence")).status_code == 404
@@ -447,16 +461,20 @@ async def test_resume_after_partial_pilot(client, monkeypatch):
         approved_hash=plan["plan_hash"],
     )
     report = (await client.post(RUN, json=body)).json()
-    assert report["status"] == "stopped" and len(calls) == 1
+    assert report["status"] == "stopped"
+    assert len(calls) == 1
     assert (await client.get("runs")).json()["items"][0]["resumable"]
     resume = dict(**config, resume_campaign="compare")
     rate = "0.002"
     assert (await client.post("plans", json=resume)).status_code == 409
     rate = "0.001"
     preview = (await client.post("plans", json=resume)).json()
-    assert preview["remaining_requests"] == 47 and preview["remaining_usd"] == "0.047"
-    assert preview["max_requests"] == 48 and preview["max_usd"] == "0.048"
-    assert preview["plan_hash"] != plan["plan_hash"] and len(calls) == 1
+    assert preview["remaining_requests"] == 47
+    assert preview["remaining_usd"] == "0.047"
+    assert preview["max_requests"] == 48
+    assert preview["max_usd"] == "0.048"
+    assert preview["plan_hash"] != plan["plan_hash"]
+    assert len(calls) == 1
     body.update(stage="full", approved_hash=preview["plan_hash"], replace_429=None)
     assert (
         await client.post(RUN, json={**body, "max_usd": "0.047"})
@@ -464,7 +482,8 @@ async def test_resume_after_partial_pilot(client, monkeypatch):
     assert (await client.post("runs/different", json=body)).status_code == 409
     assert len(calls) == 1
     result = (await client.post(RUN, json=body)).json()
-    assert result["status"] == "completed" and not result["resumable"]
+    assert result["status"] == "completed"
+    assert not result["resumable"]
     assert (await client.post("plans", json=resume)).status_code == 409
     assert (await client.post(RUN, json=body)).status_code == 409
     assert len(set(calls)) == len(calls) == 48
