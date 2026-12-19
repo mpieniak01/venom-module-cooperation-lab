@@ -1,7 +1,7 @@
 name: Cooperation Lab checks
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/research-lab-backend]
   push:
     branches: [main]
   workflow_dispatch:
@@ -92,6 +92,7 @@ jobs:
           npm install --global snyk@1.1302.0
           snyk test --org=fcc7b7c7-65c1-46dc-b715-c9de506a1942 --file=requirements.txt --package-manager=pip --command=../../.venv/bin/python --severity-threshold=low
       - name: SonarCloud analysis and quality gate
+        id: sonar
         uses: SonarSource/sonarqube-scan-action@a31c9398be7ace6bbfaf30c0bd5d415f843d45e9
         with:
           projectBaseDir: host/modules/venom-module-cooperation-lab
@@ -99,3 +100,30 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Report SonarCloud gate metrics and open issue locations
+        if: >-
+          always() && !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (steps.sonar.outcome == 'success' || steps.sonar.outcome == 'failure')
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          project=mpieniak01_venom-module-cooperation-lab
+          query() {
+            curl --fail --silent --show-error --max-time 30 --retry 2 \
+              -H "Authorization: Bearer $SONAR_TOKEN" \
+              "https://sonarcloud.io/api/$1&pullRequest=$PR"
+          }
+          query "qualitygates/project_status?projectKey=$project" |
+            jq -c '.projectStatus.conditions[] | {metricKey,status,actualValue,errorThreshold}'
+          page=1
+          while true; do
+            result=$(query "issues/search?componentKeys=$project&resolved=false&ps=500&p=$page")
+            jq -c '.issues[] | [.rule, (.component | split(":") | last), .line]' <<<"$result"
+            total=$(jq -er '.total' <<<"$result")
+            echo "Open SonarCloud issues: $total"
+            if (( page * 500 >= total )); then break; fi
+            page=$((page + 1))
+          done
