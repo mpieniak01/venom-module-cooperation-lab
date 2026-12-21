@@ -1,42 +1,32 @@
 # Venom Cooperation Lab
 
-Opcjonalne laboratorium współpracy i samoorganizacji sesji modeli AI w Venomie.
+[Wersja polska](README_PL.md)
 
-**Stan: gotowe miejsce do rzeczywistych eksperymentów.** Kwalifikacja GPU C0/L2, macierz 30 prób, OFF i browser/SSE/STOP/layout/i18n/export/Delete wykonane. Macierz: 30/30 technicznie completed, 12/12 komunikacji, strict-v1 unscorable i accuracy=null. L1–L5, C0 i [cleanup follow-up Venom #553](https://github.com/mpieniak01/Venom/pull/553) scalone. [L5 PR #13](https://github.com/mpieniak01/venom-module-cooperation-lab/pull/13) scalono jako `4346a66`; lokalne wdrożenie na core `7401493` i module main potwierdzono w API oraz DOM. Kontrole PR i niezależny review odebranego kodu PASS. Cleanup C0 po rzeczywistym HTTP 400 PASS; brak treści legacy chatu to [osobne ograniczenie #554](https://github.com/mpieniak01/Venom/issues/554), bez twierdzenia o CHAT PASS. [Wyniki i ograniczenia](docs/RELEASE_ACCEPTANCE.md).
+Cooperation Lab is an optional [Venom](https://github.com/mpieniak01/Venom) module for studying how AI model sessions coordinate, communicate and organize their work. Two sessions can use the same model weights while keeping separate histories and state.
 
-- [Plan i kolejność PR](docs/PLAN.md)
-- [Zadania GitHub i PR planu](docs/ISSUES.md)
-- [Instalacja, wyłączenie, dane W1 i zgodność z hostem](docs/HOST_ISOLATION.md)
-- [Kontrakty](docs/CONTRACTS.md)
-- [Kwalifikacja modeli](docs/MODEL_QUALIFICATION.md)
-- [Ewaluacja gier L7 — obsługa, pamięć i ograniczenia](docs/GAME_EVALUATION.md)
-- [Język agentów W1 — lokalny pilotaż, API i interpretacja wyników](docs/SYNTHETIC_AGENT_LANGUAGE.md)
-- [Serie gier i pamięć poprzednich partii](docs/GAME_SERIES.md)
-- [HRM-Text i Huginn: wdrożenie lokalne, użycie i ograniczenia](docs/HF_RESEARCH_MODELS.md)
-- [Odbiór](docs/ACCEPTANCE.md)
-- [Wyniki odbioru i jawne ograniczenia](docs/RELEASE_ACCEPTANCE.md)
-- [Przegląd luk](docs/GAP_REVIEW.md)
-- [Źródła](docs/SOURCES.md)
+## Run an experiment
 
-Core zapewnia kontrakty hosta. Własny ekran nie zastępuje Council, Academy, Inspector ani THE HIVE. Wyłączenie modułu ma zwalniać jego zasoby i nie blokować core. MVP nie obejmuje treningu i płatnej infrastruktury.
+1. Follow the [host setup and isolation guide](docs/HOST_ISOLATION.md) to enable the module. The package and panel are off by default.
+2. Open **Cooperation Lab** at `/cooperation-lab`. Choose an engine, then a model from the Venom catalog. The catalog includes models without training support. If an engine lacks a Lab adapter, the panel explains why it is unavailable.
+3. Start the experiment. Installed Ollama models with a completion template can run immediately. The optional model check requests two short responses. Cancelling it leaves the start action available.
+4. Follow the live events, use **STOP** to interrupt a run, or open the history to inspect and export results.
 
-C0 oraz L1–L5 są ID etapów implementacji; status kodu, odbioru i scalenia opisują osobne dowody. Implementacja lokalna nie oznacza automatycznie ukończonego wydania. Repo na razie prywatne; licencję ustalić przed publicznym wydaniem kodu.
+Selecting a model or refreshing the page leaves global chat unchanged. The module uses Venom’s resource controls and does not download models or start experiments on startup. The initial scope excludes training and paid infrastructure.
 
-## Fundament L1
+## Interpret the results
 
-Opcjonalny pakiet i niezależny ekran pozostają domyślnie wyłączone. Implementację, testy i ograniczenia opisuje [FOUNDATION](docs/FOUNDATION.md). `make check HOST=/home/ubuntu/venom` korzysta z istniejącego stosu hosta, bez pobierania modeli.
+The C0/L2 GPU qualification and the L1–L5 release checks covered module shutdown, browser layout, localization, event streaming, cancellation, export and deletion. All 30 runs completed and all 12 communication checks passed. **The strict-v1 rubric could not score any of the 30 runs**, so accuracy is `null`. These results establish that the experiment ran and messages arrived. They do not measure model quality or learning.
 
-## Rozszerzone laboratorium (L6)
+The [L5 merge](https://github.com/mpieniak01/venom-module-cooperation-lab/pull/13) and [host cleanup](https://github.com/mpieniak01/Venom/pull/553) are documented in the [acceptance report](docs/RELEASE_ACCEPTANCE.md). Cleanup succeeded after an HTTP 400 response. Missing legacy chat output is tracked in [Venom #554](https://github.com/mpieniak01/Venom/issues/554).
 
-Formularz laboratorium pokazuje
-rzeczywiste modele katalogu Venoma, również modele bez funkcji treningu.
-Wybierz **Silnik**, potem **Model** i od razu **Rozpocznij eksperyment**.
-Zainstalowane modele Ollamy z szablonem completion nie wymagają dodatkowego testu.
-**Sprawdź model (opcjonalnie)** to odrębna diagnostyka dwóch krótkich odpowiedzi;
-anulowanie jej nie blokuje zwykłego START. Działa wspólny STOP i historia. Sam wybór modelu
-lub odświeżenie nie uruchamia obliczeń ani nie przełącza globalnego chatu.
+## Development
 
-Silniki bez adaptera Lab pozostają widoczne z powodem blokady. Nie pobieramy modeli.
-Szczegółowy [zakres lokalnego PR i dowody](docs/prs/L6-shared-model-catalog-local.md).
-Pełny [zakres wydania L6, dowody i ograniczenia](docs/RELEASE_L6.md).
-Opis historycznego wydania powyżej dotyczy scalonych L1–L5.
+Run `make check HOST=/home/ubuntu/venom` from this repository, adjusting the path to your existing host. The checks use the host environment without downloading models. See the [foundation](docs/FOUNDATION.md), [contracts](docs/CONTRACTS.md) and [host compatibility record](host-compatibility.json).
+
+## Further reading
+
+The detailed guides include Polish documentation.
+
+- **Models** · [Qualification](docs/MODEL_QUALIFICATION.md) · [HRM-Text and Huginn](docs/HF_RESEARCH_MODELS.md) · [Shared catalog](docs/prs/L6-shared-model-catalog-local.md) · [L6 release](docs/RELEASE_L6.md)
+- **Experiments** · [Game evaluation](docs/GAME_EVALUATION.md) · [Memory across games](docs/GAME_SERIES.md) · [Synthetic agent language](docs/SYNTHETIC_AGENT_LANGUAGE.md)
+- **Project** · [Plan](docs/PLAN.md) · [Issues](docs/ISSUES.md) · [Acceptance criteria](docs/ACCEPTANCE.md) · [Gap review](docs/GAP_REVIEW.md) · [Sources](docs/SOURCES.md)
