@@ -208,6 +208,7 @@ def _recording_step(
             )
         )
         return decision
+
     return step
 
 
