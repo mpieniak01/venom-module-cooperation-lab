@@ -35,6 +35,8 @@ tests/test_host_contract.py
 tests/test_l2.py
 tests/test_l2_formats.py
 tests/test_language_api.py
+tests/test_language_blind_cases.py
+tests/test_language_blind_study.py
 tests/test_language_cases.py
 tests/test_language_comparison_remote.py
 tests/test_language_protocol.py
