@@ -2,6 +2,8 @@
 
 import json
 import math
+import os
+import tempfile
 import time
 from dataclasses import asdict
 from hashlib import sha256
@@ -104,6 +106,20 @@ def experiment(admission, run_id: str) -> dict:
     }
 
 
+def save_report(path: Path, report: dict) -> None:
+    # Publish only a complete, private report, without replacing an earlier run.
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, prefix=".r22-", delete=False
+    ) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(report, handle, allow_nan=False)
+            handle.close()
+            os.link(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def main() -> None:
     from venom_core.core.module_data_policy import (
         ensure_module_mutation_allowed,
@@ -120,9 +136,7 @@ def main() -> None:
     run_id = "language-" + uuid4().hex
     report = experiment(get_runtime_admission(), run_id)
     path = folder / f"r22-{run_id}.json"
-    with path.open("x", encoding="utf-8") as handle:
-        path.chmod(0o600)
-        json.dump(report, handle, allow_nan=False)
+    save_report(path, report)
     print(path.name)
     print(json.dumps(report["summary"]["total"], indent=2))
 

@@ -1,5 +1,6 @@
 """Offline R22 controls. No host model or network requests."""
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -125,3 +126,21 @@ def test_offline_lock_and_cleanup(monkeypatch):
     report = run_r22.experiment(host, "test")
     assert report["summary"]["total"]["trace"]["tokens"] == 510
     assert len(report["observations"]) == 30
+
+
+def test_report_is_private_and_never_replaces_existing_file(tmp_path):
+    path = tmp_path / "r22-run.json"
+    run_r22.save_report(path, {"summary": {"total": 30}})
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert json.loads(path.read_text()) == {"summary": {"total": 30}}
+    with pytest.raises(FileExistsError):
+        run_r22.save_report(path, {"summary": {"total": 0}})
+    assert json.loads(path.read_text()) == {"summary": {"total": 30}}
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_report_is_not_published_if_serialization_fails(tmp_path):
+    path = tmp_path / "r22-run.json"
+    with pytest.raises(ValueError):
+        run_r22.save_report(path, {"bad": float("nan")})
+    assert list(tmp_path.iterdir()) == []
