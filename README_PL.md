@@ -10,6 +10,8 @@ Opcjonalne laboratorium współpracy i samoorganizacji sesji modeli AI w Venomie
 
 W [badaniu komunikacji](docs/R2A_AUDIT.md) 136 z 300 odpowiedzi odbiorcy miało poprawny schemat i błędną treść. W [R21](docs/R21.md) porównaliśmy dwie strategie wyboru testów na 18 znanych zadaniach. [Angielski przegląd badań](docs/RESEARCH_FINDINGS.md) rozróżnia pomiary z udziałem modeli i analizy wcześniejszych wyników.
 
+[Odtwórz błąd R14 bez dostępu do sieci](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/ba76add4995c01e7ee855abe175d421a0789a821/docs/R14_REPLAY.md) · [Zobacz wyniki pilotażu R22 na 30 przypadkach](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/8bc01fb9852f5f2bdaac6fa4bfa4b561acb64342/docs/R22.md)
+
 ## Odbiór pierwszego wydania
 
 W ramach kwalifikacji GPU C0/L2 i odbioru L1–L5 sprawdziliśmy wyłączenie modułu, układ ekranu, tłumaczenia, strumień zdarzeń, zatrzymanie eksperymentu, eksport i usuwanie danych. Wszystkie 30 prób zakończyło się technicznie, a 12/12 kontroli komunikacji potwierdziło dostarczenie wiadomości. **Reguły strict-v1 nie pozwoliły ocenić żadnej z 30 prób**. Wartość `accuracy=null` oznacza brak pomiaru trafności.

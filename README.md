@@ -10,6 +10,8 @@ Cooperation Lab is an optional [Venom](https://github.com/mpieniak01/Venom) modu
 
 The [English research overview](docs/RESEARCH_FINDINGS.md) covers this case, a message-passing study in which 136 of 300 receiver responses followed the schema but gave a wrong answer, and a comparison of fixed and adaptive tests. It separates live model runs from offline analyses of earlier tasks.
 
+[Replay the R14 error offline](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/ba76add4995c01e7ee855abe175d421a0789a821/docs/R14_REPLAY.md) · [Read the 30-case R22 pilot](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/8bc01fb9852f5f2bdaac6fa4bfa4b561acb64342/docs/R22.md)
+
 ## Run an experiment
 
 1. Follow the [host setup and isolation guide](docs/HOST_ISOLATION.md) to enable the module. The package and panel are off by default.

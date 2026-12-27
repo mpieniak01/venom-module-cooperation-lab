@@ -2,7 +2,7 @@
 
 In [R14](R14.md), a model and a simple search algorithm both chose `and ==` for the stopping condition of an event stream. The visible example passed, so the system accepted the model's answer without asking another model. The final evaluation tested six combinations of stream state and cursor position. **The cursor could also be past the last event.** The required condition was `and >=`.
 
-The case illustrates a question for the [Cooperation Lab](../README.md). When several answers fit the available evidence, which observation could distinguish them? The studies below measure different parts of that problem. Each link leads to the original report in Polish.
+The case illustrates a question for the [Cooperation Lab](../README.md). When several answers fit the available evidence, which observation could distinguish them? The studies below measure different parts of that problem. The original reports through R21 are in Polish. The [offline replay](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/ba76add4995c01e7ee855abe175d421a0789a821/docs/R14_REPLAY.md) explains the simplified R14 example in English.
 
 ## What survives a message handoff?
 
@@ -41,6 +41,12 @@ In R12, the full check required the answer key. Larger models received the origi
 | Adaptive order | 18/18 | 26 |
 
 This comparison made **zero new model calls**. It relied on hand-written executable rules, finite candidate lists and some overlap between probes and final checks. Some abstract inputs may be unreachable in the application. The counts measure how the two strategies used those rules on familiar tasks.
+
+## Does selecting a source help on new claims?
+
+[R22](https://github.com/mpieniak01/venom-module-cooperation-lab/blob/8bc01fb9852f5f2bdaac6fa4bfa4b561acb64342/docs/R22.md) used 120 local Gemma calls on 30 new synthetic claims, with a scripted peer vote. Six claims lacked decisive evidence. Of the 24 answerable claims, the model resolved **3 with the fixed event trace, 9 when it chose a source and 11 with all three short sources**. The all-source review used 4,102 tokens, compared with 6,849 for selection.
+
+The primary goal was to reduce false approvals. All three reviews had zero, and the fixed reviewer never approved a claim. Even when selection found the right source, the model rejected six true claims. These results leave open how to verify the answer once the relevant evidence is available.
 
 ## What remains open?
 
