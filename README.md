@@ -4,6 +4,12 @@
 
 Cooperation Lab is an optional [Venom](https://github.com/mpieniak01/Venom) module for studying how AI model sessions coordinate, communicate and organize their work. Two sessions can use the same model weights while keeping separate histories and state.
 
+## Research findings
+
+**When can a check miss a shared error?** In [R14](docs/R14.md), a model and a simple algorithm chose the same wrong stopping condition for an event stream. Both passed the visible example. A separate test exposed the error when the cursor moved past the last event.
+
+The [English research overview](docs/RESEARCH_FINDINGS.md) covers this case, a message-passing study in which 136 of 300 receiver responses followed the schema but gave a wrong answer, and a comparison of fixed and adaptive tests. It separates live model runs from offline analyses of earlier tasks.
+
 ## Run an experiment
 
 1. Follow the [host setup and isolation guide](docs/HOST_ISOLATION.md) to enable the module. The package and panel are off by default.
@@ -13,7 +19,7 @@ Cooperation Lab is an optional [Venom](https://github.com/mpieniak01/Venom) modu
 
 Selecting a model or refreshing the page leaves global chat unchanged. The module uses Venom’s resource controls and does not download models or start experiments on startup. The initial scope excludes training and paid infrastructure.
 
-## Interpret the results
+## Initial release checks
 
 The C0/L2 GPU qualification and the L1–L5 release checks covered module shutdown, browser layout, localization, event streaming, cancellation, export and deletion. All 30 runs completed and all 12 communication checks passed. **The strict-v1 rubric could not score any of the 30 runs**, so accuracy is `null`. These results establish that the experiment ran and messages arrived. They do not measure model quality or learning.
 
