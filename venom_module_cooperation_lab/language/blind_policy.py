@@ -51,8 +51,7 @@ def verify(
         sources = SOURCES
     if arm == "adaptive":
         choice = ask(
-            task
-            + "Which missing evidence is most useful to verify the claim? "
+            task + "Which missing evidence is most useful to verify the claim? "
             "TRACE gives event history, CONTRACT gives the governing rule, "
             "STATE gives the current snapshot. Reply with exactly one word: "
             "TRACE, CONTRACT or STATE."
@@ -70,4 +69,6 @@ def verify(
     )
     calls.append(verdict)
     value = verdict.answer.strip().upper()
-    return Observation(value if value in DECISIONS else "INVALID", sources, tuple(calls))
+    return Observation(
+        value if value in DECISIONS else "INVALID", sources, tuple(calls)
+    )
