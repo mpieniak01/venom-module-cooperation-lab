@@ -63,3 +63,44 @@ odbiorze musi być zgodna z tym przedziałem.
    mianownik daje `None`. Wersję reguł i parametry zamroź przed porównaniem.
    Próby syntetyczne sprawdzają mechanikę oceny. Skuteczność na sprzęcie
    wymaga oddzielnych pomiarów.
+
+## Sparowane porównanie A, B i C
+
+`perception.paired.evaluate` odtwarza jeden epizod od utraty celu do pierwszej
+końcowej decyzji lub wyczerpania limitu. [Testy porównania](../tests/test_perception_paired.py)
+pokazują pełne dane syntetyczne. Z katalogu modułu uruchom
+`ENV_FILE=/dev/null PYTHONPATH=../..:. ../../.venv/bin/python -m pytest -q tests/test_perception*.py`.
+
+```python
+from venom_module_cooperation_lab.perception.paired import Episode, evaluate
+
+episode = Episode(request=request, rider=tuple(rider), loona=tuple(loona), truth=truth)
+comparison = evaluate(episode, policy_factory, ask_cost=0.25, ask_ms=10, loona_limit=3)
+delayed = episode.perturb("copy-01", delay_ms=200, duplicate=True)
+```
+
+`policy_factory(request)` tworzy dla każdego wariantu nową, identyczną regułę
+potwierdzania. Może załadować stan Ridera sprzed utraty. Identyfikator epizodu
+służy wyłącznie do odszukania stanu. Funkcja otrzymana z fabryki przyjmuje
+`(now_ms, Evidence)` i zwraca `DecisionV1` z akcją `WAIT`, `CONFIRM` lub `ABSTAIN`.
+Nie przekazuj jej etykiet, ścieżek do nagrań ani wyników innych wariantów.
+
+| Wariant | Dostęp w oknie po utracie |
+| --- | --- |
+| A | Wyłącznie Rider. |
+| B | Oba źródła od początku okna. |
+| C | Rider i jedno `ASK` w chwili utraty. Najwyżej `loona_limit` nowych obrazów Loony odebranych po zakończeniu pytania. |
+
+Limit `max_frames` dotyczy obu źródeł łącznie. `comparison.runs` zawiera ślad,
+ocenę i wywołania. `availability_ms` mierzy czas od utraty do odbioru,
+`queued_ms` czas oczekiwania na analizę, a `execution_ms` czas wykonania.
+`decision` zawiera przyczynę i koszt, również dla odmowy i odpowiedzi po
+terminie. `deltas` podaje różnice B−A, C−A oraz C−B. `recovery` wynosi +1 za
+zysk, −1 za stratę i 0 przy takim samym wyniku odzyskania. Ujemne `recovery_ms`
+oznacza szybsze odzyskanie. Pole jest puste, jeśli choć jeden wariant nie
+odzyskał celu.
+
+`perturb` wprowadza opóźnienie odbioru lub powtórki Loony do kopii z `parent_id`.
+Zachowuje czas ekspozycji i pochodzenie. Nie licz kopii jako niezależnej próby.
+`simulated_metadata` oznacza symulację kosztu wywołań w oknie. Nie obejmuje
+stałego kosztu transmisji, analizy sprzed utraty ani pomiarów sprzętowych.
