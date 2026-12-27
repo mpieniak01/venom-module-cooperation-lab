@@ -1,7 +1,7 @@
 """One offline paired comparison. No capture, inference or hardware measurements."""
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Literal, Self
 
@@ -150,7 +150,38 @@ def _finalize(trace: Trace, calls: list[Call], judge: Judge) -> Trace:
     ):
         raise ValueError("expected a free, causal ABSTAIN at deadline")
     calls.append(Call(None, None, deadline - trace.request.lost_ms, 0, 0, refusal))
-    return replace(trace, decisions=(*trace.decisions, refusal), status="ABSTAIN")
+    return Trace(
+        request=trace.request,
+        strategy=trace.strategy,
+        frames=trace.frames,
+        decisions=(*trace.decisions, refusal),
+        status="ABSTAIN",
+        cost=trace.cost,
+    )
+
+
+def _decide(
+    now: float,
+    frame: Evidence | None,
+    variant: Variant,
+    judge: Judge,
+    ask_ms: float,
+    ask_cost: float,
+) -> DecisionV1 | None:
+    if frame is None:
+        if variant != "C":
+            return None
+        return DecisionV1(
+            version=1,
+            action="ASK",
+            decided_ms=now + ask_ms,
+            cost=ask_cost,
+            reason="immediate_on_loss",
+        )
+    decision = judge(now, frame)
+    if decision.action == "ASK":
+        raise ValueError("only the acquisition strategy may ASK")
+    return decision
 
 
 def run_variant(
@@ -174,20 +205,9 @@ def run_variant(
     calls: list[Call] = []
 
     def step(now: float, frame: Evidence | None) -> DecisionV1 | None:
-        if frame is None:
-            if variant != "C":
-                return None
-            decision = DecisionV1(
-                version=1,
-                action="ASK",
-                decided_ms=now + ask_ms,
-                cost=ask_cost,
-                reason="immediate_on_loss",
-            )
-        else:
-            decision = judge(now, frame)
-            if decision.action == "ASK":
-                raise ValueError("only the acquisition strategy may ASK")
+        decision = _decide(now, frame, variant, judge, ask_ms, ask_cost)
+        if decision is None:
+            return None
         available = frame.received_ms if frame else request.lost_ms
         calls.append(
             Call(

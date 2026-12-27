@@ -159,8 +159,9 @@ def test_late_call_is_charged_and_unknown_age_stays_unknown():
 
 def test_rejects_misrouting_and_invalid_parameters():
     case = episode(loona=(sample(),))
+    wrong_source = sample()
     with pytest.raises(ValueError, match="misrouted"):
-        episode(rider=(sample(),))
+        episode(rider=(wrong_source,))
     with pytest.raises(ValueError, match="parent"):
         case.perturb("ep", duplicate=True)
     with pytest.raises(ValueError, match="fault"):
