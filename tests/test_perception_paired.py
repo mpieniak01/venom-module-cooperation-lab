@@ -3,6 +3,7 @@
 import pytest
 from test_perception import REQUEST, TRUTH, action, identify, sample, wait
 
+from venom_module_cooperation_lab.perception import GroundTruthV1, RequestV1
 from venom_module_cooperation_lab.perception.paired import (
     Episode,
     _observations,
@@ -10,6 +11,7 @@ from venom_module_cooperation_lab.perception.paired import (
     run_variant,
 )
 from venom_module_cooperation_lab.perception.replay import replay
+from venom_module_cooperation_lab.perception.scoring import score, summarize
 
 
 def episode(rider=(), loona=(), **kwargs):
@@ -224,3 +226,150 @@ def test_opt_in_deadline_refusal_only_after_no_decision():
     success = run_variant(case, "B", factory, finalize_at_deadline=True)
     assert success.score.outcome == "recovered"
     assert len(success.calls) == 1
+
+
+def xiaomi_episode(*frames, rider=()):
+    streams = dict(REQUEST.streams)
+    streams["xiaomi"] = streams.pop("loona")
+    label = TRUTH.timeline[0].model_copy(update={"visible": ("rider", "xiaomi")})
+    return Episode(
+        request=RequestV1.model_validate(REQUEST.model_dump() | {"streams": streams}),
+        rider=rider,
+        xiaomi=frames,
+        truth=GroundTruthV1.model_validate(TRUTH.model_dump() | {"timeline": (label,)}),
+    )
+
+
+def test_partner_wire_and_paired_results():
+    old = episode(loona=(sample(),))
+    assert "xiaomi" not in old.model_dump()
+    assert Episode.model_validate_json(old.model_dump_json()) == old
+    assert evaluate(old, factory, loona_limit=0, loona_unit_cost=2) == evaluate(
+        old, factory, partner_limit=0, partner_unit_cost=2
+    )
+    case = xiaomi_episode(sample(source="xiaomi"), sample(2, "xiaomi"))
+    assert "loona" not in case.model_dump_json()
+    assert Episode.model_validate_json(case.model_dump_json()) == case
+    result = evaluate(case, factory, partner_unit_cost=2)
+    assert result.partner == "xiaomi"
+    assert result.deltas["B-A"].recovery == result.deltas["C-A"].recovery == 1
+    assert result.runs["A"].calls == ()
+    assert [c.source for c in result.runs["C"].calls] == [None, "xiaomi"]
+    assert result.monitoring_b.cost == 4
+    assert result.monitoring_b.after_decision_cost == 2
+    delayed = case.perturb("fault", delay_ms=110, duplicate=True)
+    assert delayed.partner == "xiaomi"
+    assert len(delayed.xiaomi) == 4
+    assert delayed.xiaomi[0].age_floor_ms == 130
+    assert delayed.xiaomi[0].exposure == case.xiaomi[0].exposure
+    assert delayed.xiaomi[0].source == "xiaomi"
+    assert (
+        evaluate(delayed, factory).monitoring_b == evaluate(case, factory).monitoring_b
+    )
+
+
+def test_replay_caps_unique_partner_arrivals_only_and_keeps_tie_order():
+    first = sample(source="xiaomi")
+    rider = sample(source="rider", origin_id="r")
+    later = sample(2, "xiaomi")
+    case = xiaomi_episode(first, first, later, rider=(rider,))
+    foreign = sample(origin_id="foreign")
+    trace = replay(
+        case.request, "both", [rider, foreign, first, later], wait, partner_limit=1
+    )
+    assert trace.frames == (first, rider)
+    runs = evaluate(case, lambda _: wait, partner_limit=1).runs
+    assert runs["B"].trace.frames == (first, rider, later)
+    assert runs["C"].trace.frames == (first, rider)
+    assert run_variant(case, "C", factory, ask_ms=100).trace.frames == (rider,)
+    guarded = case.model_copy(update={"xiaomi": Forbidden()})
+    assert run_variant(guarded, "C", factory, partner_limit=0).trace.frames == (rider,)
+    assert run_variant(guarded, "A", factory).trace.frames == (rider,)
+
+
+def test_reject_ambiguous_source_settings_and_timestamps():
+    case = xiaomi_episode()
+    old = episode()
+    assert case.xiaomi == ()
+    for params in ({"loona_limit": 1}, {"loona_unit_cost": 1}):
+        with pytest.raises(ValueError, match="conflicts"):
+            evaluate(case, factory, **params)
+    with pytest.raises(ValueError, match="conflicts"):
+        evaluate(old, factory, partner_limit=2, loona_limit=2)
+    with pytest.raises(ValueError, match="limit"):
+        evaluate(case, factory, partner_limit=True)
+    for fields in ({"time_kind": "capture"}, {"clock": "device"}):
+        with pytest.raises(ValueError, match="publication"):
+            sample(source="xiaomi", **fields)
+    with pytest.raises(ValueError, match="misrouted"):
+        xiaomi_episode(sample())
+    with pytest.raises(ValueError, match="missing partner"):
+        Episode.model_validate(case.model_dump() | {"xiaomi": None})
+    with pytest.raises(ValueError, match="selected partner"):
+        Episode.model_validate(case.model_dump() | {"loona": ()})
+    with pytest.raises(ValueError, match="only one partner"):
+        RequestV1.model_validate(
+            REQUEST.model_dump() | {"streams": REQUEST.streams | case.request.streams}
+        )
+    rider = RequestV1.model_validate(
+        REQUEST.model_dump() | {"streams": {"rider": REQUEST.streams["rider"]}}
+    )
+    assert rider.partner is None
+    with pytest.raises(ValueError, match="two stream"):
+        Episode.model_validate(case.model_dump() | {"request": rider})
+
+
+def test_labels_and_study_must_match_the_selected_partner():
+    case = xiaomi_episode()
+    with pytest.raises(ValueError, match="visibility"):
+        Episode.model_validate(case.model_dump() | {"truth": TRUTH})
+    trace = replay(case.request, "A", [], wait)
+    with pytest.raises(ValueError, match="visibility"):
+        score(trace, TRUTH)
+    label = case.truth.timeline[0]
+    with pytest.raises(ValueError, match="mixed partners"):
+        GroundTruthV1.model_validate(
+            TRUTH.model_dump()
+            | {
+                "timeline": (
+                    *TRUTH.timeline,
+                    label.model_copy(update={"from_ms": 1500}),
+                )
+            }
+        )
+    with pytest.raises(ValueError, match="repeated camera"):
+        GroundTruthV1.model_validate(
+            TRUTH.model_dump()
+            | {
+                "timeline": (
+                    label.model_copy(update={"visible": ("xiaomi", "xiaomi")}),
+                )
+            }
+        )
+    second = REQUEST.model_copy(update={"episode_id": "other"})
+    truths = {
+        "ep": case.truth,
+        "other": TRUTH.model_copy(update={"episode_id": "other"}),
+    }
+    with pytest.raises(ValueError, match="mixed partners"):
+        summarize(truths, {"A"}, [trace, replay(second, "A", [], wait)])
+    limits = case.request.model_copy(update={"max_frames": 5})
+    with pytest.raises(ValueError, match="inconsistent"):
+        summarize(
+            {"ep": case.truth}, {"A", "B"}, [trace, replay(limits, "B", [], wait)]
+        )
+
+
+def test_xiaomi_publication_bounds_exposure_and_reception():
+    for changes in (
+        {"source_ms": None},
+        {"source_ms": 1069},
+        {"source_ms": 1101},
+        {"source_ms": 1101, "exposure": None},
+    ):
+        with pytest.raises(ValueError, match="publication"):
+            sample(source="xiaomi", **changes)
+    for timestamp in (1070, 1100):
+        assert sample(source="xiaomi", source_ms=timestamp).source_ms == timestamp
+    assert sample(source="xiaomi", exposure=None, source_ms=None).exposure is None
+    assert sample(source="loona", source_ms=None).source_ms is None

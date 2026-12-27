@@ -52,14 +52,15 @@ type Policy = Callable[[float, Evidence | None], DecisionV1 | None]
 
 
 def _events(
-    request: RequestV1, observations: Iterable[ObservationV1], loona_limit: int | None
+    request: RequestV1, observations: Iterable[ObservationV1], partner_limit: int | None
 ):
     """At loss, then once per distinct available image. Never sort by device time."""
     yield None
     origins: set[str] = set()
     sequences: dict[str, int] = {}
     for frame in sorted(
-        observations, key=lambda f: (f.received_ms, f.source, f.sequence, f.frame_id)
+        observations,
+        key=lambda f: (f.received_ms, f.source == "rider", f.sequence, f.frame_id),
     ):
         stream = request.streams.get(frame.source)
         if (
@@ -69,11 +70,11 @@ def _events(
             or frame.received_ms < request.lost_ms
             or frame.sequence <= sequences.get(frame.source, 0)
             or frame.origin_id in origins
-            or (frame.source == "loona" and loona_limit == 0)
+            or (frame.source == request.partner and partner_limit == 0)
         ):
             continue
-        if frame.source == "loona" and loona_limit is not None:
-            loona_limit -= 1
+        if frame.source == request.partner and partner_limit is not None:
+            partner_limit -= 1
         origins.add(frame.origin_id)
         sequences[frame.source] = frame.sequence
         yield frame
@@ -133,15 +134,34 @@ class _Clock:
         self,
         observations: Iterable[ObservationV1],
         policy: Policy,
-        loona_limit: int | None,
+        partner_limit: int | None,
     ) -> str:
-        for frame in _events(self.request, observations, loona_limit):
+        for frame in _events(self.request, observations, partner_limit):
             if status := self.step(frame, policy):
                 return status
         return (
             _stop(self.request, self.request.deadline_ms, self.cancelled_ms)
             or "no_decision"
         )
+
+
+def _partner_option[T](
+    request: RequestV1, option: T | None, legacy: T | None
+) -> T | None:
+    if legacy is None:
+        return option
+    if option is not None or request.partner == "xiaomi":
+        raise ValueError("Loona option conflicts with partner or generic option")
+    return legacy
+
+
+def _frame_limit(
+    request: RequestV1, limit: int | None, legacy: int | None
+) -> int | None:
+    value = _partner_option(request, limit, legacy)
+    if value is not None and (type(value) is not int or value < 0):
+        raise ValueError("invalid partner frame limit")
+    return value
 
 
 def replay(
@@ -151,15 +171,15 @@ def replay(
     policy: Policy,
     *,
     cancelled_ms: float | None = None,
+    partner_limit: int | None = None,
     loona_limit: int | None = None,
 ) -> Trace:
     """One fresh policy per episode. Charge each invocation's incremental cost."""
     if cancelled_ms is not None and (cancelled_ms < 0 or not isfinite(cancelled_ms)):
         raise ValueError("invalid cancellation timestamp")
-    if loona_limit is not None and (type(loona_limit) is not int or loona_limit < 0):
-        raise ValueError("invalid Loona frame limit")
+    partner_limit = _frame_limit(request, partner_limit, loona_limit)
     clock = _Clock(request, cancelled_ms, request.lost_ms)
-    status = clock.run(observations, policy, loona_limit)
+    status = clock.run(observations, policy, partner_limit)
     return Trace(
         request,
         strategy,

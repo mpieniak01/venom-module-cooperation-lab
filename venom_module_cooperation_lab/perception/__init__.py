@@ -4,7 +4,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Source = Literal["loona", "rider"]
+Partner = Literal["loona", "xiaomi"]
+Source = Literal["rider", "loona", "xiaomi"]
 Zone = Literal["A", "B", "C"]
 Id = Annotated[str, Field(min_length=1, pattern=r"\S")]
 NonNegative = Annotated[float, Field(ge=0)]
@@ -56,8 +57,20 @@ class ObservationV1(V1):
     zone: Zone | None
     features: dict[Id, float] = Field(default_factory=dict)
 
+    def _check_publication(self) -> None:
+        if self.clock != "host_monotonic" or self.time_kind != "publication":
+            raise ValueError("Xiaomi needs a host publication timestamp")
+        if self.source_ms is not None and self.source_ms > self.received_ms:
+            raise ValueError("publication after reception")
+        if self.exposure and (
+            self.source_ms is None or self.exposure.max_ms > self.source_ms
+        ):
+            raise ValueError("exposure requires publication at or after its end")
+
     @model_validator(mode="after")
     def causal(self) -> Self:
+        if self.source == "xiaomi":
+            self._check_publication()
         if self.exposure and self.exposure.max_ms > self.received_ms:
             raise ValueError("exposure exceeds reception time")
         if (
@@ -97,9 +110,19 @@ class RequestV1(V1):
 
     @model_validator(mode="after")
     def ordered(self) -> Self:
+        if "loona" in self.streams and "xiaomi" in self.streams:
+            raise ValueError("only one partner per request")
         if self.deadline_ms <= self.lost_ms:
             raise ValueError("deadline must follow loss")
         return self
+
+    @property
+    def partner(self) -> Partner | None:
+        if "loona" in self.streams:
+            return "loona"
+        if "xiaomi" in self.streams:
+            return "xiaomi"
+        return None
 
 
 class DecisionV1(V1):
@@ -141,10 +164,21 @@ class GroundTruthV1(V1):
 
     @model_validator(mode="after")
     def chronological(self) -> Self:
+        cameras = {source for label in self.timeline for source in label.visible}
+        if "loona" in cameras and "xiaomi" in cameras:
+            raise ValueError("mixed partners in truth timeline")
+        if any(
+            len(label.visible) != len(set(label.visible)) for label in self.timeline
+        ):
+            raise ValueError("repeated camera in visibility label")
         times = [label.from_ms for label in self.timeline]
         if times != sorted(set(times)):
             raise ValueError("truth labels must be strictly chronological")
         return self
+
+    def validate_sources(self, request: RequestV1) -> None:
+        if any(not request.streams.keys() >= set(row.visible) for row in self.timeline):
+            raise ValueError("visibility label outside requested streams")
 
     def at(self, time_ms: float) -> Label:
         for label in reversed(self.timeline):

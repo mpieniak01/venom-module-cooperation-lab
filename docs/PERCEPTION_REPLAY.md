@@ -1,4 +1,4 @@
-# Odtwarzanie obserwacji Ridera i Loony
+# Odtwarzanie obserwacji Ridera z Looną lub Xiaomi
 
 Wersja 1 działa offline. Funkcje w `venom_module_cooperation_lab.perception`
 przyjmują metadane. Nie otwierają kamer, nie wykonują inferencji i nie sterują
@@ -26,6 +26,22 @@ chwili ekspozycji. Po kalibracji przykładowe `exposure` ma postać
 Granice w zegarze hosta uwzględniają niepewność. Dolna granica wieku przy
 odbiorze musi być zgodna z tym przedziałem.
 
+## Wybór kamery pomocniczej
+
+W jednym badaniu wybierz jedną parę. W `RequestV1.streams` zarejestruj
+`rider` oraz `loona` lub `xiaomi`. W `Episode` podaj tablice tych samych nazw.
+Przy awarii wybranej kamery podaj jej pustą tablicę. Pomiń klucz drugiej
+kamery pomocniczej. `request.partner` i `comparison.partner` wskazują wybraną
+kamerę. Zmiana partnera wymaga osobnej serii i osobnego podsumowania.
+
+Dla Xiaomi eksportuj `source="xiaomi"`, `clock="host_monotonic"` oraz
+`time_kind="publication"`. Publikacja musi nastąpić najpóźniej przy odbiorze.
+Przy znanej ekspozycji wymagane jest `exposure.max_ms <= source_ms <= received_ms`.
+Zastosuj własne sesje, rewizje, kalibracje i
+identyfikatory Xiaomi. `Evidence.source` zachowuje nazwę kamery. W każdym
+`timeline[].visible` wpisuj jedynie źródła z tej pary, każde najwyżej raz.
+Ocena odrzuca obce etykiety, a odtwarzanie ignoruje niepowiązane klatki.
+
 ## Reguły oceny v1
 
 1. `replay.replay(request, strategy, observations, policy)` przyjmuje jedno
@@ -33,7 +49,7 @@ odbiorze musi być zgodna z tym przedziałem.
    Polityka dostaje `(now_ms, None)` przy utracie, potem pojedynczy widok
    `Evidence` według czasu odbioru. Widzi wyłącznie dopuszczone strumienie.
    Przy jednakowym czasie odbioru kolejność określa krotka (źródło, numer
-   klatki, identyfikator klatki), z Loona przed Riderem. Powtórki, starsze
+   klatki, identyfikator klatki). Kamera pomocnicza jest przed Riderem. Powtórki, starsze
    numery, inne sesje, epoki i rewizje są pomijane.
 2. Polityka zwraca `DecisionV1` z chwilą zakończenia i przyrostem symulowanego
    kosztu albo `None` przy braku odpowiedzi. Wolno wysłać jedno `ASK`.
@@ -79,6 +95,19 @@ comparison = evaluate(episode, policy_factory, ask_cost=0.25, ask_ms=10, loona_l
 delayed = episode.perturb("copy-01", delay_ms=200, duplicate=True)
 ```
 
+Przykład z odrębnymi danymi i polityką dla Xiaomi
+
+```python
+episode = Episode(request=x_request, rider=tuple(rider), xiaomi=tuple(xiaomi), truth=x_truth)
+comparison = evaluate(episode, x_factory, partner_limit=3, partner_unit_cost=1)
+```
+
+Parametry `partner_limit` i `partner_unit_cost` działają dla obu par.
+Dla Loony działają nadal `loona_limit` i `loona_unit_cost`. Podanie obu nazw
+tego samego parametru lub użycie nazwy Loony dla Xiaomi jest błędem.
+Limit domyślny C wynosi 3. W samym `replay` domyślnie obowiązują tylko
+limity żądania.
+
 `policy_factory(request)` tworzy dla każdego wariantu nową, identyczną regułę
 potwierdzania. Może załadować stan Ridera sprzed utraty. Identyfikator epizodu
 służy wyłącznie do odszukania stanu. Funkcja otrzymana z fabryki przyjmuje
@@ -89,7 +118,7 @@ Nie przekazuj jej etykiet, ścieżek do nagrań ani wyników innych wariantów.
 | --- | --- |
 | A | Wyłącznie Rider. |
 | B | Oba źródła od początku okna. |
-| C | Rider i jedno `ASK` w chwili utraty. Najwyżej `loona_limit` nowych obrazów Loony odebranych po zakończeniu pytania. |
+| C | Rider i jedno `ASK` w chwili utraty. Najwyżej `partner_limit` nowych obrazów kamery pomocniczej odebranych po zakończeniu pytania. |
 
 Limit `max_frames` dotyczy obu źródeł łącznie. `comparison.runs` zawiera ślad,
 ocenę i wywołania. `availability_ms` mierzy czas od utraty do odbioru,
@@ -100,16 +129,16 @@ zysk, −1 za stratę i 0 przy takim samym wyniku odzyskania. Ujemne `recovery_m
 oznacza szybsze odzyskanie. Pole jest puste, jeśli choć jeden wariant nie
 odzyskał celu.
 
-`perturb` wprowadza opóźnienie odbioru lub powtórki Loony do kopii z `parent_id`.
+`perturb` wprowadza opóźnienie odbioru lub powtórki kamery pomocniczej do kopii z `parent_id`.
 Zachowuje czas ekspozycji i pochodzenie. Nie licz kopii jako niezależnej próby.
 `simulated_metadata` oznacza symulację kosztu wywołań w oknie. Nie obejmuje
 stałego kosztu transmisji, analizy sprzed utraty ani pomiarów sprzętowych.
 
 `runs` i `deltas` obejmują koszt zgłoszony przez politykę tylko do zakończenia
 odtwarzania danego wariantu. Osobno `monitoring_b.frames` liczy wszystkie
-kwalifikowane obrazy Loony od utraty do terminu włącznie, z pominięciem
+kwalifikowane obrazy kamery pomocniczej od utraty do terminu włącznie, z pominięciem
 duplikatów i danych od chwili anulowania. `after_decision_frames` to część
-odebrana po decyzji B. Opcjonalne `loona_unit_cost` ustala stałą cenę jednej
+odebrana po decyzji B. Opcjonalne `partner_unit_cost` ustala stałą cenę jednej
 analizy na potrzeby symulacji całego okna i jego pozostałej części
 (`monitoring_b.cost`, `after_decision_cost`). Bez tej ceny obie wartości są
 nieznane. To osobny model kosztu, którego nie sumujemy z kosztem wywołań.
