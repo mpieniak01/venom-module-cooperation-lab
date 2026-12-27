@@ -104,3 +104,21 @@ odzyskał celu.
 Zachowuje czas ekspozycji i pochodzenie. Nie licz kopii jako niezależnej próby.
 `simulated_metadata` oznacza symulację kosztu wywołań w oknie. Nie obejmuje
 stałego kosztu transmisji, analizy sprzed utraty ani pomiarów sprzętowych.
+
+`runs` i `deltas` obejmują koszt zgłoszony przez politykę tylko do zakończenia
+odtwarzania danego wariantu. Osobno `monitoring_b.frames` liczy wszystkie
+kwalifikowane obrazy Loony od utraty do terminu włącznie, z pominięciem
+duplikatów i danych od chwili anulowania. `after_decision_frames` to część
+odebrana po decyzji B. Opcjonalne `loona_unit_cost` ustala stałą cenę jednej
+analizy na potrzeby symulacji całego okna i jego pozostałej części
+(`monitoring_b.cost`, `after_decision_cost`). Bez tej ceny obie wartości są
+nieznane. To osobny model kosztu, którego nie sumujemy z kosztem wywołań.
+Późniejsze próbki nie zmieniają decyzji. Brak danych sprzed utraty oznacza,
+że koszt monitorowania przed utratą pozostaje nieznany.
+
+Po wyczerpaniu dostępnych klatek bez decyzji domyślny wynik to `no_decision`.
+Dla polityki, która jawnie zamyka epizod odmową, `finalize_at_deadline=True`
+wywoła wtedy funkcję z `(deadline_ms, None)`. Wymagana odpowiedź to bezkosztowe
+`ABSTAIN` w tej samej chwili, bez odwołań do nieudostępnionych obrazów.
+Przekroczenie budżetu lub terminu, anulowanie i wcześniejsze rozstrzygnięcia
+pozostają bez zmian.

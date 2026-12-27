@@ -1,7 +1,7 @@
 """One offline paired comparison. No capture, inference or hardware measurements."""
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import isfinite
 from typing import Literal, Self
 
@@ -17,11 +17,11 @@ from . import (
     RequestV1,
     Source,
 )
-from .replay import Evidence, Trace, replay
+from .replay import Evidence, Trace, _events, replay
 from .scoring import Score, score
 
 type Variant = Literal["A", "B", "C"]
-type Judge = Callable[[float, Evidence], DecisionV1]
+type Judge = Callable[[float, Evidence | None], DecisionV1]
 type Factory = Callable[[RequestV1], Judge]
 
 
@@ -98,11 +98,22 @@ class Delta:
 
 
 @dataclass(frozen=True)
+class Monitoring:
+    """Fixed-rate model of all admissible Loona arrivals, independent of decisions."""
+
+    frames: int
+    after_decision_frames: int
+    cost: float | None
+    after_decision_cost: float | None
+
+
+@dataclass(frozen=True)
 class Comparison:
     episode_id: str
     parent_id: str | None
     runs: dict[Variant, Run]
     deltas: dict[str, Delta]
+    monitoring_b: Monitoring
     measurement: Literal["simulated_metadata"] = field(
         default="simulated_metadata", init=False
     )
@@ -127,6 +138,21 @@ def _observations(
     yield from (frame for frame in episode.loona if frame.received_ms > ready)
 
 
+def _finalize(trace: Trace, calls: list[Call], judge: Judge) -> Trace:
+    """Optional V05 convention: a cost-free refusal exactly at the deadline."""
+    deadline = trace.request.deadline_ms
+    refusal = judge(deadline, None)
+    if (
+        refusal.action != "ABSTAIN"
+        or refusal.decided_ms != deadline
+        or refusal.cost != 0
+        or not {frame.origin_id for frame in trace.frames}.issuperset(refusal.origins)
+    ):
+        raise ValueError("expected a free, causal ABSTAIN at deadline")
+    calls.append(Call(None, None, deadline - trace.request.lost_ms, 0, 0, refusal))
+    return replace(trace, decisions=(*trace.decisions, refusal), status="ABSTAIN")
+
+
 def run_variant(
     episode: Episode,
     variant: Variant,
@@ -135,6 +161,7 @@ def run_variant(
     ask_cost: float = 0,
     ask_ms: float = 0,
     loona_limit: int = 3,
+    finalize_at_deadline: bool = False,
 ) -> Run:
     if variant not in ("A", "B", "C"):
         raise ValueError("unknown variant")
@@ -182,6 +209,8 @@ def run_variant(
         cancelled_ms=episode.cancelled_ms,
         loona_limit=loona_limit if variant == "C" else None,
     )
+    if finalize_at_deadline and trace.status == "no_decision":
+        trace = _finalize(trace, calls, judge)
     return Run(trace, score(trace, episode.truth), tuple(calls))
 
 
@@ -197,6 +226,27 @@ def _delta(new: Score, base: Score) -> Delta:
     return Delta(difference, new.cost - base.cost, elapsed)
 
 
+def _monitoring(
+    episode: Episode, decided_ms: float | None, unit_cost: float | None
+) -> Monitoring:
+    # Accounting only, after all variants have stopped. Never feed these frames back.
+    arrivals = [
+        frame.received_ms
+        for frame in _events(episode.request, (*episode.rider, *episode.loona), None)
+        if frame is not None
+        and frame.source == "loona"
+        and frame.received_ms <= episode.request.deadline_ms
+        and (episode.cancelled_ms is None or frame.received_ms < episode.cancelled_ms)
+    ]
+    after = sum(decided_ms is not None and time > decided_ms for time in arrivals)
+    return Monitoring(
+        len(arrivals),
+        after,
+        None if unit_cost is None else len(arrivals) * unit_cost,
+        None if unit_cost is None else after * unit_cost,
+    )
+
+
 def evaluate(
     episode: Episode,
     policy_factory: Factory,
@@ -204,8 +254,14 @@ def evaluate(
     ask_cost: float = 0,
     ask_ms: float = 0,
     loona_limit: int = 3,
+    finalize_at_deadline: bool = False,
+    loona_unit_cost: float | None = None,
 ) -> Comparison:
     """Compare B−A, C−A and C−B in the same post-loss window."""
+    if loona_unit_cost is not None and (
+        loona_unit_cost < 0 or not isfinite(loona_unit_cost)
+    ):
+        raise ValueError("invalid monitoring unit cost")
     runs: dict[Variant, Run] = {}
     variants: tuple[Variant, ...] = ("A", "B", "C")
     for variant in variants:
@@ -216,10 +272,14 @@ def evaluate(
             ask_cost=ask_cost,
             ask_ms=ask_ms,
             loona_limit=loona_limit,
+            finalize_at_deadline=finalize_at_deadline,
         )
     deltas = {
         "B-A": _delta(runs["B"].score, runs["A"].score),
         "C-A": _delta(runs["C"].score, runs["A"].score),
         "C-B": _delta(runs["C"].score, runs["B"].score),
     }
-    return Comparison(episode.request.episode_id, episode.parent_id, runs, deltas)
+    window = _monitoring(episode, runs["B"].score.decided_ms, loona_unit_cost)
+    return Comparison(
+        episode.request.episode_id, episode.parent_id, runs, deltas, window
+    )

@@ -177,3 +177,49 @@ def test_rejects_misrouting_and_invalid_parameters():
         replay(REQUEST, "B", [], wait, loona_limit=True)
     with pytest.raises(ValueError, match="acquisition"):
         evaluate(case, lambda _: lambda now, frame: action(now, "ASK"))
+
+
+def test_full_window_excludes_pre_loss_copies_late_and_cancelled_frames():
+    before = sample(1, received_ms=999, exposure=None)
+    frames = (
+        before,
+        sample(2, origin_id="image1"),
+        sample(3),
+        sample(3),
+        sample(4, received_ms=3000),
+        sample(5, received_ms=3001),
+    )
+    case = episode(loona=frames)
+    report = evaluate(case, factory, loona_unit_cost=0.25)
+    assert report.runs["B"].score.outcome == "recovered"
+    assert report.runs["B"].score.cost == 1
+    assert len(report.runs["B"].calls) == 1
+    assert report.monitoring_b.frames == 3
+    assert report.monitoring_b.cost == 0.75
+    assert report.monitoring_b.after_decision_frames == 2
+    assert report.monitoring_b.after_decision_cost == 0.5
+    cancelled = evaluate(episode(loona=frames, cancelled_ms=1120), factory)
+    assert cancelled.monitoring_b.frames == 1
+    assert cancelled.monitoring_b.cost is None
+    with pytest.raises(ValueError, match="unit cost"):
+        evaluate(case, factory, loona_unit_cost=-1)
+
+
+def test_opt_in_deadline_refusal_only_after_no_decision():
+    def judge(now, frame):
+        if frame is None:
+            return action(now, "ABSTAIN").model_copy(update={"cost": 0})
+        return wait(now, frame)
+
+    case = episode(loona=(sample(),))
+    assert run_variant(case, "B", lambda _: judge).score.outcome == "no_decision"
+    report = evaluate(case, lambda _: judge, finalize_at_deadline=True)
+    for run in report.runs.values():
+        assert run.score.outcome == "unnecessary_abstention"
+        assert run.score.decided_ms == REQUEST.deadline_ms
+        assert run.calls[-1].decision.cost == 0
+    with pytest.raises(ValueError, match="ABSTAIN"):
+        evaluate(case, lambda _: wait, finalize_at_deadline=True)
+    success = run_variant(case, "B", factory, finalize_at_deadline=True)
+    assert success.score.outcome == "recovered"
+    assert len(success.calls) == 1
