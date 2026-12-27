@@ -184,6 +184,33 @@ def _decide(
     return decision
 
 
+def _recording_step(
+    request: RequestV1,
+    variant: Variant,
+    judge: Judge,
+    calls: list[Call],
+    ask_ms: float,
+    ask_cost: float,
+) -> Callable[[float, Evidence | None], DecisionV1 | None]:
+    def step(now: float, frame: Evidence | None) -> DecisionV1 | None:
+        decision = _decide(now, frame, variant, judge, ask_ms, ask_cost)
+        if decision is None:
+            return None
+        available = frame.received_ms if frame else request.lost_ms
+        calls.append(
+            Call(
+                frame.source if frame else None,
+                frame.origin_id if frame else None,
+                available - request.lost_ms,
+                now - available,
+                decision.decided_ms - now,
+                decision,
+            )
+        )
+        return decision
+    return step
+
+
 def run_variant(
     episode: Episode,
     variant: Variant,
@@ -204,22 +231,7 @@ def run_variant(
     judge = policy_factory(request.model_copy(deep=True))
     calls: list[Call] = []
 
-    def step(now: float, frame: Evidence | None) -> DecisionV1 | None:
-        decision = _decide(now, frame, variant, judge, ask_ms, ask_cost)
-        if decision is None:
-            return None
-        available = frame.received_ms if frame else request.lost_ms
-        calls.append(
-            Call(
-                frame.source if frame else None,
-                frame.origin_id if frame else None,
-                available - request.lost_ms,
-                now - available,
-                decision.decided_ms - now,
-                decision,
-            )
-        )
-        return decision
+    step = _recording_step(request, variant, judge, calls, ask_ms, ask_cost)
 
     trace = replay(
         request,
