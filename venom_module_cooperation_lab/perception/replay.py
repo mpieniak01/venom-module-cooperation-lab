@@ -92,12 +92,6 @@ class _Clock:
     seen: dict[str, ObservationV1] = field(default_factory=dict)
     decisions: list[DecisionV1] = field(default_factory=list)
 
-    def exhausted(self) -> bool:
-        return (
-            self.cost >= self.request.max_cost
-            or len(self.seen) >= self.request.max_frames
-        )
-
     def accept(self, decision: DecisionV1) -> str | None:
         if decision.decided_ms < self.now or not self.seen.keys() >= set(
             decision.origins
@@ -123,14 +117,12 @@ class _Clock:
             self.now = max(self.now, frame.received_ms)
         if stop := _stop(self.request, self.now, self.cancelled_ms):
             return stop
-        if self.exhausted():
-            return "budget"
         if frame is not None:
+            if len(self.seen) >= self.request.max_frames:
+                return "budget"
             self.seen[frame.origin_id] = frame
         decision = policy(self.now, _view(frame) if frame else None)
-        if decision and (status := self.accept(decision)):
-            return status
-        return "budget" if self.exhausted() else None
+        return self.accept(decision) if decision is not None else None
 
     def run(self, observations: Iterable[ObservationV1], policy: Policy) -> str:
         for frame in _events(self.request, observations):

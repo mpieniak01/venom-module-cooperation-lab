@@ -32,12 +32,16 @@ odbiorze musi być zgodna z tym przedziałem.
    `RequestV1` i świeżą funkcję polityki dla każdego epizodu i wariantu.
    Polityka dostaje `(now_ms, None)` przy utracie, potem pojedynczy widok
    `Evidence` według czasu odbioru. Widzi wyłącznie dopuszczone strumienie.
-   Powtórki, starsze numery, inne sesje, epoki i rewizje są pomijane.
+   Przy jednakowym czasie odbioru kolejność określa krotka (źródło, numer
+   klatki, identyfikator klatki), z Loona przed Riderem. Powtórki, starsze
+   numery, inne sesje, epoki i rewizje są pomijane.
 2. Polityka zwraca `DecisionV1` z chwilą zakończenia i przyrostem symulowanego
    kosztu albo `None` przy braku odpowiedzi. Wolno wysłać jedno `ASK`.
    `max_frames` liczy wszystkie przekazane obrazy. `max_cost` obejmuje też
-   oczekiwanie i pytanie, jeśli polityka zgłosiła ich koszt. Limit jest
-   dopuszczalny, przekroczenie odrzuca odpowiedź. Termin jest włącznie,
+   oczekiwanie i pytanie, jeśli polityka zgłosiła ich koszt. Decyzja o koszcie
+   zerowym może zapaść po osiągnięciu limitu kosztu. Przekroczenie limitu
+   odrzuca odpowiedź, a próba przekazania kolejnego obrazu ponad limit klatek
+   kończy epizod. Wywołanie początkowe z `None` nie zużywa klatki. Termin jest włącznie,
    anulowanie od `cancelled_ms` włącznie. Pierwsze `CONFIRM` lub `ABSTAIN`
    kończy epizod. Brak wyniku pozostaje odrębnym zdarzeniem.
 3. Wyłącznie `scoring.score(trace, truth)` korzysta z prywatnego `GroundTruthV1`.

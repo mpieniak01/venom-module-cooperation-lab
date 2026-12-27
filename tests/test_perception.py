@@ -223,10 +223,10 @@ def test_duplicate_origin_stale_and_foreign_stream_are_not_new_frames():
 
 def test_budget_and_cancellation_and_deadline():
     frames = [sample(), sample(2)]
-    for changes in [{"max_frames": 1}, {"max_cost": 2}]:
+    for changes, delivered in [({"max_frames": 1}, 1), ({"max_cost": 2}, 2)]:
         trace = replay(REQUEST.model_copy(update=changes), "D", frames, wait)
         assert trace.status == "budget"
-        assert len(trace.frames) == 1
+        assert len(trace.frames) == delivered
     limited = REQUEST.model_copy(update={"max_cost": 1.5})
     assert replay(limited, "D", frames, identify).status == "budget"
     for at in (1099, 1105):
@@ -235,6 +235,63 @@ def test_budget_and_cancellation_and_deadline():
     for at in (3000, 3001):
         trace = replay(REQUEST, "D", [sample(received_ms=at)], identify)
         assert score(trace, TRUTH).outcome == "deadline"
+
+
+def test_decisions_can_use_exact_budget():
+    def confirm_without_cost(now, frame):
+        decision = identify(now, frame)
+        if frame is not None:
+            return decision.model_copy(update={"cost": 0})
+        return decision
+
+    limited = REQUEST.model_copy(update={"max_cost": 1})
+    trace = replay(limited, "D", [sample()], confirm_without_cost)
+    assert trace.status == "CONFIRM"
+    assert trace.cost == 1
+    assert score(trace, TRUTH).outcome == "recovered"
+
+    def wait_then_abstain(now, frame):
+        if frame is not None and frame.origin_id == "image2":
+            return abstain(now, frame).model_copy(update={"cost": 0})
+        return wait(now, frame)
+
+    limited = REQUEST.model_copy(update={"max_cost": 2})
+    trace = replay(limited, "D", [sample(), sample(2)], wait_then_abstain)
+    assert trace.status == "ABSTAIN"
+    assert trace.cost == 2
+
+
+def test_initial_decision_without_budgeted_frames_or_cost():
+    def free_abstain(now, frame):
+        assert frame is None
+        return abstain(now, frame).model_copy(update={"cost": 0})
+
+    for limits in (
+        {"max_cost": 0},
+        {"max_frames": 0},
+        {"max_cost": 0, "max_frames": 0},
+    ):
+        request = REQUEST.model_copy(update=limits)
+        trace = replay(request, "D", [sample()], free_abstain)
+        assert trace.status == "ABSTAIN"
+        assert trace.cost == 0
+        assert not trace.frames
+
+    no_frames = REQUEST.model_copy(update={"max_frames": 0})
+    trace = replay(no_frames, "D", [sample()], wait)
+    assert trace.status == "budget"
+    assert len(trace.decisions) == 1
+    assert not trace.frames
+
+
+def test_equal_receipt_times_have_stable_source_order():
+    rider = sample(source="rider", origin_id="rider_image", frame_id="rider_frame")
+    loona = sample()
+    assert rider.received_ms == loona.received_ms
+    for frames in ([rider, loona], [loona, rider]):
+        trace = replay(REQUEST, "D", frames, wait)
+        assert trace.frames == (loona, rider)
+        assert replay(REQUEST, "D", frames, identify).frames == (loona,)
 
 
 def test_fail_closed_on_invalid_trace_or_protocol():
