@@ -1,4 +1,6 @@
 # Host application pins plus the Starlette security patch applied in check.yml.
+# Package constraints preserve ABI compatibility for unmodified host-candidate tests.
+# The host must update its own dependency locks to receive the patch.
 fastapi==0.163.2
 starlette==1.11.2
 pydantic==2.14.4
