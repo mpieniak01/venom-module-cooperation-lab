@@ -37,7 +37,8 @@ def test_balance_and_evidence(family: str) -> None:
     for row in rows:
         available = {s for s in sources if not getattr(row, s).startswith("No ")}
         if row.expected == "DEFER":
-            assert not row.decisive and not available
+            assert not row.decisive
+            assert not available
         else:
             assert available == {row.decisive}
 

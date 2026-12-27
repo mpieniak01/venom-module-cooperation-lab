@@ -86,7 +86,8 @@ def test_paired_counts_include_unsupported_approvals_and_cost():
     adaptive = total["adaptive"]
     assert fixed["false_approvals"] == sum(c.expected != "ACCEPT" for c in items)
     assert fixed["approvals"] == 30
-    assert adaptive["tokens"] == 840 and adaptive["p95_s"] == 0.2
+    assert adaptive["tokens"] == 840
+    assert adaptive["p95_s"] == pytest.approx(0.2)
     assert adaptive["correct"] == sum(c.expected == "REJECT" for c in items)
     assert total["paired"] == {
         "avoided": fixed["false_approvals"],

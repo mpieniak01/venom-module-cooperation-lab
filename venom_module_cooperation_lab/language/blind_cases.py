@@ -234,6 +234,10 @@ def _retries() -> Iterator[Case]:
     )
 
 
+def _revision_matches(requested: str | None, current: str) -> bool:
+    return requested is None or requested == current
+
+
 def _sessions() -> Iterator[Case]:
     requested, current = "A", "B"
     yield _case(
@@ -242,16 +246,15 @@ def _sessions() -> Iterator[Case]:
         "live revision. Check the current revision.",
         "The revision check passes.",
         "ACCEPT",
-        requested == current,
+        _revision_matches(requested, current),
         state=f"Live revision is {current}.",
     )
-    guard = None
     yield _case(
         "session",
         "A write omits expected_revision. Check the revision policy.",
         "The write passes the revision check.",
         "REJECT",
-        guard is None or guard == current,
+        _revision_matches(None, current),
         contract="Compare revisions only when the caller supplied one.",
     )
     for request, histories, peer in (
