@@ -51,7 +51,9 @@ def _view(frame: ObservationV1) -> Evidence:
 type Policy = Callable[[float, Evidence | None], DecisionV1 | None]
 
 
-def _events(request: RequestV1, observations: Iterable[ObservationV1]):
+def _events(
+    request: RequestV1, observations: Iterable[ObservationV1], loona_limit: int | None
+):
     """At loss, then once per distinct available image. Never sort by device time."""
     yield None
     origins: set[str] = set()
@@ -67,8 +69,11 @@ def _events(request: RequestV1, observations: Iterable[ObservationV1]):
             or frame.received_ms < request.lost_ms
             or frame.sequence <= sequences.get(frame.source, 0)
             or frame.origin_id in origins
+            or (frame.source == "loona" and loona_limit == 0)
         ):
             continue
+        if frame.source == "loona" and loona_limit is not None:
+            loona_limit -= 1
         origins.add(frame.origin_id)
         sequences[frame.source] = frame.sequence
         yield frame
@@ -124,8 +129,13 @@ class _Clock:
         decision = policy(self.now, _view(frame) if frame else None)
         return self.accept(decision) if decision is not None else None
 
-    def run(self, observations: Iterable[ObservationV1], policy: Policy) -> str:
-        for frame in _events(self.request, observations):
+    def run(
+        self,
+        observations: Iterable[ObservationV1],
+        policy: Policy,
+        loona_limit: int | None,
+    ) -> str:
+        for frame in _events(self.request, observations, loona_limit):
             if status := self.step(frame, policy):
                 return status
         return (
@@ -141,12 +151,15 @@ def replay(
     policy: Policy,
     *,
     cancelled_ms: float | None = None,
+    loona_limit: int | None = None,
 ) -> Trace:
     """One fresh policy per episode. Charge each invocation's incremental cost."""
     if cancelled_ms is not None and (cancelled_ms < 0 or not isfinite(cancelled_ms)):
         raise ValueError("invalid cancellation timestamp")
+    if loona_limit is not None and (type(loona_limit) is not int or loona_limit < 0):
+        raise ValueError("invalid Loona frame limit")
     clock = _Clock(request, cancelled_ms, request.lost_ms)
-    status = clock.run(observations, policy)
+    status = clock.run(observations, policy, loona_limit)
     return Trace(
         request,
         strategy,
