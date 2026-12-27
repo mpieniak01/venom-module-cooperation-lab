@@ -1,0 +1,61 @@
+# Odtwarzanie obserwacji Ridera i Loony
+
+Wersja 1 działa offline. Funkcje w `venom_module_cooperation_lab.perception`
+przyjmują metadane. Nie otwierają kamer, nie wykonują inferencji i nie sterują
+robotami. [Testy z syntetycznymi epizodami](../tests/test_perception.py) zawierają
+przykłady wywołań i dane obu źródeł. Z katalogu modułu uruchom je poleceniem
+
+```sh
+ENV_FILE=/dev/null PYTHONPATH=../..:. ../../.venv/bin/python -m pytest -q tests/test_perception.py
+```
+
+## Wymiana danych
+
+Jeden rekord JSON na wiersz. Ten przykład surowej obserwacji można przekazać do
+`ObservationV1.model_validate_json(line)`. Dla słownika użyj `model_validate`.
+
+```json
+{"version":1,"episode_id":"e1","source":"loona","session_id":"s","epoch":"g1","pipeline_revision":"1","frame_id":"f1","origin_id":"img1","sequence":1,"clock":"host_monotonic","time_kind":"publication","source_ms":1080,"age_floor_ms":20,"received_ms":1100,"exposure":null,"quality":"unknown","profile":null,"model_version":null,"calibration_id":null,"track_id":null,"zone":null,"features":{}}
+```
+
+`origin_id` identyfikuje oryginalny obraz także po przekodowaniu. Identyfikatory
+muszą być nieprzezroczyste dla polityki. Do `features` trafiają wyłącznie cechy
+obrazu. `source_ms` ma własną domenę zegara. Czas publikacji nie wyznacza
+chwili ekspozycji. Po kalibracji przykładowe `exposure` ma postać
+`{"min_ms":1050,"max_ms":1070,"method":"optical","uncertainty_ms":10}`.
+Granice w zegarze hosta uwzględniają niepewność. Dolna granica wieku przy
+odbiorze musi być zgodna z tym przedziałem.
+
+## Reguły oceny v1
+
+1. `replay.replay(request, strategy, observations, policy)` przyjmuje jedno
+   `RequestV1` i świeżą funkcję polityki dla każdego epizodu i wariantu.
+   Polityka dostaje `(now_ms, None)` przy utracie, potem pojedynczy widok
+   `Evidence` według czasu odbioru. Widzi wyłącznie dopuszczone strumienie.
+   Powtórki, starsze numery, inne sesje, epoki i rewizje są pomijane.
+2. Polityka zwraca `DecisionV1` z chwilą zakończenia i przyrostem symulowanego
+   kosztu albo `None` przy braku odpowiedzi. Wolno wysłać jedno `ASK`.
+   `max_frames` liczy wszystkie przekazane obrazy. `max_cost` obejmuje też
+   oczekiwanie i pytanie, jeśli polityka zgłosiła ich koszt. Limit jest
+   dopuszczalny, przekroczenie odrzuca odpowiedź. Termin jest włącznie,
+   anulowanie od `cancelled_ms` włącznie. Pierwsze `CONFIRM` lub `ABSTAIN`
+   kończy epizod. Brak wyniku pozostaje odrębnym zdarzeniem.
+3. Wyłącznie `scoring.score(trace, truth)` korzysta z prywatnego `GroundTruthV1`.
+   Kolejne etykiety `timeline` obowiązują od `from_ms` do następnej zmiany.
+   `identity_by_origin` przypisuje faktyczną instancję kandydatowi z obrazu.
+   `substitution` oznacza przedział podmiany, w którym wskazanie może należeć
+   do sobowtóra. Nowy dowód po podmianie wymaga osobnego przedziału.
+4. Odzyskanie wymaga zgodności instancji, strefy i każdego przywołanego obrazu.
+   Liczy się dobry, skalibrowany, widoczny dowód z tego samego przedziału
+   etykiety aż do decyzji, bez podmiany. Wiek przy decyzji mierzymy od
+   najwcześniejszej możliwej ekspozycji po utracie. Brak identyfikacji obrazu
+   lub nieznany czas wykluczają zaliczenie trafnego zgadywania. Czasy ostatniej
+   potwierdzonej obserwacji Ridera i zespołu liczymy osobno na podstawie
+   przywołanych dowodów. Puste pole oznacza brak takiej obserwacji.
+5. `scoring.summarize(truths, strategies, traces)` wymaga dokładnie jednego
+   wyniku na każdą parę epizodu i strategii. Odsetek odzyskań dotyczy epizodów
+   z widocznym, rozstrzygalnym celem poza podmianą w oknie próby. Precyzja dzieli odzyskania przez
+   wszystkie przyjęte potwierdzenia, również błędne i nieuzasadnione. Zerowy
+   mianownik daje `None`. Wersję reguł i parametry zamroź przed porównaniem.
+   Próby syntetyczne sprawdzają mechanikę oceny. Skuteczność na sprzęcie
+   wymaga oddzielnych pomiarów.
