@@ -118,21 +118,24 @@ class _Clock:
             return decision.action
         return None
 
+    def step(self, frame: ObservationV1 | None, policy: Policy) -> str | None:
+        if frame is not None:
+            self.now = max(self.now, frame.received_ms)
+        if stop := _stop(self.request, self.now, self.cancelled_ms):
+            return stop
+        if self.exhausted():
+            return "budget"
+        if frame is not None:
+            self.seen[frame.origin_id] = frame
+        decision = policy(self.now, _view(frame) if frame else None)
+        if decision and (status := self.accept(decision)):
+            return status
+        return "budget" if self.exhausted() else None
+
     def run(self, observations: Iterable[ObservationV1], policy: Policy) -> str:
         for frame in _events(self.request, observations):
-            if frame is not None:
-                self.now = max(self.now, frame.received_ms)
-            if stop := _stop(self.request, self.now, self.cancelled_ms):
-                return stop
-            if self.exhausted():
-                return "budget"
-            if frame is not None:
-                self.seen[frame.origin_id] = frame
-            decision = policy(self.now, _view(frame) if frame else None)
-            if decision and (status := self.accept(decision)):
+            if status := self.step(frame, policy):
                 return status
-            if self.exhausted():
-                return "budget"
         return (
             _stop(self.request, self.request.deadline_ms, self.cancelled_ms)
             or "no_decision"

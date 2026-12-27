@@ -238,8 +238,9 @@ def test_budget_and_cancellation_and_deadline():
 
 
 def test_fail_closed_on_invalid_trace_or_protocol():
+    frames = [sample()]
     with pytest.raises(ValueError, match="second ASK"):
-        replay(REQUEST, "D", [sample()], lambda now, _: action(now, "ASK"))
+        replay(REQUEST, "D", frames, lambda now, _: action(now, "ASK"))
     with pytest.raises(ValueError, match="non-causal"):
         replay(REQUEST, "D", [], lambda now, _: identify(now, sample()))
     with pytest.raises(ValidationError):
@@ -250,12 +251,12 @@ def test_fail_closed_on_invalid_trace_or_protocol():
         action(1, "WAIT", origins=("x", "x"))
     with pytest.raises(ValidationError):
         Exposure(min_ms=2, max_ms=1, method="optical", uncertainty_ms=0)
+    invalid_request = REQUEST.model_dump() | {"deadline_ms": 1000}
     with pytest.raises(ValidationError):
-        RequestV1.model_validate(REQUEST.model_dump() | {"deadline_ms": 1000})
+        RequestV1.model_validate(invalid_request)
+    invalid_truth = TRUTH.model_dump() | {"timeline": (VISIBLE, VISIBLE)}
     with pytest.raises(ValidationError):
-        GroundTruthV1.model_validate(
-            TRUTH.model_dump() | {"timeline": (VISIBLE, VISIBLE)}
-        )
+        GroundTruthV1.model_validate(invalid_truth)
     with pytest.raises(ValueError, match="cover loss"):
         TRUTH.at(900)
 
@@ -287,11 +288,13 @@ def test_policy_view_isolated_from_recording_and_annotations():
     assert first.features == {"shape": 0.2}
     with pytest.raises(ValueError, match="cancellation"):
         replay(REQUEST, "A", [], examine, cancelled_ms=float("nan"))
+    unmatched = TRUTH.model_copy(update={"episode_id": "second"})
     with pytest.raises(ValueError, match="unmatched"):
-        score(trace, TRUTH.model_copy(update={"episode_id": "second"}))
+        score(trace, unmatched)
     other = REQUEST.model_copy(update={"deadline_ms": 3001})
+    traces = [trace, replay(other, "B", [], examine)]
     with pytest.raises(ValueError, match="inconsistent"):
-        summarize({"ep": TRUTH}, {"A", "B"}, [trace, replay(other, "B", [], examine)])
+        summarize({"ep": TRUTH}, {"A", "B"}, traces)
 
 
 def test_matching_zone_and_name_do_not_prove_identity():
