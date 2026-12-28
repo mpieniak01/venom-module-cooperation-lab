@@ -147,8 +147,17 @@ def _qualification_data():
 
 def test_qualification_requires_positive_recovery_and_safety_controls():
     queries, decisions, labels = _qualification_data()
+    test_only = evaluate_paired_roi(queries, decisions, labels)
+    assert not test_only["qualification"]["passed"]
+    assert not test_only["qualification"]["checks"]["physical_dev_scope_complete"]
+
+    dev = query("dev", split="dev", session_id="dev-session")
+    queries.append(dev)
+    decisions[:0] = pair(dev)
+    labels.append(label(dev))
     report = evaluate_paired_roi(queries, decisions, labels)
     assert report["qualification"]["passed"]
+    assert report["qualification"]["checks"]["physical_dev_scope_complete"]
     assert report["qualification"]["present_queries"] == 36
     assert report["qualification"]["present_sessions"] == 3
     assert report["qualification"]["manual_recovery_rate_present"] == 1
@@ -157,7 +166,12 @@ def test_qualification_requires_positive_recovery_and_safety_controls():
     assert methods["manual"]["necessary_abstain"] == 2
     assert methods["detector"]["unnecessary_abstain"] == 12
 
-    decisions[-1] = decision(queries[-1], "manual", "other")
+    labels[-1] = label(dev, provenance="automatic")
+    incomplete_dev = evaluate_paired_roi(queries, decisions, labels)
+    assert not incomplete_dev["qualification"]["checks"]["physical_dev_scope_complete"]
+    labels[-1] = label(dev)
+
+    decisions[-1] = decision(queries[-2], "manual", "other")
     rejected = evaluate_paired_roi(queries, decisions, labels)
     assert not rejected["qualification"]["passed"]
     assert rejected["qualification"]["manual_false_selections"] == 1

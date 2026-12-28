@@ -397,7 +397,8 @@ def _summarize(rows: list[_Row]) -> dict[str, object]:
     }
 
 
-def _qualification(test_rows: list[_Row]) -> dict[str, object]:
+def _qualification(dev_rows: list[_Row], test_rows: list[_Row]) -> dict[str, object]:
+    dev_physical = [row for row in dev_rows if row.query.data_kind == "physical"]
     physical = [row for row in test_rows if row.query.data_kind == "physical"]
     labeled = [row for row in physical if row.physical_truth]
     present = [row for row in labeled if row.label and row.label.truth == "present"]
@@ -417,6 +418,8 @@ def _qualification(test_rows: list[_Row]) -> dict[str, object]:
         "unjustified"
     )
     checks = {
+        "physical_dev_scope_complete": bool(dev_physical)
+        and all(row.physical_truth for row in dev_physical),
         "independent_labels_complete": bool(physical) and len(physical) == len(labeled),
         "manual_annotation_provenance": bool(physical)
         and all(
@@ -472,7 +475,7 @@ def evaluate_paired_roi(
         "methods": METHODS,
         "physical_identity_truth_available": any(row.physical_truth for row in rows),
         "splits": summaries,
-        "qualification": _qualification(splits["test"]),
+        "qualification": _qualification(splits["dev"], splits["test"]),
     }
 
 

@@ -285,9 +285,11 @@ are counted as necessary. The denominator for recovery and paired gain is all
 independently present, visible queries, including extraction failures. Precision
 uses all selections, including wrong and unjustified ones.
 
-The qualification result applies only to physical TEST. All physical TEST
-queries must have independent labels and independent manual annotation
-provenance. At least 36 independently present queries in at least three sessions
+The qualification result applies only to physical TEST. Formal qualification
+requires the physical DEV scope to be included, with independent labels for all
+its physical queries so reference-instance isolation can be checked. All
+physical TEST queries must have independent labels and independent manual
+annotation provenance. At least 36 independently present queries in at least three sessions
 must be included, with independent absent and ambiguous controls. The manual
 ROI method must recover at least 70% of present targets, gain at least 15
 percentage points against the detector ROI method after subtracting losses, and
