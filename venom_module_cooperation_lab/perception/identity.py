@@ -294,7 +294,9 @@ def _elapsed_summary(values: list[float]) -> dict[str, object]:
     if not count:
         return {"count": 0, "p50": None, "p95": None, "max": None}
     lower = ordered[(count - 1) // 2]
-    p50 = lower + (ordered[count // 2] - lower) / 2
+    upper = ordered[count // 2]
+    # Signed paired deltas may span the full finite floating-point range.
+    p50 = (lower + upper) / 2 if lower < 0 < upper else lower + (upper - lower) / 2
     # Nearest rank: ceil(0.95 * count) == count - floor(count / 20).
     p95_index = count - count // 20 - 1
     return {

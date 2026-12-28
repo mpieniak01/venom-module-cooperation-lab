@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from math import isclose
 from pathlib import Path
 from statistics import mean
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import Field, model_validator
 
+from ..language.research_cli import write_new_report
 from . import V1, Id, NonNegative, Record
 from .bounded_roi import _qualification as _paired_qualification
 from .foreground_roi import MAX_CANDIDATES, ForegroundQuery
@@ -189,8 +190,20 @@ class MaskDecision(_Decision):
         return "instance_refined" if self.refined_invoked else "instance_cheap"
 
 
+class _PairedDecision(Protocol):
+    @property
+    def query_id(self) -> str: ...
+
+    @property
+    def method(self) -> str: ...
+
+    def as_baseline(self) -> ROIDecision: ...
+
+    def validate_query(self, query: ForegroundQuery) -> None: ...
+
+
 @dataclass(frozen=True)
-class _StudyRow[DecisionT: _Decision]:
+class _StudyRow[DecisionT: _PairedDecision]:
     query: ForegroundQuery
     decisions: dict[str, DecisionT]
     label: ROILabel | None
@@ -269,7 +282,7 @@ def _validate_truth_support(decisions: Iterable[_Decision]) -> None:
             raise ValueError("retained support exceeds the paired truth denominator")
 
 
-def _index_decisions[DecisionT: _Decision](
+def _index_decisions[DecisionT: _PairedDecision](
     index: dict[str, ForegroundQuery], decisions: list[DecisionT]
 ) -> dict[str, dict[str, DecisionT]]:
     found: dict[str, dict[str, DecisionT]] = defaultdict(dict)
@@ -300,7 +313,7 @@ def _validate_truth(query: ForegroundQuery, label: ROILabel | None) -> None:
         label.validate_query(query)
 
 
-def _index_study_rows[DecisionT: _Decision](
+def _index_study_rows[DecisionT: _PairedDecision](
     queries: list[ForegroundQuery],
     decisions: list[DecisionT],
     labels: list[ROILabel] | None,
@@ -394,7 +407,7 @@ def _quality_summary[DecisionT: _Decision](
     }
 
 
-def _outcomes[DecisionT: _Decision](
+def _outcomes[DecisionT: _PairedDecision](
     rows: list[_StudyRow[DecisionT]], method: str
 ) -> dict[str, object] | None:
     if not rows:
@@ -522,6 +535,18 @@ def _study_report[DecisionT: _Decision](
     stage: str,
     invoked: Callable[[DecisionT], bool],
 ) -> dict[str, object]:
+    report = _group_report(
+        rows, methods, lambda group: _study_summary(group, methods, stage, invoked)
+    )
+    report["qualification"] = _qualification(rows)
+    return report
+
+
+def _group_report[DecisionT: _PairedDecision](
+    rows: list[_StudyRow[DecisionT]],
+    methods: tuple[str, ...],
+    summarize: Callable[[list[_StudyRow[DecisionT]]], dict[str, object]],
+) -> dict[str, object]:
     splits: dict[str, list[_StudyRow[DecisionT]]] = defaultdict(list)
     for row in rows:
         splits[row.query.split].append(row)
@@ -531,10 +556,9 @@ def _study_report[DecisionT: _Decision](
         for row in group:
             strata[row.query.control_stratum].append(row)
         summaries[split] = {
-            **_study_summary(group, methods, stage, invoked),
+            **summarize(group),
             "control_strata": {
-                key: _study_summary(items, methods, stage, invoked)
-                for key, items in sorted(strata.items())
+                key: summarize(items) for key, items in sorted(strata.items())
             },
         }
     return {
@@ -544,11 +568,10 @@ def _study_report[DecisionT: _Decision](
         ],
         "physical_identity_truth_available": any(row.physical_truth for row in rows),
         "splits": summaries,
-        "qualification": _qualification(rows),
     }
 
 
-def _study_cli[DecisionT: _Decision](
+def _study_cli[DecisionT: V1](
     argv: list[str] | None,
     *,
     description: str | None,
@@ -566,16 +589,28 @@ def _study_cli[DecisionT: _Decision](
     parser.add_argument("--queries", required=True, type=Path)
     parser.add_argument("--decisions", required=True, type=Path)
     parser.add_argument("--labels", type=Path)
+    parser.add_argument("--output", type=Path, help="Create a new report file")
     args = parser.parse_args(argv)
     try:
         queries = _load(args.queries, ForegroundQuery, args.root)
         decisions = _load(args.decisions, model, args.root)
         labels = _load(args.labels, ROILabel, args.root) if args.labels else None
         report = evaluate(queries, decisions, labels)
+        rendered = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
     except (OSError, ValueError):
         print(f"Invalid {study} study inputs.", file=sys.stderr)
         return 2
-    print(json.dumps(report, indent=2, sort_keys=True))
+    if args.output:
+        try:
+            write_new_report(args.output, rendered, args.root)
+        except (OSError, ValueError):
+            print(
+                f"Cannot write {study} study report to {str(args.output)!r}.",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        print(rendered, end="")
     return 0
 
 
