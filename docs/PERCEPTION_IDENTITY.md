@@ -8,7 +8,7 @@ ground truth. It operates on metadata and has no camera or model dependencies.
 
 Each UTF-8 JSON Lines file contains one record per line. Use opaque candidate and
 query IDs assigned at capture time without knowledge of the ground truth. The
-three files have separate strict schemas. Introducing label fields into queries
+input files have separate strict schemas. Introducing label fields into queries
 or decisions is rejected.
 
 Query manifest, for example `queries.jsonl`:
@@ -26,8 +26,8 @@ Decisions, for example `decisions.jsonl`:
 ```
 
 A null decision means explicit abstention. An omitted method decision is counted
-as missing. Optional I3 can be enabled using the explicit methods argument. Use
-the same manifest and candidate IDs for all methods, including I0.
+as missing. Optional I3 and I4 can be enabled using the explicit methods
+argument. Use the same manifest and candidate IDs for all methods, including I0.
 
 Independent labels, for example `labels.jsonl`:
 
@@ -104,3 +104,58 @@ is positive.
 This evaluator measures identity against frozen metadata. The caller stages
 independent labels, verifies split isolation, and applies the physical
 freshness, geometry, safety, and cost gates separately.
+
+## V09 larger-region comparison and observability
+
+I4 is an optional larger-region identity method. Include it explicitly with
+`--methods I0 I1 I2 I3 I4` or another subset containing I0. Method inputs can differ
+in the amount of surrounding visual context used to score a candidate, while
+the manifest and candidate IDs remain identical. The evaluator does not itself
+compute image features.
+
+An optional `--evidence evidence.jsonl` file carries one strict V1 record per
+query and method. Example:
+
+```json
+{"version":1,"query_id":"q-01","method":"I4","status":"supported","elapsed_ms":18.4}
+```
+
+Record one mutually exclusive status for the method's outcome:
+
+- `reference_unavailable` — reference crop or support could not be obtained.
+- `candidate_missing` — the frozen query contains no candidate IDs.
+- `candidate_unavailable` — a candidate exists but its crop or support is unavailable.
+- `insufficient_evidence` — available input does not meet the method's evidence threshold.
+- `ambiguous` — available input does not resolve competing candidate options.
+- `supported` — the method produced sufficient evidence to select a candidate.
+
+A recorded decision must agree with the status. Supported corresponds to a
+non-null candidate selection and all other statuses correspond to explicit
+abstention. Candidate status must agree with the manifest. Unknown method
+records, duplicate evidence, and inconsistent statuses are rejected.
+Elapsed time is a finite nonnegative number in milliseconds, or null when
+unmeasured. Use the same timing boundary for every method.
+
+When labels are unavailable, omit `--labels` and supply `--evidence` to obtain
+a diagnostic report:
+
+```sh
+python -m venom_module_cooperation_lab.perception.identity \
+  --queries queries.jsonl --decisions decisions.jsonl --evidence evidence.jsonl \
+  --methods I0 I4
+```
+
+The report exposes `observability.overall` and `observability.sessions`, with
+status counts, missing evidence records, missing decision records, selections,
+abstentions, and timing summary (count, median, nearest-rank p95 and maximum)
+per method. Timing gaps include missing records and null elapsed times.
+Complete means all decision and evidence rows are present. Timing completeness
+is reported separately. An empty timing sample has null statistics.
+
+A diagnostic report marks `physical_identity_truth_available: false` and
+exposes no correctness or recovery metrics. Status supported is method-reported
+support, not a confirmed physical identity. Supplying independent labels as
+well enables the existing paired identity report alongside observability and
+sets `physical_identity_truth_available: true`, indicating the label input
+was supplied and passed schema and coverage checks. Physical label provenance
+must still be verified independently.

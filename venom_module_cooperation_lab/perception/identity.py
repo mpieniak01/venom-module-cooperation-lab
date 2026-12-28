@@ -1,4 +1,4 @@
-"""Offline V08 identity evaluation using separately frozen metadata and labels."""
+"""Offline identity evaluation using separately frozen metadata and labels."""
 
 import argparse
 import json
@@ -10,12 +10,28 @@ from typing import Literal, Self
 from pydantic import model_validator
 
 from ..language.research_cli import limited
-from . import V1, Id
+from . import V1, Id, NonNegative
 
-Method = Literal["I0", "I1", "I2", "I3"]
+Method = Literal["I0", "I1", "I2", "I3", "I4"]
+EvidenceStatus = Literal[
+    "reference_unavailable",
+    "candidate_missing",
+    "candidate_unavailable",
+    "insufficient_evidence",
+    "ambiguous",
+    "supported",
+]
 Outcome = Literal["correct", "wrong", "unjustified", "abstain", "missing"]
 Truth = Literal["present", "absent", "ambiguous"]
-METHODS: tuple[Method, ...] = ("I0", "I1", "I2", "I3")
+METHODS: tuple[Method, ...] = ("I0", "I1", "I2", "I3", "I4")
+EVIDENCE_STATUSES: tuple[EvidenceStatus, ...] = (
+    "reference_unavailable",
+    "candidate_missing",
+    "candidate_unavailable",
+    "insufficient_evidence",
+    "ambiguous",
+    "supported",
+)
 DEFAULT_METHODS: tuple[Method, ...] = ("I0", "I1", "I2")
 TRUTHS: tuple[Truth, ...] = ("present", "absent", "ambiguous")
 OUTCOMES: tuple[Outcome, ...] = (
@@ -45,6 +61,13 @@ class IdentityDecision(V1):
     query_id: Id
     method: Method
     candidate_id: Id | None
+
+
+class IdentityEvidence(V1):
+    query_id: Id
+    method: Method
+    status: EvidenceStatus
+    elapsed_ms: NonNegative | None
 
 
 class IdentityLabel(V1):
@@ -184,13 +207,9 @@ def _summarize(
     }
 
 
-def evaluate_identity(
-    queries: list[IdentityQuery],
-    decisions: list[IdentityDecision],
-    labels: list[IdentityLabel],
-    methods: tuple[Method, ...] = DEFAULT_METHODS,
-) -> dict[str, object]:
-    """Score one fixed split, preserving missing decisions in every denominator."""
+def _validated_manifest(
+    queries: list[IdentityQuery], methods: tuple[Method, ...]
+) -> dict[str, IdentityQuery]:
     if not queries:
         raise ValueError("empty query manifest")
     if len({query.split for query in queries}) != 1:
@@ -201,7 +220,24 @@ def evaluate_identity(
         or not set(methods) <= set(METHODS)
     ):
         raise ValueError("invalid methods")
-    query_index = _index(queries)
+    return _index(queries)
+
+
+def _sessions(queries: list[IdentityQuery]) -> dict[str, list[str]]:
+    sessions: dict[str, list[str]] = {}
+    for query in queries:
+        sessions.setdefault(query.session_id, []).append(query.query_id)
+    return sessions
+
+
+def evaluate_identity(
+    queries: list[IdentityQuery],
+    decisions: list[IdentityDecision],
+    labels: list[IdentityLabel],
+    methods: tuple[Method, ...] = DEFAULT_METHODS,
+) -> dict[str, object]:
+    """Score one fixed split, preserving missing decisions in every denominator."""
+    query_index = _validated_manifest(queries, methods)
     label_index = _index(labels)
     if set(query_index) != set(label_index):
         raise ValueError("label coverage differs from manifest")
@@ -212,9 +248,7 @@ def evaluate_identity(
         ):
             raise ValueError("label candidate outside query")
     decision_index = _index_decisions(decisions, query_index, methods)
-    sessions: dict[str, list[str]] = {}
-    for query in queries:
-        sessions.setdefault(query.session_id, []).append(query.query_id)
+    sessions = _sessions(queries)
     return {
         "version": 1,
         "split": queries[0].split,
@@ -222,6 +256,131 @@ def evaluate_identity(
         "sessions": {
             session: _summarize(query_ids, label_index, decision_index, methods)
             for session, query_ids in sessions.items()
+        },
+    }
+
+
+def _index_evidence(
+    evidence: list[IdentityEvidence],
+    queries: dict[str, IdentityQuery],
+    methods: tuple[Method, ...],
+    decisions: dict[tuple[str, Method], IdentityDecision],
+) -> dict[tuple[str, Method], IdentityEvidence]:
+    indexed: dict[tuple[str, Method], IdentityEvidence] = {}
+    for record in evidence:
+        query = queries.get(record.query_id)
+        if query is None or record.method not in methods:
+            raise ValueError("evidence outside manifest")
+        key = (record.query_id, record.method)
+        if key in indexed:
+            raise ValueError("duplicate method evidence")
+        if query.candidate_ids:
+            if record.status == "candidate_missing":
+                raise ValueError("candidate missing with nonempty candidate manifest")
+        elif record.status not in ("reference_unavailable", "candidate_missing"):
+            raise ValueError("evidence status requires a candidate")
+        decision = decisions.get(key)
+        if decision is not None and (decision.candidate_id is not None) != (
+            record.status == "supported"
+        ):
+            raise ValueError("evidence status differs from decision")
+        indexed[key] = record
+    return indexed
+
+
+def _elapsed_summary(values: list[float]) -> dict[str, object]:
+    ordered = sorted(values)
+    count = len(ordered)
+    if not count:
+        return {"count": 0, "p50": None, "p95": None, "max": None}
+    lower = ordered[(count - 1) // 2]
+    p50 = lower + (ordered[count // 2] - lower) / 2
+    # Nearest rank: ceil(0.95 * count) == count - floor(count / 20).
+    p95_index = count - count // 20 - 1
+    return {
+        "count": count,
+        "p50": p50,
+        "p95": ordered[p95_index],
+        "max": ordered[-1],
+    }
+
+
+def _method_observability(
+    query_ids: list[str],
+    method: Method,
+    evidence: dict[tuple[str, Method], IdentityEvidence],
+    decisions: dict[tuple[str, Method], IdentityDecision],
+) -> dict[str, object]:
+    rows = [
+        evidence[key]
+        for query_id in query_ids
+        if (key := (query_id, method)) in evidence
+    ]
+    method_decisions = [
+        decisions[key]
+        for query_id in query_ids
+        if (key := (query_id, method)) in decisions
+    ]
+    statuses = Counter(row.status for row in rows)
+    times = [row.elapsed_ms for row in rows if row.elapsed_ms is not None]
+    selected = sum(decision.candidate_id is not None for decision in method_decisions)
+    missing_evidence = len(query_ids) - len(rows)
+    missing_decisions = len(query_ids) - len(method_decisions)
+    return {
+        "status_counts": {status: statuses[status] for status in EVIDENCE_STATUSES},
+        "missing_evidence": missing_evidence,
+        "missing_decisions": missing_decisions,
+        "selected": selected,
+        "abstained": len(method_decisions) - selected,
+        "timing_missing": len(query_ids) - len(times),
+        "elapsed_ms": _elapsed_summary(times),
+        "complete": missing_evidence == missing_decisions == 0,
+    }
+
+
+def _summarize_observability(
+    query_ids: list[str],
+    queries: dict[str, IdentityQuery],
+    evidence: dict[tuple[str, Method], IdentityEvidence],
+    decisions: dict[tuple[str, Method], IdentityDecision],
+    methods: tuple[Method, ...],
+) -> dict[str, object]:
+    return {
+        "queries": len(query_ids),
+        "queries_without_candidates": sum(
+            not queries[query_id].candidate_ids for query_id in query_ids
+        ),
+        "methods": {
+            method: _method_observability(query_ids, method, evidence, decisions)
+            for method in methods
+        },
+    }
+
+
+def evaluate_observability(
+    queries: list[IdentityQuery],
+    decisions: list[IdentityDecision],
+    evidence: list[IdentityEvidence],
+    methods: tuple[Method, ...] = DEFAULT_METHODS,
+) -> dict[str, object]:
+    """Summarize method availability and elapsed costs without identity truth."""
+    query_index = _validated_manifest(queries, methods)
+    decision_index = _index_decisions(decisions, query_index, methods)
+    evidence_index = _index_evidence(evidence, query_index, methods, decision_index)
+    return {
+        "version": 1,
+        "split": queries[0].split,
+        "physical_identity_truth_available": False,
+        "observability": {
+            "overall": _summarize_observability(
+                list(query_index), query_index, evidence_index, decision_index, methods
+            ),
+            "sessions": {
+                session: _summarize_observability(
+                    query_ids, query_index, evidence_index, decision_index, methods
+                )
+                for session, query_ids in _sessions(queries).items()
+            },
         },
     }
 
@@ -240,18 +399,38 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--queries", required=True, type=Path)
     parser.add_argument("--decisions", required=True, type=Path)
-    parser.add_argument("--labels", required=True, type=Path)
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--evidence", type=Path)
     parser.add_argument(
         "--methods", nargs="+", choices=METHODS, default=DEFAULT_METHODS
     )
     args = parser.parse_args(argv)
     try:
-        summary = evaluate_identity(
-            _load(args.queries, IdentityQuery, args.root),
-            _load(args.decisions, IdentityDecision, args.root),
-            _load(args.labels, IdentityLabel, args.root),
-            tuple(args.methods),
-        )
+        if args.labels is None and args.evidence is None:
+            raise ValueError("labels or evidence required")
+        queries = _load(args.queries, IdentityQuery, args.root)
+        decisions = _load(args.decisions, IdentityDecision, args.root)
+        methods = tuple(args.methods)
+        if args.evidence is not None:
+            summary = evaluate_observability(
+                queries,
+                decisions,
+                _load(args.evidence, IdentityEvidence, args.root),
+                methods,
+            )
+        else:
+            summary = {}
+        if args.labels is not None:
+            labeled = evaluate_identity(
+                queries,
+                decisions,
+                _load(args.labels, IdentityLabel, args.root),
+                methods,
+            )
+            if args.evidence is not None:
+                labeled["observability"] = summary["observability"]
+                labeled["physical_identity_truth_available"] = True
+            summary = labeled
     except (OSError, ValueError):
         print("Invalid identity evaluation inputs.", file=sys.stderr)
         return 2
