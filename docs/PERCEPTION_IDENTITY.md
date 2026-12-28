@@ -564,3 +564,53 @@ always-prompted comparison. Its physical qualification uses the unchanged
 independent-label, recovery, paired improvement and zero false selection gates,
 with the V13 cheap baseline as comparator. Synthetic labels and model-generated
 physical annotations do not contribute to physical qualification.
+
+## V15 paired local contrast and context veto
+
+The V15 evaluator uses the same ForegroundQuery and ROILabel records, with a
+flat ContrastiveDecision for each method and query on the frozen detector
+cohort.
+
+- baseline — V14 bounded cheap method.
+- local — cross-view local evidence without the context veto.
+- contrastive — the same local selection after a context-only veto.
+- oracle — the new method using exact generated masks, on synthetic data only.
+
+A contrastive decision may retain the local candidate or abstain. A context
+veto cannot select a different candidate or promote an unsupported local
+decision. All methods abstain when the detector cohort is outside V14's
+reference and candidate bounds. The metadata evaluator checks the available
+regions and the full cohort of decisions. The producer owns the evidence
+construction, pixel bounds and method execution.
+
+Example decision row:
+
+~~~json
+{"version":1,"query_id":"q1","method":"contrastive","candidate_id":null,"status":"insufficient_evidence","elapsed_ms":125.0}
+~~~
+
+All three primary methods are required for every query. Synthetic queries
+also require an oracle row and synthetic truth labels. Duplicate and
+out-of-manifest rows are invalid. No capture origin, session or labelled
+reference instance can be shared across DEV and TEST.
+
+~~~
+python -m venom_module_cooperation_lab.perception.contrastive_study \
+  --root /path/to/evidence --queries /path/to/evidence/roi_queries.jsonl \
+  --decisions /path/to/evidence/contrastive_decisions.jsonl \
+  --labels /path/to/evidence/roi_labels.jsonl \
+  --output /path/to/evidence/contrastive_report.json
+~~~
+
+Omit --labels for unlabelled physical evidence and --output to write the
+report to stdout. Per split and control stratum, the report provides
+selections, abstentions, all evidence statuses, p50/p95 costs and paired
+cost differences. The context-veto comparison counts retained and vetoed
+local selections, changed statuses and paired costs relative to the local
+method. Synthetic and independently labelled physical outcomes include
+correct recovery, false selections, abstentions and paired gains/losses
+relative to the baseline. The context-veto outcome breakdown counts correct
+and false local selections it suppresses. Unlabelled or automatically
+labelled physical records produce observability and timing only. Neither
+synthetic outcomes nor unlabelled physical evidence establishes physical
+identity qualification.
