@@ -78,9 +78,8 @@ class BoundedROIDecision(V1):
             raise ValueError("automatic decision requires search accounting")
         if attempted > min(planned, MAX_ATTEMPTS):
             raise ValueError("search exceeded its planned or hard limit")
-        if self.search_complete:
-            if attempted == 0 or attempted != planned:
-                raise ValueError("completed search omitted planned hypotheses")
+        if self.search_complete and (attempted == 0 or attempted != planned):
+            raise ValueError("completed search omitted planned hypotheses")
         complete_status = self.status in {
             "supported",
             "ambiguous",

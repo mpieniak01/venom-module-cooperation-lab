@@ -204,15 +204,17 @@ def test_physical_qualification_independent_of_oracle_roi_but_requires_dev_truth
     ],
 )
 def test_invalid_automatic_accounting(updates):
+    q = query()
     with pytest.raises(ValueError):
-        decision(query(), "automatic", **updates)
+        decision(q, "automatic", **updates)
 
 
 def test_manual_detector_cannot_carry_search_fields():
+    q = query()
     with pytest.raises(ValueError, match="only valid"):
-        decision(query(), "manual", planned_hypotheses=None)
+        decision(q, "manual", planned_hypotheses=None)
     with pytest.raises(ValueError, match="only valid"):
-        decision(query(), "detector", search_complete=False)
+        decision(q, "detector", search_complete=False)
 
 
 def test_cohort_validation_and_split_leakage():
@@ -223,20 +225,23 @@ def test_cohort_validation_and_split_leakage():
     with pytest.raises(ValueError, match="coverage differs"):
         evaluate_bounded_roi([q], [decisions[0], decisions[2]])
     other = query("other", annotation_provenance="automatic")
+    oracle_decisions = triple(other)[:2] + [decision(other, "manual", "target")]
     with pytest.raises(ValueError, match="independent oracle"):
-        evaluate_bounded_roi(
-            [other], triple(other)[:2] + [decision(other, "manual", "target")]
-        )
+        evaluate_bounded_roi([other], oracle_decisions)
+    outside_decisions = triple(q, automatic="not-in-manifest")
     with pytest.raises(ValueError, match="outside available"):
-        evaluate_bounded_roi([q], triple(q, automatic="not-in-manifest"))
+        evaluate_bounded_roi([q], outside_decisions)
+    synthetic_label = label(q, provenance="synthetic")
     with pytest.raises(ValueError, match="synthetic truth"):
-        evaluate_bounded_roi([q], decisions, [label(q, provenance="synthetic")])
+        evaluate_bounded_roi([q], decisions, [synthetic_label])
+    synthetic = query("m", annotation_provenance="synthetic")
+    synthetic_decisions = triple(synthetic)
     with pytest.raises(ValueError, match="synthetic annotations"):
-        synthetic = query("m", annotation_provenance="synthetic")
-        evaluate_bounded_roi([synthetic], triple(synthetic))
+        evaluate_bounded_roi([synthetic], synthetic_decisions)
     dev = query("dev", split="dev")
+    mixed_decisions = decisions + triple(dev)
     with pytest.raises(ValueError, match="session_id shared"):
-        evaluate_bounded_roi([q, dev], decisions + triple(dev))
+        evaluate_bounded_roi([q, dev], mixed_decisions)
 
 
 def test_unavailable_candidates_and_zero_attempts():
@@ -262,12 +267,14 @@ def test_unavailable_candidates_and_zero_attempts():
         candidate_id="manual-only", detector_roi=None, manual_roi=ROI
     )
     partial = query("partial", candidates=(TARGET, missing_detector))
+    overrun_decisions = triple(partial)
     with pytest.raises(ValueError, match="exceed the available"):
-        evaluate_bounded_roi([partial], triple(partial))
+        evaluate_bounded_roi([partial], overrun_decisions)
+    incomplete_decisions = triple(
+        partial, planned_hypotheses=25, attempted_hypotheses=25
+    )
     with pytest.raises(ValueError, match="coverage"):
-        evaluate_bounded_roi(
-            [partial], triple(partial, planned_hypotheses=25, attempted_hypotheses=25)
-        )
+        evaluate_bounded_roi([partial], incomplete_decisions)
     extra = (
         TARGET,
         OTHER,
@@ -277,8 +284,9 @@ def test_unavailable_candidates_and_zero_attempts():
         ),
     )
     crowded = query("crowded", candidates=extra)
+    crowded_decisions = triple(crowded)
     with pytest.raises(ValueError, match="coverage"):
-        evaluate_bounded_roi([crowded], triple(crowded))
+        evaluate_bounded_roi([crowded], crowded_decisions)
 
 
 def test_cli_roundtrip_and_bad_input(tmp_path, capsys):
