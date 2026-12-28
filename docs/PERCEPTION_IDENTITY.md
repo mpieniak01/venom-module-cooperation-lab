@@ -159,3 +159,138 @@ well enables the existing paired identity report alongside observability and
 sets `physical_identity_truth_available: true`, indicating the label input
 was supplied and passed schema and coverage checks. Physical label provenance
 must still be verified independently.
+
+## V10 paired region study
+
+A shared field of view and enough native keypoints do not establish that the
+same visible object surface is present in both cameras. The V10 study compares
+I4 with detector regions and with independently annotated regions of the same
+images. The observer may use a fixed camera or another robot. The study also
+records whether a local planar calibration is available or only proposed.
+
+Freeze the source configuration, development and test split, and reference
+instances before the study. For each cross-view acquisition select one
+reference and freeze the union of candidate IDs across both annotation methods.
+The candidate IDs describe regions in the candidate *view*, without revealing
+which candidate is the reference instance. Record the detector region and
+manual region separately for each ID. A candidate may have a region in only
+one method. Annotate each view independently, without using identity labels or
+method scores to select or change regions. Ground truth comes from a separate
+physical record and establishes whether the instance was visible in both views.
+It is not supplied to either method. Use the same feature computation, geometry
+thresholds and selection logic for both methods. Evaluate the same frozen
+queries, including wrong-instance alternatives, absent targets, ambiguous
+targets, and missed detections.
+
+The V10 evaluator below accepts strict V1 JSON Lines files and performs no
+image processing, hardware calls or model calls. All coordinates are normalized
+to each source frame as [left, top, right, bottom] in [0,1] with positive area.
+Each origin ID identifies a particular source capture, not a camera or a
+tracked object. Source IDs must differ, while session IDs group repeated
+measurements in the same capture session.
+
+An example query record in queries.jsonl (written as one line):
+
+~~~json
+{"version":1,"query_id":"q-01","session_id":"s-01","split":"test","reference_origin_id":"r-frame-01","candidate_origin_id":"x-frame-01","reference_source":"rider","candidate_source":"xiaomi","data_kind":"physical","reference_detector_roi":[0.1,0.2,0.4,0.6],"reference_manual_roi":[0.13,0.25,0.38,0.57],"candidates":[{"candidate_id":"c-01","detector_roi":[0.2,0.2,0.5,0.5],"manual_roi":[0.22,0.22,0.47,0.46]}],"annotation_provenance":"independent_manual","annotation_id":"roi-session-01","calibration_state":"unavailable","calibration_id":null}
+~~~
+
+Set data_kind to physical for actual acquisitions, synthetic for generated
+images. annotation_provenance is independent_manual, synthetic, automatic, or
+unavailable. The annotation ID references an external annotation record and
+is null exactly when annotations are unavailable. With unavailable provenance
+all manual ROIs must be null. A synthetic query cannot assert independent
+physical annotation provenance.
+
+calibration_state is independently_validated for a separate, accepted calibration
+record, proposed for an automatic/unverified candidate, and unavailable if no
+record exists. In the first two cases a calibration ID is required. Calibration
+metadata provides a diagnostic context and does not establish physical truth or
+qualify a manual ROI from a projection. The paired manual region comparison does
+not require a planar calibration. A calibrated surface and its validity area
+must be established separately before using a projection for physical inference.
+
+Example decisions.jsonl records:
+
+~~~json
+{"version":1,"query_id":"q-01","method":"detector","candidate_id":null,"status":"insufficient_evidence","elapsed_ms":12.3}
+{"version":1,"query_id":"q-01","method":"manual","candidate_id":"c-01","status":"supported","elapsed_ms":16.8}
+~~~
+
+Both methods must produce a decision for every query; an absent decision is
+an input error. A supported status selects only a candidate with that method's
+ROI. All other statuses require explicit abstention, using the same evidence
+status values as V09. A method without a reference region must abstain with
+reference_unavailable. When the method has a usable reference and there are no
+frozen candidate IDs, use candidate_missing. If candidates exist but this method
+has no available candidate regions, use candidate_unavailable. A failed
+reference enrollment may be reported as reference_unavailable even when a
+reference region was supplied. Elapsed time is finite and nonnegative or null,
+measured consistently between methods.
+
+An example labels.jsonl record:
+
+~~~json
+{"version":1,"query_id":"q-01","provenance":"independent_physical","label_id":"ground-truth-01","reference_instance_id":"instance-27","truth":"present","target_candidate_id":"c-01","reference_visibility":"visible","target_visibility":"visible"}
+~~~
+
+Label provenance is independent_physical, synthetic, or automatic. Include
+labels for all queries in the label file or omit the label file altogether.
+The physical label ID references the independent ground truth and the reference
+instance ID identifies the same physical instance across recordings. A present
+label requires both views to be visible, with a target ID when the instance has
+an annotated candidate. Null target IDs are valid for present but completely
+missed targets. An absent label requires a visible reference and a target that
+is not visible. An ambiguous label does not justify a target selection, and
+its visibility values may be visible, not_visible, or unknown. Neither absent
+nor ambiguous labels may name a target candidate. Independent physical labels
+are invalid for synthetic queries.
+
+For qualification submit development and test records together so the evaluator
+checks that session IDs, both capture origin IDs, and labeled reference instance
+IDs are disjoint between splits. IDs must be stable, unique for their intended
+entities, and assigned independently of the method results. This check compares
+IDs and cannot prove that a mislabeled physical instance, capture, or calibration
+is independent. Archive the independent evidence behind provenance IDs and
+freeze test labels separately before opening them for scoring. If test or
+development was performed in another manifest, combine the records for the
+leakage check. Unlabeled runs are diagnostic only and cannot check object IDs.
+An automatic geometric proposal cannot stand in for a manual annotation or label.
+
+Run from the module root, with the same trusted evidence directory constraints
+as the original identity evaluator:
+
+~~~sh
+python -m venom_module_cooperation_lab.perception.paired_roi \
+  --root /path/to/evidence --queries /path/to/evidence/queries.jsonl \
+  --decisions /path/to/evidence/decisions.jsonl
+~~~
+
+Add --labels /path/to/evidence/labels.jsonl for independent scoring. Malformed
+or incomplete files return exit status 2 and a generic message.
+
+The report separates splits and sessions. Diagnostics always include method
+status, presence of reference and candidate ROIs, elapsed timing and annotation,
+calibration, and label provenance. The physical result remains null when there
+is no independent physical truth. Synthetic label results appear under
+synthetic_controls, including controls derived from transformed real pictures.
+Automatic labels count as provenance only. Neither synthetic nor automatic
+labels contribute physical correctness. The physical result describes the
+independently labeled subset and the diagnostic counts identify remaining
+records. It reports recovered present targets, wrong or unjustified selections,
+abstentions, visibility, candidate opportunities, and paired gain. Abstention
+with independently present target and method-specific reference and target ROIs
+is counted as unnecessary; absence, ambiguity and missing ROI opportunities
+are counted as necessary. The denominator for recovery and paired gain is all
+independently present, visible queries, including extraction failures. Precision
+uses all selections, including wrong and unjustified ones.
+
+The qualification result applies only to physical TEST. All physical TEST
+queries must have independent labels and independent manual annotation
+provenance. At least 36 independently present queries in at least three sessions
+must be included, with independent absent and ambiguous controls. The manual
+ROI method must recover at least 70% of present targets, gain at least 15
+percentage points against the detector ROI method after subtracting losses, and
+make zero wrong or unjustified selections across all independent physical test
+labels. These are identity-study gates only. Optical timing, surface calibration
+and F1/W1 physical acceptance still require separate evidence before F2.
