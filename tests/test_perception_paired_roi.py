@@ -105,6 +105,37 @@ def test_unlabelled_physical_diagnostic_reports_no_physical_accuracy():
     assert report["qualification"]["passed"] is False
 
 
+def test_diagnostics_count_distinct_source_directions_by_split_and_session():
+    queries = [
+        query("q1"),
+        query("q2", session_id="s2"),
+        query("q3", reference_source="xiaomi", candidate_source="rider"),
+        query("q4", reference_source="a->b", candidate_source="c"),
+        query("q5", reference_source="a", candidate_source="b->c"),
+        query("q6", split="dev", session_id="s3"),
+    ]
+    report = evaluate_paired_roi(queries, [item for q in queries for item in pair(q)])
+    test = report["splits"]["test"]
+    forward = {"reference_source": "rider", "candidate_source": "xiaomi", "queries": 1}
+    reverse = {"reference_source": "xiaomi", "candidate_source": "rider", "queries": 1}
+    structural = [
+        {"reference_source": "a", "candidate_source": "b->c", "queries": 1},
+        {"reference_source": "a->b", "candidate_source": "c", "queries": 1},
+    ]
+    assert test["diagnostics"]["source_directions"] == [
+        *structural,
+        forward | {"queries": 2},
+        reverse,
+    ]
+    assert test["sessions"]["s1"]["diagnostics"]["source_directions"] == [
+        *structural,
+        forward,
+        reverse,
+    ]
+    assert test["sessions"]["s2"]["diagnostics"]["source_directions"] == [forward]
+    assert report["splits"]["dev"]["diagnostics"]["source_directions"] == [forward]
+
+
 def test_synthetic_and_automatic_labels_do_not_qualify_physical():
     synthetic = query(
         "synthetic",

@@ -271,7 +271,10 @@ or incomplete files return exit status 2 and a generic message.
 
 The report separates splits and sessions. Diagnostics always include method
 status, presence of reference and candidate ROIs, elapsed timing and annotation,
-calibration, and label provenance. The physical result remains null when there
+calibration, and label provenance. At each split and session, source_directions
+lists reference_source, candidate_source and queries as separate fields,
+ordered by the two source IDs, so reversed directions and distinct source IDs
+remain identifiable. The physical result remains null when there
 is no independent physical truth. Synthetic label results appear under
 synthetic_controls, including controls derived from transformed real pictures.
 Automatic labels count as provenance only. Neither synthetic nor automatic

@@ -274,8 +274,19 @@ def _diagnostics(rows: list[_Row]) -> dict[str, object]:
             "abstained": len(rows) - counts["supported"],
             "elapsed_ms": _elapsed_summary(timing),
         }
+    directions = Counter(
+        (row.query.reference_source, row.query.candidate_source) for row in rows
+    )
     return {
         "queries": len(rows),
+        "source_directions": [
+            {
+                "reference_source": reference,
+                "candidate_source": candidate,
+                "queries": count,
+            }
+            for (reference, candidate), count in sorted(directions.items())
+        ],
         "data_kinds": dict(Counter(row.query.data_kind for row in rows)),
         "annotation_provenance": dict(
             Counter(row.query.annotation_provenance for row in rows)
