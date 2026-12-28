@@ -1,9 +1,20 @@
 """Simulated paired comparisons, with explicit access and accounting checks."""
 
+import json
+
 import pytest
 from test_perception import REQUEST, TRUTH, action, identify, sample, wait
 
 from venom_module_cooperation_lab.perception import GroundTruthV1, RequestV1
+from venom_module_cooperation_lab.perception.identity import (
+    IdentityDecision,
+    IdentityLabel,
+    IdentityQuery,
+    evaluate_identity,
+)
+from venom_module_cooperation_lab.perception.identity import (
+    main as identity_main,
+)
 from venom_module_cooperation_lab.perception.paired import (
     Episode,
     _observations,
@@ -365,3 +376,245 @@ def test_xiaomi_publication_bounds_exposure_and_reception():
         assert sample(source="xiaomi", source_ms=timestamp).source_ms == timestamp
     assert sample(source="xiaomi", exposure=None, source_ms=None).exposure is None
     assert sample(source="loona", source_ms=None).source_ms is None
+
+
+def _identity_inputs():
+    queries = [
+        IdentityQuery(
+            version=1,
+            query_id=f"q{i}",
+            session_id="s1" if i <= 3 else "s2",
+            split="test",
+            reference_origin_id=f"origin{i}",
+            candidate_ids=("a", "b"),
+        )
+        for i in range(1, 7)
+    ]
+    labels = [
+        IdentityLabel(
+            version=1, query_id=f"q{i}", truth=truth, target_candidate_id=target
+        )
+        for i, (truth, target) in enumerate(
+            [
+                ("present", "a"),
+                ("present", "b"),
+                ("absent", None),
+                ("ambiguous", "a"),
+                ("present", None),
+                ("present", "b"),
+            ],
+            start=1,
+        )
+    ]
+    decisions = [
+        IdentityDecision(
+            version=1, query_id=f"q{i}", method=method, candidate_id=candidate
+        )
+        for method, selections in (
+            ("I0", ("a", "a", None, None, "a", "b")),
+            ("I1", ("a", "b", "b", "a", None)),
+            ("I2", (None, "b", None, None, None, "b")),
+        )
+        for i, candidate in enumerate(selections, start=1)
+    ]
+    return queries, decisions, labels
+
+
+def test_identity_counts_all_queries_and_paired_sessions():
+    queries, decisions, labels = _identity_inputs()
+    report = evaluate_identity(queries, decisions, labels)
+    overall = report["overall"]
+    assert report["split"] == "test"
+    assert overall["queries"] == 6
+    assert overall["truth_counts"] == {"present": 4, "absent": 1, "ambiguous": 1}
+    assert overall["present_without_candidate"] == 1
+    assert not overall["complete"]
+    i1 = overall["methods"]["I1"]
+    assert i1["counts"] == {
+        "correct": 2,
+        "wrong": 1,
+        "unjustified": 1,
+        "abstain": 1,
+        "missing": 1,
+    }
+    assert i1["counts_by_truth"] == {
+        "present": {
+            "correct": 2,
+            "wrong": 0,
+            "unjustified": 0,
+            "abstain": 1,
+            "missing": 1,
+        },
+        "absent": {
+            "correct": 0,
+            "wrong": 1,
+            "unjustified": 0,
+            "abstain": 0,
+            "missing": 0,
+        },
+        "ambiguous": {
+            "correct": 0,
+            "wrong": 0,
+            "unjustified": 1,
+            "abstain": 0,
+            "missing": 0,
+        },
+    }
+    assert i1["necessary_abstain"] == 1
+    assert i1["unnecessary_abstain"] == 0
+    assert overall["methods"]["I2"]["necessary_abstain"] == 3
+    assert overall["methods"]["I2"]["unnecessary_abstain"] == 1
+    assert i1["correct_rate_all"] == pytest.approx(2 / 6)
+    assert i1["recovery_rate_present"] == 0.5
+    assert i1["precision"] == 0.5
+    assert i1["false_selections"] == 2
+    assert not i1["complete"]
+    assert overall["methods"]["I0"]["complete"]
+    assert overall["paired_to_I0"]["I1"] == {
+        "gained": 1,
+        "lost": 1,
+        "net": 0,
+        "gain_rate_all": 0,
+        "gain_rate_present": 0,
+        "complete_pairs": 5,
+        "missing_pairs": 1,
+    }
+    assert overall["paired_to_I0"]["I2"]["net"] == 0
+    s1, s2 = report["sessions"]["s1"], report["sessions"]["s2"]
+    assert s1["queries"] == s2["queries"] == 3
+    assert s1["present_without_candidate"] == 0
+    assert s2["present_without_candidate"] == 1
+    assert s1["complete"]
+    assert not s2["complete"]
+    assert s1["paired_to_I0"]["I1"]["gain_rate_all"] == pytest.approx(1 / 3)
+    assert s2["paired_to_I0"]["I1"]["gain_rate_all"] == pytest.approx(-1 / 3)
+    assert s1["paired_to_I0"]["I1"]["gain_rate_present"] == 0.5
+    assert s2["paired_to_I0"]["I1"]["gain_rate_present"] == -0.5
+
+
+def test_identity_optional_methods_absent_only_and_fixed_split():
+    query = IdentityQuery(
+        version=1,
+        query_id="never-seen",
+        session_id="s",
+        split="dev",
+        reference_origin_id="ref",
+        candidate_ids=(),
+    )
+    label = IdentityLabel(
+        version=1,
+        query_id=query.query_id,
+        truth="absent",
+        target_candidate_id=None,
+    )
+    report = evaluate_identity([query], [], [label], ("I0", "I1", "I2", "I3"))
+    assert report["split"] == "dev"
+    assert report["overall"]["methods"]["I3"]["counts"]["missing"] == 1
+    assert report["overall"]["methods"]["I3"]["precision"] is None
+    assert report["overall"]["methods"]["I3"]["recovery_rate_present"] is None
+    assert report["overall"]["paired_to_I0"]["I3"]["missing_pairs"] == 1
+    assert report["overall"]["paired_to_I0"]["I3"]["gain_rate_present"] is None
+    assert report["overall"]["present_without_candidate"] == 0
+    assert report["overall"]["methods"]["I3"]["necessary_abstain"] == 0
+
+
+def test_identity_rejects_mismatch_and_duplicate_records():
+    queries, decisions, labels = _identity_inputs()
+    for bad_queries, bad_decisions, bad_labels, message in (
+        ([], decisions, labels, "empty query"),
+        (queries + queries[:1], decisions, labels, "duplicate query ID"),
+        (queries, decisions + decisions[:1], labels, "duplicate method"),
+        (queries, decisions, labels + labels[:1], "duplicate query ID"),
+        (queries, decisions, labels[:-1], "label coverage"),
+        (
+            queries,
+            decisions,
+            labels[:-1] + [labels[-1].model_copy(update={"query_id": "extra"})],
+            "label coverage",
+        ),
+        (
+            queries,
+            decisions + [decisions[0].model_copy(update={"query_id": "extra"})],
+            labels,
+            "outside manifest",
+        ),
+        (
+            queries,
+            decisions + [decisions[0].model_copy(update={"method": "I3"})],
+            labels,
+            "outside manifest",
+        ),
+        (
+            queries,
+            [decisions[0].model_copy(update={"candidate_id": "extra"})],
+            labels,
+            "decision candidate",
+        ),
+        (
+            queries,
+            decisions,
+            [labels[0].model_copy(update={"target_candidate_id": "extra"})]
+            + labels[1:],
+            "label candidate",
+        ),
+        (
+            queries[:-1] + [queries[-1].model_copy(update={"split": "dev"})],
+            decisions,
+            labels,
+            "mixed query splits",
+        ),
+    ):
+        with pytest.raises(ValueError, match=message):
+            evaluate_identity(bad_queries, bad_decisions, bad_labels)
+    for methods in (("I1",), ("I0", "I0"), ("I0", "I7")):
+        with pytest.raises(ValueError, match="invalid methods"):
+            evaluate_identity(queries, decisions, labels, methods)
+
+
+def test_identity_records_keep_labels_separate():
+    queries, decisions, labels = _identity_inputs()
+    duplicate = queries[0].model_dump() | {"candidate_ids": ("a", "a")}
+    with pytest.raises(ValueError, match="duplicate candidate"):
+        IdentityQuery.model_validate(duplicate)
+    for record in (queries[0], decisions[0]):
+        model = type(record)
+        labeled = record.model_dump() | {"truth": "present"}
+        with pytest.raises(ValueError, match="Extra inputs"):
+            model.model_validate(labeled)
+    contradictory = labels[0].model_dump() | {"truth": "absent"}
+    with pytest.raises(ValueError, match="absent query has a target"):
+        IdentityLabel.model_validate(contradictory)
+
+
+def test_identity_cli_separate_jsonl_and_invalid_input(tmp_path, capsys, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    inputs = _identity_inputs()
+    args = []
+    for name, records in zip(("queries", "decisions", "labels"), inputs, strict=True):
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text(
+            "\n".join(record.model_dump_json() for record in records) + "\n\n"
+        )
+        args.extend([f"--{name}", str(path)])
+    assert identity_main(args) == 2
+    assert capsys.readouterr().err.strip() == "Invalid identity evaluation inputs."
+    args.extend(["--root", str(tmp_path)])
+    assert identity_main(args) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["overall"]["queries"] == 6
+    assert not captured.err
+    (tmp_path / "labels.jsonl").write_text("private malformed data")
+    assert identity_main(args) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert captured.err.strip() == "Invalid identity evaluation inputs."
+    (tmp_path / "labels.jsonl").unlink()
+    assert identity_main(args) == 2
+
+    valid_labels = tmp_path / "valid-labels.jsonl"
+    valid_labels.write_text("\n".join(label.model_dump_json() for label in inputs[2]))
+    (tmp_path / "labels.jsonl").symlink_to(valid_labels)
+    assert identity_main(args) == 2
+    assert capsys.readouterr().out == ""
