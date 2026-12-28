@@ -729,17 +729,44 @@ def test_v09_evidence_rejects_mismatches_and_missing_timing():
         with pytest.raises(ValueError, match=message):
             evaluate_observability(queries, decisions, rows, methods)
     for value in (-1, float("nan"), float("inf"), "3"):
+        bad_timing = evidence[0].model_dump() | {"elapsed_ms": value}
         with pytest.raises(ValueError):
-            IdentityEvidence.model_validate(
-                evidence[0].model_dump() | {"elapsed_ms": value}
-            )
+            IdentityEvidence.model_validate(bad_timing)
+    labeled_evidence = evidence[0].model_dump() | {"truth": "present"}
     with pytest.raises(ValueError, match="Extra inputs"):
-        IdentityEvidence.model_validate(evidence[0].model_dump() | {"truth": "present"})
+        IdentityEvidence.model_validate(labeled_evidence)
     empty = evaluate_observability(queries, [], [], methods)
     i4 = empty["observability"]["overall"]["methods"]["I4"]
     assert i4["timing_missing"] == 6
     assert i4["elapsed_ms"] == {"count": 0, "p50": None, "p95": None, "max": None}
     assert i4["missing_decisions"] == i4["missing_evidence"] == 6
+
+
+def test_v09_elapsed_nearest_rank_for_twenty_queries():
+    queries = [
+        IdentityQuery(
+            version=1,
+            query_id=f"q{i}",
+            session_id="s",
+            split="test",
+            reference_origin_id=f"ref{i}",
+            candidate_ids=(),
+        )
+        for i in range(1, 21)
+    ]
+    evidence = [
+        IdentityEvidence(
+            version=1,
+            query_id=query.query_id,
+            method="I0",
+            status="candidate_missing",
+            elapsed_ms=elapsed,
+        )
+        for elapsed, query in enumerate(queries, start=1)
+    ]
+    report = evaluate_observability(queries, [], evidence, ("I0",))
+    elapsed = report["observability"]["overall"]["methods"]["I0"]["elapsed_ms"]
+    assert elapsed == {"count": 20, "p50": 10.5, "p95": 19, "max": 20}
 
 
 def test_v09_cli_evidence_with_or_without_labels(tmp_path, capsys, monkeypatch):

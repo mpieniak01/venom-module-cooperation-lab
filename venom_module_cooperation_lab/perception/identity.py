@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -292,15 +291,17 @@ def _index_evidence(
 def _elapsed_summary(values: list[float]) -> dict[str, object]:
     ordered = sorted(values)
     count = len(ordered)
-    p50 = None
-    if count:
-        lower = ordered[(count - 1) // 2]
-        p50 = lower + (ordered[count // 2] - lower) / 2
+    if not count:
+        return {"count": 0, "p50": None, "p95": None, "max": None}
+    lower = ordered[(count - 1) // 2]
+    p50 = lower + (ordered[count // 2] - lower) / 2
+    # Nearest rank: ceil(0.95 * count) == count - floor(count / 20).
+    p95_index = count - count // 20 - 1
     return {
         "count": count,
         "p50": p50,
-        "p95": ordered[math.ceil(0.95 * len(ordered)) - 1] if ordered else None,
-        "max": ordered[-1] if ordered else None,
+        "p95": ordered[p95_index],
+        "max": ordered[-1],
     }
 
 
