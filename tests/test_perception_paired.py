@@ -303,61 +303,53 @@ def test_reject_ambiguous_source_settings_and_timestamps():
             sample(source="xiaomi", **fields)
     with pytest.raises(ValueError, match="misrouted"):
         xiaomi_episode(sample())
+    missing_partner = case.model_dump() | {"xiaomi": None}
     with pytest.raises(ValueError, match="missing partner"):
-        Episode.model_validate(case.model_dump() | {"xiaomi": None})
+        Episode.model_validate(missing_partner)
+    extra_partner = case.model_dump() | {"loona": ()}
     with pytest.raises(ValueError, match="selected partner"):
-        Episode.model_validate(case.model_dump() | {"loona": ()})
+        Episode.model_validate(extra_partner)
+    mixed = REQUEST.model_dump() | {"streams": REQUEST.streams | case.request.streams}
     with pytest.raises(ValueError, match="only one partner"):
-        RequestV1.model_validate(
-            REQUEST.model_dump() | {"streams": REQUEST.streams | case.request.streams}
-        )
+        RequestV1.model_validate(mixed)
     rider = RequestV1.model_validate(
         REQUEST.model_dump() | {"streams": {"rider": REQUEST.streams["rider"]}}
     )
     assert rider.partner is None
+    single_stream = case.model_dump() | {"request": rider}
     with pytest.raises(ValueError, match="two stream"):
-        Episode.model_validate(case.model_dump() | {"request": rider})
+        Episode.model_validate(single_stream)
 
 
 def test_labels_and_study_must_match_the_selected_partner():
     case = xiaomi_episode()
+    foreign_truth = case.model_dump() | {"truth": TRUTH}
     with pytest.raises(ValueError, match="visibility"):
-        Episode.model_validate(case.model_dump() | {"truth": TRUTH})
+        Episode.model_validate(foreign_truth)
     trace = replay(case.request, "A", [], wait)
     with pytest.raises(ValueError, match="visibility"):
         score(trace, TRUTH)
     label = case.truth.timeline[0]
+    later_label = label.model_copy(update={"from_ms": 1500})
+    mixed = TRUTH.model_dump() | {"timeline": (*TRUTH.timeline, later_label)}
     with pytest.raises(ValueError, match="mixed partners"):
-        GroundTruthV1.model_validate(
-            TRUTH.model_dump()
-            | {
-                "timeline": (
-                    *TRUTH.timeline,
-                    label.model_copy(update={"from_ms": 1500}),
-                )
-            }
-        )
+        GroundTruthV1.model_validate(mixed)
+    repeated_label = label.model_copy(update={"visible": ("xiaomi", "xiaomi")})
+    repeated = TRUTH.model_dump() | {"timeline": (repeated_label,)}
     with pytest.raises(ValueError, match="repeated camera"):
-        GroundTruthV1.model_validate(
-            TRUTH.model_dump()
-            | {
-                "timeline": (
-                    label.model_copy(update={"visible": ("xiaomi", "xiaomi")}),
-                )
-            }
-        )
+        GroundTruthV1.model_validate(repeated)
     second = REQUEST.model_copy(update={"episode_id": "other"})
     truths = {
         "ep": case.truth,
         "other": TRUTH.model_copy(update={"episode_id": "other"}),
     }
+    second_trace = replay(second, "A", [], wait)
     with pytest.raises(ValueError, match="mixed partners"):
-        summarize(truths, {"A"}, [trace, replay(second, "A", [], wait)])
+        summarize(truths, {"A"}, [trace, second_trace])
     limits = case.request.model_copy(update={"max_frames": 5})
+    limited_trace = replay(limits, "B", [], wait)
     with pytest.raises(ValueError, match="inconsistent"):
-        summarize(
-            {"ep": case.truth}, {"A", "B"}, [trace, replay(limits, "B", [], wait)]
-        )
+        summarize({"ep": case.truth}, {"A", "B"}, [trace, limited_trace])
 
 
 def test_xiaomi_publication_bounds_exposure_and_reception():

@@ -142,18 +142,19 @@ def summarize(
         cells[key] = score(trace, truths[episode])
     if not cells or len(cells) != len(truths) * len(strategies):
         raise ValueError("incomplete study")
-    summaries = {}
-    for strategy in sorted(strategies):
-        rows = tuple(cells[ep, strategy] for ep in sorted(truths))
-        recovered = sum(row.outcome == "recovered" for row in rows)
-        eligible = sum(row.resolvable for row in rows)
-        confirmed = recovered + sum(
-            row.outcome in {"wrong", "unjustified"} for row in rows
-        )
-        summaries[strategy] = Summary(
-            rows,
-            recovered,
-            recovered / eligible if eligible else None,
-            recovered / confirmed if confirmed else None,
-        )
-    return summaries
+    return {
+        strategy: _summarize_rows(tuple(cells[ep, strategy] for ep in sorted(truths)))
+        for strategy in sorted(strategies)
+    }
+
+
+def _summarize_rows(rows: tuple[Score, ...]) -> Summary:
+    recovered = sum(row.outcome == "recovered" for row in rows)
+    eligible = sum(row.resolvable for row in rows)
+    confirmed = recovered + sum(row.outcome in {"wrong", "unjustified"} for row in rows)
+    return Summary(
+        rows,
+        recovered,
+        recovered / eligible if eligible else None,
+        recovered / confirmed if confirmed else None,
+    )
