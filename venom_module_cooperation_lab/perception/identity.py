@@ -9,6 +9,7 @@ from typing import Literal, Self
 
 from pydantic import model_validator
 
+from ..language.research_cli import limited
 from . import V1, Id
 
 Method = Literal["I0", "I1", "I2", "I3"]
@@ -225,13 +226,18 @@ def evaluate_identity(
     }
 
 
-def _load[T: V1](path: Path, model: type[T]) -> list[T]:
-    with path.open(encoding="utf-8") as file:
-        return [model.model_validate_json(line) for line in file if line.strip()]
+def _load[T: V1](path: Path, model: type[T], root: Path | None) -> list[T]:
+    data = limited(path, 64 * 1024**2, root).decode("utf-8")
+    return [
+        model.model_validate_json(line) for line in data.split("\n") if line.strip()
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--root", type=Path, help="Additional trusted evidence directory"
+    )
     parser.add_argument("--queries", required=True, type=Path)
     parser.add_argument("--decisions", required=True, type=Path)
     parser.add_argument("--labels", required=True, type=Path)
@@ -241,9 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         summary = evaluate_identity(
-            _load(args.queries, IdentityQuery),
-            _load(args.decisions, IdentityDecision),
-            _load(args.labels, IdentityLabel),
+            _load(args.queries, IdentityQuery, args.root),
+            _load(args.decisions, IdentityDecision, args.root),
+            _load(args.labels, IdentityLabel, args.root),
             tuple(args.methods),
         )
     except (OSError, ValueError):

@@ -59,6 +59,10 @@ python -m venom_module_cooperation_lab.perception.identity \
   --queries queries.jsonl --decisions decisions.jsonl --labels labels.jsonl
 ```
 
+Inputs must be regular files under the working directory or an explicit trusted
+evidence directory supplied with `--root /path/to/evidence`. Symlinks and files
+larger than 64 MiB are rejected.
+
 The default comparison is I0/I1/I2. Append `--methods I0 I1 I2 I3` to include I3.
 Malformed or inconsistent inputs return exit code 2 and a generic message,
 without echoing the original records.

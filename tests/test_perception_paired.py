@@ -484,7 +484,8 @@ def test_identity_counts_all_queries_and_paired_sessions():
     assert s1["queries"] == s2["queries"] == 3
     assert s1["present_without_candidate"] == 0
     assert s2["present_without_candidate"] == 1
-    assert s1["complete"] and not s2["complete"]
+    assert s1["complete"]
+    assert not s2["complete"]
     assert s1["paired_to_I0"]["I1"]["gain_rate_all"] == pytest.approx(1 / 3)
     assert s2["paired_to_I0"]["I1"]["gain_rate_all"] == pytest.approx(-1 / 3)
     assert s1["paired_to_I0"]["I1"]["gain_rate_present"] == 0.5
@@ -572,18 +573,23 @@ def test_identity_rejects_mismatch_and_duplicate_records():
 
 def test_identity_records_keep_labels_separate():
     queries, decisions, labels = _identity_inputs()
+    duplicate = queries[0].model_dump() | {"candidate_ids": ("a", "a")}
     with pytest.raises(ValueError, match="duplicate candidate"):
-        IdentityQuery.model_validate(
-            queries[0].model_dump() | {"candidate_ids": ("a", "a")}
-        )
+        IdentityQuery.model_validate(duplicate)
     for record in (queries[0], decisions[0]):
+        model = type(record)
+        labeled = record.model_dump() | {"truth": "present"}
         with pytest.raises(ValueError, match="Extra inputs"):
-            type(record).model_validate(record.model_dump() | {"truth": "present"})
+            model.model_validate(labeled)
+    contradictory = labels[0].model_dump() | {"truth": "absent"}
     with pytest.raises(ValueError, match="absent query has a target"):
-        IdentityLabel.model_validate(labels[0].model_dump() | {"truth": "absent"})
+        IdentityLabel.model_validate(contradictory)
 
 
-def test_identity_cli_separate_jsonl_and_invalid_input(tmp_path, capsys):
+def test_identity_cli_separate_jsonl_and_invalid_input(tmp_path, capsys, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
     inputs = _identity_inputs()
     args = []
     for name, records in zip(("queries", "decisions", "labels"), inputs, strict=True):
@@ -592,6 +598,9 @@ def test_identity_cli_separate_jsonl_and_invalid_input(tmp_path, capsys):
             "\n".join(record.model_dump_json() for record in records) + "\n\n"
         )
         args.extend([f"--{name}", str(path)])
+    assert identity_main(args) == 2
+    assert capsys.readouterr().err.strip() == "Invalid identity evaluation inputs."
+    args.extend(["--root", str(tmp_path)])
     assert identity_main(args) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["overall"]["queries"] == 6
@@ -603,3 +612,9 @@ def test_identity_cli_separate_jsonl_and_invalid_input(tmp_path, capsys):
     assert captured.err.strip() == "Invalid identity evaluation inputs."
     (tmp_path / "labels.jsonl").unlink()
     assert identity_main(args) == 2
+
+    valid_labels = tmp_path / "valid-labels.jsonl"
+    valid_labels.write_text("\n".join(label.model_dump_json() for label in inputs[2]))
+    (tmp_path / "labels.jsonl").symlink_to(valid_labels)
+    assert identity_main(args) == 2
+    assert capsys.readouterr().out == ""
