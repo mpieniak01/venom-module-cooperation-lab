@@ -8,9 +8,11 @@ from test_perception import REQUEST, TRUTH, action, identify, sample, wait
 from venom_module_cooperation_lab.perception import GroundTruthV1, RequestV1
 from venom_module_cooperation_lab.perception.identity import (
     IdentityDecision,
+    IdentityEvidence,
     IdentityLabel,
     IdentityQuery,
     evaluate_identity,
+    evaluate_observability,
 )
 from venom_module_cooperation_lab.perception.identity import (
     main as identity_main,
@@ -618,3 +620,161 @@ def test_identity_cli_separate_jsonl_and_invalid_input(tmp_path, capsys, monkeyp
     (tmp_path / "labels.jsonl").symlink_to(valid_labels)
     assert identity_main(args) == 2
     assert capsys.readouterr().out == ""
+
+
+def _evidence_inputs():
+    queries, decisions, labels = _identity_inputs()
+    queries[4] = queries[4].model_copy(update={"candidate_ids": ()})
+    decisions = [
+        decision
+        for decision in decisions
+        if decision.method == "I0" and decision.query_id != "q5"
+    ]
+    selections = (("q1", "a"), ("q2", "b"), ("q3", None), ("q4", None), ("q5", None))
+    decisions.extend(
+        IdentityDecision(version=1, query_id=query, method="I4", candidate_id=candidate)
+        for query, candidate in selections
+    )
+    evidence = [
+        IdentityEvidence(
+            version=1, query_id=query, method="I4", status=status, elapsed_ms=cost
+        )
+        for query, status, cost in (
+            ("q1", "supported", 2),
+            ("q2", "supported", 8),
+            ("q3", "candidate_unavailable", None),
+            ("q4", "ambiguous", 4),
+            ("q5", "candidate_missing", 1),
+            ("q6", "reference_unavailable", 3),
+        )
+    ]
+    evidence.append(
+        IdentityEvidence(
+            version=1,
+            query_id="q3",
+            method="I0",
+            status="insufficient_evidence",
+            elapsed_ms=0,
+        )
+    )
+    return queries, decisions, labels, evidence
+
+
+def test_v09_diagnostic_observability_and_labeled_i4():
+    queries, decisions, labels, evidence = _evidence_inputs()
+    methods = ("I0", "I4")
+    report = evaluate_observability(queries, decisions, evidence, methods)
+    assert report["physical_identity_truth_available"] is False
+    assert set(report) == {
+        "version",
+        "split",
+        "physical_identity_truth_available",
+        "observability",
+    }
+    overall = report["observability"]["overall"]
+    assert overall["queries"] == 6
+    assert overall["queries_without_candidates"] == 1
+    i4 = overall["methods"]["I4"]
+    assert i4 == {
+        "status_counts": {
+            "reference_unavailable": 1,
+            "candidate_missing": 1,
+            "candidate_unavailable": 1,
+            "insufficient_evidence": 0,
+            "ambiguous": 1,
+            "supported": 2,
+        },
+        "missing_evidence": 0,
+        "missing_decisions": 1,
+        "selected": 2,
+        "abstained": 3,
+        "timing_missing": 1,
+        "elapsed_ms": {"count": 5, "p50": 3, "p95": 8, "max": 8},
+        "complete": False,
+    }
+    i0 = overall["methods"]["I0"]
+    assert i0["missing_evidence"] == 5
+    assert i0["status_counts"]["insufficient_evidence"] == 1
+    assert i0["elapsed_ms"] == {"count": 1, "p50": 0, "p95": 0, "max": 0}
+    assert report["observability"]["sessions"]["s1"]["methods"]["I4"]["complete"]
+    assert not report["observability"]["sessions"]["s2"]["methods"]["I4"]["complete"]
+    truth = evaluate_identity(queries, decisions, labels, methods)
+    assert truth["overall"]["methods"]["I4"]["counts"]["correct"] == 2
+    assert truth["overall"]["paired_to_I0"]["I4"]["missing_pairs"] == 2
+    assert truth["overall"]["paired_to_I0"]["I4"]["gained"] == 1
+    assert truth["overall"]["paired_to_I0"]["I4"]["lost"] == 1
+
+
+def test_v09_evidence_rejects_mismatches_and_missing_timing():
+    queries, decisions, _, evidence = _evidence_inputs()
+    methods = ("I0", "I4")
+    for rows, message in (
+        (evidence + evidence[:1], "duplicate method evidence"),
+        ([evidence[0].model_copy(update={"query_id": "extra"})], "outside manifest"),
+        ([evidence[0].model_copy(update={"method": "I3"})], "outside manifest"),
+        ([evidence[0].model_copy(update={"status": "candidate_missing"})], "nonempty"),
+        (
+            [evidence[4].model_copy(update={"status": "supported"})],
+            "requires a candidate",
+        ),
+        (
+            [evidence[0].model_copy(update={"status": "ambiguous"})],
+            "differs from decision",
+        ),
+        (
+            [evidence[2].model_copy(update={"status": "supported"})],
+            "differs from decision",
+        ),
+    ):
+        with pytest.raises(ValueError, match=message):
+            evaluate_observability(queries, decisions, rows, methods)
+    for value in (-1, float("nan"), float("inf"), "3"):
+        with pytest.raises(ValueError):
+            IdentityEvidence.model_validate(
+                evidence[0].model_dump() | {"elapsed_ms": value}
+            )
+    with pytest.raises(ValueError, match="Extra inputs"):
+        IdentityEvidence.model_validate(evidence[0].model_dump() | {"truth": "present"})
+    empty = evaluate_observability(queries, [], [], methods)
+    i4 = empty["observability"]["overall"]["methods"]["I4"]
+    assert i4["timing_missing"] == 6
+    assert i4["elapsed_ms"] == {"count": 0, "p50": None, "p95": None, "max": None}
+    assert i4["missing_decisions"] == i4["missing_evidence"] == 6
+
+
+def test_v09_cli_evidence_with_or_without_labels(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    queries, decisions, labels, evidence = _evidence_inputs()
+    for name, rows in zip(
+        ("queries", "decisions", "labels", "evidence"),
+        (queries, decisions, labels, evidence),
+        strict=True,
+    ):
+        (tmp_path / f"{name}.jsonl").write_text(
+            "\n".join(record.model_dump_json() for record in rows)
+        )
+    args = [
+        "--queries",
+        "queries.jsonl",
+        "--decisions",
+        "decisions.jsonl",
+        "--methods",
+        "I0",
+        "I4",
+    ]
+    assert identity_main(args) == 2
+    assert capsys.readouterr().err.strip() == "Invalid identity evaluation inputs."
+    labels_arg = ["--labels", "labels.jsonl"]
+    evidence_arg = ["--evidence", "evidence.jsonl"]
+    assert identity_main(args + evidence_arg) == 0
+    diagnostic = json.loads(capsys.readouterr().out)
+    assert diagnostic["physical_identity_truth_available"] is False
+    assert identity_main(args + labels_arg) == 0
+    labeled = json.loads(capsys.readouterr().out)
+    assert "observability" not in labeled
+    assert identity_main(args + evidence_arg + labels_arg) == 0
+    combined = json.loads(capsys.readouterr().out)
+    assert combined["physical_identity_truth_available"] is True
+    assert combined["observability"] == diagnostic["observability"]
+    assert combined["overall"] == labeled["overall"]
+    assert combined["sessions"] == labeled["sessions"]
