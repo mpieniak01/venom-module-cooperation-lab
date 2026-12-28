@@ -233,6 +233,18 @@ def test_foreground_selection_requires_unique_evaluated_support():
     evidence = (candidate("target", supported=True), candidate("other"))
     with pytest.raises(ValueError, match="unique"):
         foreground(q, "other", candidates=evidence)
+    proxy = candidate("other", source="bbox_proxy")
+    with pytest.raises(ValueError, match="unique"):
+        foreground(q, "target", candidates=(evidence[0], proxy))
+    unresolved = evidence[1].model_copy(
+        update={
+            "foreground": evidence[1].foreground.model_copy(
+                update={"status": "unavailable"}
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="unique"):
+        foreground(q, "target", candidates=(evidence[0], unresolved))
     invalid = evidence[1].model_copy(update={"status": "ambiguous"})
     with pytest.raises(ValueError, match="unique"):
         foreground(q, "target", candidates=(evidence[0], invalid))

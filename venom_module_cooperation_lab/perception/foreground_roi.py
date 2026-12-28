@@ -174,7 +174,10 @@ class ForegroundDecision(V1):
             if item.status == "proposal_supported"
         ]
         if supported != [self.candidate_id] or any(
-            item.status in {"ambiguous", "unavailable"} for item in self.candidates
+            item.mask_mode != "provided_mask"
+            or item.status in {"ambiguous", "unavailable"}
+            or item.foreground.status in {"ambiguous", "unavailable"}
+            for item in self.candidates
         ):
             raise ValueError("selected foreground must be unique and fully evaluated")
 
