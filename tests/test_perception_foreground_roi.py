@@ -393,3 +393,41 @@ def test_planned_count_cannot_hide_unattempted_work():
             status="candidate_unavailable",
             search_complete=False,
         )
+
+
+def test_physical_qualification_uses_primary_not_i5_or_oracle():
+    options = {"annotation_provenance": "independent_manual"}
+    dev = manifest("dev", split="dev", session_id="dev-s", **options)
+    present = [manifest(f"p{i}", session_id=f"s{i % 3}", **options) for i in range(36)]
+    absent = [manifest(f"n{i}", session_id="s0", **options) for i in range(9)]
+    ambiguous = [manifest(f"a{i}", session_id="s1", **options) for i in range(9)]
+    queries = [dev, *present, *absent, *ambiguous]
+    baseline = [item for q in queries for item in triple(q)]
+    labels = (
+        [label(dev), *(label(q) for q in present)]
+        + [label(q, "absent") for q in absent]
+        + [label(q, "ambiguous") for q in ambiguous]
+    )
+    foreground_decisions = [
+        foreground(
+            q,
+            "target" if q in present or q == dev else None,
+            source="semantic_segformer",
+        )
+        for q in queries
+    ]
+    oracle = [
+        foreground(q, "target" if q in present else None, source="independent_manual")
+        for q in queries
+    ]
+    passed = evaluate_foreground_roi(
+        queries, baseline, foreground_decisions, labels, oracle
+    )["qualification"]
+    assert passed["passed"]
+    assert passed["foreground_recovery_rate_present"] == 1
+    assert passed["foreground_false_selections"] == 0
+    failed = evaluate_foreground_roi(
+        queries, baseline, [foreground(q) for q in queries], labels, oracle
+    )["qualification"]
+    assert not failed["passed"]
+    assert failed["foreground_recovery_rate_present"] == 0
