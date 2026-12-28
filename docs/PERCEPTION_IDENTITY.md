@@ -434,3 +434,73 @@ existing V11 minimum evidence and accuracy gates to primary I6 against I4.
 Synthetic and oracle performance cannot qualify physical identity or F2.
 The evaluator requires metadata only. It does not load masks, feature
 vectors or camera images.
+
+## V13 instance masks and selective refinement
+
+The V13 evaluator compares detector-conditioned mask estimation methods on the
+same query/candidate cohort. Inputs use the V12 ForegroundQuery manifest and
+independent ROILabel records, with one new decision record per query and method.
+Generated queries require a synthetic label and these five methods:
+
+- baseline — V12 GrabCut for generated data or SegFormer for physical data.
+- cheap — bounded local instance mask estimation.
+- refined — the independently evaluated bounded refinement stage.
+- selective — the frozen policy's chosen cheap or refined stage.
+- oracle — exact generated mask, diagnostic only.
+
+Physical queries require the first four methods. Oracle evidence is unavailable
+for these queries. Only independent physical labels can contribute to physical
+identity scores and qualification. Generated masks and scores are kept separate.
+
+Example of a cheap decision with one candidate:
+
+~~~json
+{"version":1,"query_id":"q1","method":"cheap","candidate_id":"c1","status":"supported","elapsed_ms":12.5,"refined_invoked":false,"regions":[{"candidate_id":null,"mask_source":"instance_cheap","iou":0.8,"retained_true":20,"retained_false":2,"truth_supported":25},{"candidate_id":"c1","mask_source":"instance_cheap","iou":0.9,"retained_true":24,"retained_false":1,"truth_supported":26}]}
+~~~
+
+Each decision covers the reference (null region candidate_id) and every
+manifested candidate exactly once. Use mask_source=unavailable with null IoU,
+retained_true, retained_false and optional truth_supported when the region has
+no available mask. Available generated regions require IoU and true/false
+retained feature counts. The optional truth_supported gives the number of
+features supported by the exact independent mask, with the same SIFT support
+rule. It must agree between methods for the same query region. Physical regions
+carry availability/source metadata, with all quality measures null.
+
+The comparison applies the bounded stage to eligible cohorts with an available
+reference and one to four available detector candidates. The selective policy
+starts with the cheap result, invokes refinement on an eligible cohort if cheap
+abstains, then uses the complete refined result. With refinement, the selective
+elapsed cost is the sum of cheap and refined stage costs. Without it, the
+selective decision and cost are identical to cheap. A no-work refined comparison
+copies cheap with refined_invoked=false. Selections require all competing
+regions to have available masks. Generator-oracle masks cannot enter the
+primary methods or physical studies.
+
+~~~
+python -m venom_module_cooperation_lab.perception.mask_study \
+  --root /path/to/evidence --queries /path/to/evidence/roi_queries.jsonl \
+  --decisions /path/to/evidence/mask_decisions.jsonl \
+  --labels /path/to/evidence/roi_labels.jsonl
+~~~
+
+For unlabelled physical evidence omit --labels. The strict loader rejects
+inconsistent fields, unknown or repeated records, mismatched source, scope,
+stage/decision/cost and label provenance, and split leakage. It consumes only
+aggregate metadata, so the evaluator cannot independently verify segmentation
+correctness or the truth behind a producer's feature counts.
+
+The report separates synthetic and independent physical identity outcomes by
+split and control stratum. It includes refined invocation rates, p50/p95
+elapsed costs and paired deltas to V12 and the always-refined comparison.
+mean_iou_available is conditional on supplied masks. The availability-adjusted
+mean_iou_all_detector_regions uses every manifested synthetic detector region,
+counting an unavailable mask as zero. feature_recall_conditional uses regions
+with a supplied truth-support denominator. feature_recall_known_truth_regions
+also counts a missing mask as zero retained support when another method records
+the independent denominator for that region. known_truth_regions and
+known_truth_supported describe that denominator scope. Physical quality scores
+remain null. The existing physical identity qualification gates compare
+selective against V12 baseline only, requiring independently labelled physical
+DEV/TEST, sufficient independent controls, recovery and improvement, and zero
+false selections. Neither synthetic controls nor oracle outcomes can qualify F2.
