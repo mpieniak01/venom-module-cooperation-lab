@@ -595,7 +595,7 @@ def _study_cli[DecisionT: V1](
         decisions = _load(args.decisions, model, args.root)
         labels = _load(args.labels, ROILabel, args.root) if args.labels else None
         report = evaluate(queries, decisions, labels)
-        rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
+        rendered = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
         if args.output:
             args.output.write_text(rendered, encoding="utf-8")
         else:

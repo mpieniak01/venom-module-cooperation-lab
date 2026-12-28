@@ -271,3 +271,22 @@ def test_cli_stdout_file_and_invalid_inputs(tmp_path, capsys):
     (tmp_path / "decisions").write_text("{}", encoding="utf-8")
     assert main(args) == 2
     assert "Invalid contrastive study inputs." in capsys.readouterr().err
+
+
+def test_finite_paired_deltas_remain_valid_json_at_extreme_timings():
+    first = manifest("first")
+    second = manifest("second")
+    rows = [
+        decision(first, "baseline", elapsed_ms=1e308),
+        decision(first, "local", elapsed_ms=0.0),
+        decision(first, "contrastive", elapsed_ms=1e308),
+        decision(second, "baseline", elapsed_ms=0.0),
+        decision(second, "local", elapsed_ms=1e308),
+        decision(second, "contrastive", elapsed_ms=0.0),
+    ]
+    report = evaluate_contrastive_study([first, second], rows)
+    local = report["splits"]["test"]["methods"]["local"]
+    context = report["splits"]["test"]["context_veto_comparison"]
+    assert local["paired_delta_elapsed_ms_to_baseline"]["p50"] == 0.0
+    assert context["paired_delta_elapsed_ms_to_local"]["p50"] == 0.0
+    json.dumps(report, allow_nan=False)
