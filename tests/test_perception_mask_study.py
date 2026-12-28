@@ -178,8 +178,9 @@ def test_wrong_decision_and_unavailable_competitor_rejected():
         updated(choice, candidate_id=None)
     with pytest.raises(ValueError, match="only run"):
         updated(choice, refined_invoked=True)
+    regions = (*choice.regions[:-1], region("other", "unavailable"))
     with pytest.raises(ValueError, match="all competing"):
-        updated(choice, regions=(*choice.regions[:-1], region("other", "unavailable")))
+        updated(choice, regions=regions)
 
 
 @pytest.mark.parametrize(
@@ -214,8 +215,10 @@ def test_wrong_decision_and_unavailable_competitor_rejected():
 )
 def test_paired_alignment_stage_and_source_invariants(change):
     q = generated()
+    rows = change(cohort(q))
+    truth = [synthetic_label(q)]
     with pytest.raises(ValueError):
-        evaluate_mask_study([q], change(cohort(q)), [synthetic_label(q)])
+        evaluate_mask_study([q], rows, truth)
 
 
 def test_truth_support_denominator_cannot_change_with_stage():
@@ -225,8 +228,9 @@ def test_truth_support_denominator_cannot_change_with_stage():
     rows[0] = updated(
         base, regions=(updated(base.regions[0], truth_supported=5), *base.regions[1:])
     )
+    truth = [synthetic_label(q)]
     with pytest.raises(ValueError, match="denominator"):
-        evaluate_mask_study([q], rows, [synthetic_label(q)])
+        evaluate_mask_study([q], rows, truth)
 
 
 def test_ineligible_refinement_cannot_run_and_eligible_cannot_skip():
@@ -236,13 +240,15 @@ def test_ineligible_refinement_cannot_run_and_eligible_cannot_skip():
         for method in ("baseline", "cheap", "refined", "selective", "oracle")
     ]
     rows[2] = updated(rows[2], refined_invoked=True)
+    truth = [synthetic_label(q, "absent")]
     with pytest.raises(ValueError, match="work limit"):
-        evaluate_mask_study([q], rows, [synthetic_label(q, "absent")])
+        evaluate_mask_study([q], rows, truth)
     q = generated()
     rows = cohort(q)
     rows[2] = updated(rows[1], method="refined")
+    truth = [synthetic_label(q)]
     with pytest.raises(ValueError, match="every eligible"):
-        evaluate_mask_study([q], rows, [synthetic_label(q)])
+        evaluate_mask_study([q], rows, truth)
 
 
 def test_no_work_must_reproduce_cheap_stage_exactly():
@@ -252,8 +258,9 @@ def test_no_work_must_reproduce_cheap_stage_exactly():
         for method in ("baseline", "cheap", "refined", "selective", "oracle")
     ]
     rows[2] = updated(rows[2], elapsed_ms=0)
+    truth = [synthetic_label(q, "absent")]
     with pytest.raises(ValueError, match="chosen stage"):
-        evaluate_mask_study([q], rows, [synthetic_label(q, "absent")])
+        evaluate_mask_study([q], rows, truth)
 
 
 def test_invalid_manifest_and_label_provenance():
@@ -271,18 +278,21 @@ def test_invalid_manifest_and_label_provenance():
         with pytest.raises(ValueError):
             evaluate_mask_study(queries, rows, labels)
     physical = manifest()
+    physical_rows = cohort(physical)
     with pytest.raises(ValueError, match="synthetic truth"):
-        evaluate_mask_study([physical], cohort(physical), [truth])
+        evaluate_mask_study([physical], physical_rows, [truth])
     physical = manifest(annotation_provenance="automatic")
+    physical_rows = cohort(physical) + [cohort(q)[4]]
     with pytest.raises(ValueError, match="only valid"):
-        evaluate_mask_study([physical], cohort(physical) + [cohort(q)[4]])
+        evaluate_mask_study([physical], physical_rows)
 
 
 def test_missing_region_and_quality_validation():
     q = generated(candidates=(TARGET, updated(OTHER, detector_roi=None)))
     rows = cohort(q)
+    truth = [synthetic_label(q)]
     with pytest.raises(ValueError, match="outside available"):
-        evaluate_mask_study([q], rows, [synthetic_label(q)])
+        evaluate_mask_study([q], rows, truth)
     q = generated()
     rows = cohort(q)
     rows[0] = updated(
@@ -292,8 +302,9 @@ def test_missing_region_and_quality_validation():
             *rows[0].regions[1:],
         ),
     )
+    truth = [synthetic_label(q)]
     with pytest.raises(ValueError, match="synthetic quality"):
-        evaluate_mask_study([q], rows, [synthetic_label(q)])
+        evaluate_mask_study([q], rows, truth)
     q = manifest()
     rows = cohort(q)
     rows[0] = updated(
@@ -326,8 +337,9 @@ def test_split_leakage_and_qualification_uses_selective_physical_only():
     assert report["qualification"]["passed"]
     assert report["qualification"]["selective_recovery_rate_present"] == 1
     leaked = updated(test[0], session_id="dev-s")
+    leaked_rows = cohort(dev) + cohort(leaked)
     with pytest.raises(ValueError, match="shared between splits"):
-        evaluate_mask_study([dev, leaked], cohort(dev) + cohort(leaked), truth[:2])
+        evaluate_mask_study([dev, leaked], leaked_rows, truth[:2])
     report = evaluate_mask_study([dev, *test], decisions, truth[:-1])
     assert not report["qualification"]["passed"]
 
@@ -380,5 +392,6 @@ def test_optional_denominator_cannot_hide_retained_feature_overcount():
             *base.regions[1:],
         ),
     )
+    truth = [synthetic_label(q)]
     with pytest.raises(ValueError, match="paired truth denominator"):
-        evaluate_mask_study([q], rows, [synthetic_label(q)])
+        evaluate_mask_study([q], rows, truth)

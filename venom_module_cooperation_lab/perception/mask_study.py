@@ -209,29 +209,59 @@ def _validate_stages(methods: dict[MaskMethod, MaskDecision]) -> None:
     expected = refined if expected_call else cheap
     elapsed = cheap.elapsed_ms + (refined.elapsed_ms if expected_call else 0)
     _same_stage(selective, expected, elapsed)
+    _validate_truth_support(methods)
+
+
+def _validate_truth_support(methods: dict[MaskMethod, MaskDecision]) -> None:
     # The independent truth-support denominator is a property of the same region.
+    regions = [region for decision in methods.values() for region in decision.regions]
     denominators: dict[str | None, int] = {}
-    for decision in methods.values():
-        for region in decision.regions:
-            count = region.truth_supported
-            if (
-                count is not None
-                and denominators.setdefault(region.candidate_id, count) != count
-            ):
-                raise ValueError(
-                    "truth-mask feature denominator differs between methods"
-                )
-    for decision in methods.values():
-        for region in decision.regions:
-            known = denominators.get(region.candidate_id)
-            if (
-                known is not None
-                and region.retained_true is not None
-                and region.retained_true > known
-            ):
-                raise ValueError(
-                    "retained support exceeds the paired truth denominator"
-                )
+    for region in regions:
+        count = region.truth_supported
+        if (
+            count is not None
+            and denominators.setdefault(region.candidate_id, count) != count
+        ):
+            raise ValueError("truth-mask feature denominator differs between methods")
+    for region in regions:
+        known = denominators.get(region.candidate_id)
+        if (
+            known is not None
+            and region.retained_true is not None
+            and region.retained_true > known
+        ):
+            raise ValueError("retained support exceeds the paired truth denominator")
+
+
+def _index_decisions(
+    index: dict[str, ForegroundQuery], decisions: list[MaskDecision]
+) -> dict[str, dict[MaskMethod, MaskDecision]]:
+    found: dict[str, dict[MaskMethod, MaskDecision]] = defaultdict(dict)
+    for decision in decisions:
+        if decision.query_id not in index:
+            raise ValueError("decision outside manifest")
+        decision.validate_query(index[decision.query_id])
+        methods = found[decision.query_id]
+        if decision.method in methods:
+            raise ValueError("duplicate method decision")
+        methods[decision.method] = decision
+    return found
+
+
+def _validate_truth(query: ForegroundQuery, label: ROILabel | None) -> None:
+    if query.data_kind == "synthetic" and (
+        label is None
+        or label.provenance != "synthetic"
+        or query.annotation_provenance != "synthetic"
+    ):
+        raise ValueError("synthetic controls need independently generated truth")
+    if query.data_kind == "physical" and (
+        query.annotation_provenance == "synthetic"
+        or (label is not None and label.provenance == "synthetic")
+    ):
+        raise ValueError("physical records cannot carry synthetic truth")
+    if label is not None:
+        label.validate_query(query)
 
 
 def _index_rows(
@@ -242,15 +272,7 @@ def _index_rows(
     index = {query.query_id: query for query in queries}
     if not queries or len(index) != len(queries):
         raise ValueError("empty manifest or duplicate query ID")
-    found: dict[str, dict[MaskMethod, MaskDecision]] = defaultdict(dict)
-    for decision in decisions:
-        if decision.query_id not in index:
-            raise ValueError("decision outside manifest")
-        decision.validate_query(index[decision.query_id])
-        methods = found[decision.query_id]
-        if decision.method in methods:
-            raise ValueError("duplicate method decision")
-        methods[decision.method] = decision
+    found = _index_decisions(index, decisions)
     labels_by_id = {label.query_id: label for label in labels or []}
     if len(labels_by_id) != len(labels or []) or labels_by_id.keys() - index.keys():
         raise ValueError("duplicate or out-of-manifest label")
@@ -261,19 +283,7 @@ def _index_rows(
         if methods.keys() != set(METHODS if synthetic else PRIMARY):
             raise ValueError("method coverage differs from the manifest cohort")
         label = labels_by_id.get(query.query_id)
-        if synthetic and (
-            label is None
-            or label.provenance != "synthetic"
-            or query.annotation_provenance != "synthetic"
-        ):
-            raise ValueError("synthetic controls need independently generated truth")
-        if not synthetic and (
-            query.annotation_provenance == "synthetic"
-            or (label is not None and label.provenance == "synthetic")
-        ):
-            raise ValueError("physical records cannot carry synthetic truth")
-        if label is not None:
-            label.validate_query(query)
+        _validate_truth(query, label)
         _validate_stages(methods)
         rows.append(_MaskRow(query, methods, label))
     _disjoint_splits([row.baseline for row in rows])
