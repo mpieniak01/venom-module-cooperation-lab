@@ -299,3 +299,74 @@ percentage points against the detector ROI method after subtracting losses, and
 make zero wrong or unjustified selections across all independent physical test
 labels. These are identity-study gates only. Optical timing, surface calibration
 and F1/W1 physical acceptance still require separate evidence before F2.
+
+## V11 bounded automatic region study
+
+The offline evaluator keeps the V10 ROI query and label contracts intact and
+adds a third method: detector (I4), automatic (I5 bounded region search), and
+manual (I4 with an independent oracle region). All three methods must supply
+exactly one decision for each query in the same manifest. A physical manual
+decision requires independent_manual annotations. A synthetic manual decision
+requires synthetic annotations. When no such annotation exists, include a
+manual reference_unavailable decision with no candidate ID. Automatic region
+proposals cannot serve as oracle regions. Synthetic annotations and synthetic
+truth are invalid for physical queries in V11.
+
+The automatic decision has the same version, query_id, candidate_id, status,
+and elapsed_ms fields as V10, with method set to automatic. Include exactly
+three additional fields:
+
+~~~json
+{"version":1,"query_id":"q1","method":"automatic","candidate_id":"c1","status":"supported","elapsed_ms":14.2,"planned_hypotheses":25,"attempted_hypotheses":25,"search_complete":true}
+~~~
+
+Detector and manual rows retain their V10 schema. Only automatic rows may
+include the additional fields. Hypotheses are counted before descriptor
+extraction. The number attempted cannot exceed the number planned or the hard
+limit of 100 per query and 25 per available detector-based candidate. The
+automatic method can only select a candidate in the original manifest with a
+detector ROI. A complete search covers the whole candidate cohort, with at
+most four candidates, at least as many attempted hypotheses as candidates, and
+all planned hypotheses attempted. The aggregate counts cannot independently
+prove that every candidate was evaluated; keep the per-candidate search evidence
+from the producer. A supported decision, ambiguous rejection,
+or insufficient-evidence rejection requires a complete nonempty search.
+Reference unavailability, missing candidates, unavailable hypotheses, a
+budget rejection or an unresolved competitor require an incomplete search
+and no selected candidate. Record missing reference and empty-candidate
+searches with zero planned and attempted hypotheses.
+
+Run the new evaluator independently of V10:
+
+~~~sh
+python -m venom_module_cooperation_lab.perception.bounded_roi \
+  --root /path/to/evidence --queries /path/to/evidence/queries.jsonl \
+  --decisions /path/to/evidence/decisions.jsonl
+~~~
+
+Optional --labels loads the V10 label schema. The same trusted path and split
+isolation rules apply. Standard output contains JSON, while invalid inputs
+return status 2. The report has independent physical scores, synthetic
+controls and unlabelled diagnostics for each split, session and ordered
+pair of sources. The diagnostics identify automatic region search provenance,
+count planned, attempted, complete and incomplete work by evidence status, and
+summarize the
+paired elapsed-time difference on records with both timings. Manual oracle
+availability is reported explicitly. Physical and synthetic scores include
+the same-cohort gains, losses and net gain versus detector for both I5 and
+manual I4, plus wrong and unjustified selections, visibility and denominators.
+Unlabelled records, including automatic labels, cannot supply correctness
+or false-selection estimates. Label visibility diagnostics preserve provenance
+and mark missing labels unknown.
+
+Physical qualification uses the V10 minimum sample counts and quality gates
+for automatic I5 versus detector I4. DEV and TEST physical truth must be
+independently labelled and the session, capture-origin and reference-instance
+IDs disjoint. TEST must contain at least 36 independently present queries
+across at least three sessions, at least 18 absent or ambiguous controls with
+both control types, at least 70%
+recovery, at least 15 percentage points net paired gain, and zero false
+selections. Independent oracle regions are optional for the automatic-method
+qualification because independent identity labels provide its outcome
+ground truth. No physical qualification can result from synthetic controls,
+unlabelled camera captures, or automatic annotations alone.

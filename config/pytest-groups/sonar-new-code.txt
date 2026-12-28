@@ -56,6 +56,7 @@ tests/test_operator_chat.py
 tests/test_path_budget.py
 tests/test_peer_review.py
 tests/test_perception.py
+tests/test_perception_bounded_roi.py
 tests/test_perception_paired.py
 tests/test_perception_paired_roi.py
 tests/test_pilot_quote.py
