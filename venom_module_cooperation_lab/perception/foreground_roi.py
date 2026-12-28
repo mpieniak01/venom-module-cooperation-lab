@@ -155,7 +155,11 @@ class ForegroundDecision(V1):
             not self.candidates
             or self.attempted_hypotheses == 0
             or self.attempted_hypotheses != self.planned_hypotheses
-            or any(item.status == "unavailable" for item in self.candidates)
+            or any(
+                item.status == "unavailable"
+                or item.foreground.attempted_hypotheses == 0
+                for item in self.candidates
+            )
         ):
             raise ValueError("complete foreground search omitted candidate work")
         if self.search_complete != (

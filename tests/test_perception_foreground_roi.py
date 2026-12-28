@@ -255,6 +255,29 @@ def test_foreground_selection_requires_unique_evaluated_support():
         foreground(q, candidates=(evidence[1], evidence[1]))
 
 
+def test_complete_search_requires_foreground_attempt_for_every_candidate():
+    q = manifest()
+    empty_channel = ChannelDiagnostic(
+        status="abstain", planned_hypotheses=0, attempted_hypotheses=0
+    )
+    competitor = candidate("other").model_copy(
+        update={"foreground": empty_channel, "background": empty_channel}
+    )
+    evidence = (candidate("target", supported=True), competitor)
+    accounting = {
+        "candidates": evidence,
+        "planned_hypotheses": 50,
+        "attempted_hypotheses": 50,
+    }
+    with pytest.raises(ValueError, match="omitted candidate work"):
+        foreground(q, "target", **accounting)
+    incomplete = foreground(
+        q, status="candidate_unavailable", search_complete=False, **accounting
+    )
+    assert incomplete.candidate_id is None
+    assert incomplete.attempted_hypotheses == 50
+
+
 def test_manifest_and_oracle_validation():
     q = manifest()
     baseline = triple(q)
