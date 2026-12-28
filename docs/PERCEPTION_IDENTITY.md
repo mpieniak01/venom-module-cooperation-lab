@@ -370,3 +370,67 @@ selections. Independent oracle regions are optional for the automatic-method
 qualification because independent identity labels provide its outcome
 ground truth. No physical qualification can result from synthetic controls,
 unlabelled camera captures, or automatic annotations alone.
+
+## V12 foreground and background control study
+
+The V12 evaluator retains the V11 detector (I4), automatic bounded region (I5)
+and manual I4 decision files. Add an I6 foreground file with exactly one
+record per query. All four decisions use the same frozen candidate IDs. The
+optional manifest field control_stratum is an experiment-assigned name
+(default standard) for reporting groups such as
+shared_background_different_object, shared_background_same_object,
+changed_background_same_object, flat_foreground and over_limit. The name
+does not assign ground truth. Only validated input labels determine correctness.
+
+Each I6 record includes the original decision fields, a producer reason,
+reference mask mode and source, bounded search accounting, and candidate
+diagnostics. Example for one candidate:
+
+~~~json
+{"version":1,"query_id":"q1","method":"foreground","candidate_id":"c1","status":"supported","elapsed_ms":20.1,"reason":"single_supported_candidate","planned_hypotheses":50,"attempted_hypotheses":50,"search_complete":true,"reference_mask_mode":"provided_mask","reference_mask_source":"estimated_grabcut","candidates":[{"candidate_id":"c1","status":"proposal_supported","reason":"single_supported_region","mask_mode":"provided_mask","mask_source":"estimated_grabcut","foreground":{"status":"proposal_supported","planned_hypotheses":25,"attempted_hypotheses":25},"background":{"status":"abstain","planned_hypotheses":25,"attempted_hypotheses":25}}]}
+~~~
+
+Mask modes are provided_mask, bbox_proxy and unavailable. Provided masks carry
+a source (semantic_segformer, estimated_grabcut, generator_oracle or
+independent_manual); the other modes use the corresponding source. Primary
+I6 rejects oracle sources. A bbox proxy may produce diagnostics, but a
+selected candidate requires a provided reference mask, a uniquely supported
+candidate with a provided mask, and foreground-channel support. Ambiguous or
+unavailable competitors block selection. Candidate and channel statuses are
+proposal_supported, ambiguous, abstain and unavailable. Each channel permits
+at most 25 attempts, with at most four candidates and 200 attempts per query
+across both channels. All attempted work must be represented by candidate
+channel counts. A complete search requires a nonempty, fully evaluated
+original detector cohort and attempted work equal to planned work.
+Incomplete searches cannot select a candidate. An optional nonnegative
+margin contains a producer-reported margin when available; the evaluator
+does not infer one from a decision or treat missing values as zero.
+
+To study supplied exact masks separately, pass --oracle with a second
+foreground file. It must cover the same queries and use the same row schema.
+Generator oracle masks require synthetic annotation provenance; independent
+manual masks require independent manual physical annotations. An unavailable
+oracle record contains no candidate mask diagnostics. Oracle metrics appear
+under foreground_oracle and cannot enter primary I6 qualification.
+
+~~~sh
+python -m venom_module_cooperation_lab.perception.foreground_roi \
+  --root /path/to/evidence --queries /path/to/evidence/queries.jsonl \
+  --decisions /path/to/evidence/decisions.jsonl \
+  --foreground /path/to/evidence/foreground_decisions.jsonl \
+  --labels /path/to/evidence/labels.jsonl \
+  --oracle /path/to/evidence/oracle_decisions.jsonl
+~~~
+
+Both --labels and --oracle are optional. The output separates independently
+labelled physical results, synthetic controls and unlabelled diagnostics in
+each split, session, source direction and control stratum. Alongside V11
+scores, paired comparisons against I4 and I5 report gained and lost
+positives, net gain and false selections added or removed. Cost diagnostics
+count foreground and background work separately, complete and incomplete
+searches, mask modes and sources, decision reasons, available margins and
+paired elapsed-time differences to I5. Physical qualification applies the
+existing V11 minimum evidence and accuracy gates to primary I6 against I4.
+Synthetic and oracle performance cannot qualify physical identity or F2.
+The evaluator requires metadata only. It does not load masks, feature
+vectors or camera images.
