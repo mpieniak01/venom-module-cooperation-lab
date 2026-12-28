@@ -504,3 +504,63 @@ remain null. The existing physical identity qualification gates compare
 selective against V12 baseline only, requiring independently labelled physical
 DEV/TEST, sufficient independent controls, recovery and improvement, and zero
 false selections. Neither synthetic controls nor oracle outcomes can qualify F2.
+
+## V14 independent bbox-prompted instance masks
+
+The V14 evaluator studies independent pretrained instance segmentation on the
+same detector cohort. It accepts V12 ForegroundQuery and ROILabel records with
+one PromptedDecision per query and method.
+
+- baseline — bounded V13 cheap instance estimator.
+- prompted — independently evaluated bbox-prompted model on each bounded query.
+- selective — baseline followed by the frozen corroboration/recovery policy.
+- oracle — exact generated mask, diagnostic only on synthetic queries.
+
+A bounded query has a reference detector ROI and one to four manifested
+candidates, each with a detector ROI. The producer separately enforces pixel
+limits and reports actual model work. The evaluator can check normalized
+metadata availability and cohort size only. Every manifested region is included
+once per method, including unavailable regions (null metrics). For an unbounded
+query the baseline, prompted and selective results are identical, including cost,
+with unavailable masks and no prompted invocation. The oracle also cannot
+produce masks outside the bounded cohort.
+
+For each bounded query the comparison requests the prompted stage. Selective
+requests it if baseline supports a candidate, or if baseline reports
+reference_unavailable or candidate_unavailable and the cohort has at most two
+candidates. All other results are retained unchanged. A baseline support is
+retained only when both stages support the same candidate. Conflicting supported
+IDs cause ambiguous abstention; any prompted abstention after baseline support
+causes insufficient_evidence. After baseline abstention that triggers the
+prompted stage, the selective decision is the prompted result. Where invoked,
+selective uses the prompted regions and pays both stage costs.
+
+Example independent model decision on generated data:
+
+~~~json
+{"version":1,"query_id":"q1","method":"prompted","candidate_id":"c1","status":"supported","elapsed_ms":125.0,"prompted_invoked":true,"regions":[{"candidate_id":null,"mask_source":"instance_prompted","iou":0.8,"retained_true":20,"retained_false":2,"truth_supported":25},{"candidate_id":"c1","mask_source":"instance_prompted","iou":0.9,"retained_true":24,"retained_false":1,"truth_supported":26}]}
+~~~
+
+Allowed sources are instance_cheap, instance_prompted, generator_oracle and
+unavailable. The estimator identities and actual model calls belong to separate
+producer diagnostics. prompted_invoked records a stage request, including a
+request that cannot perform inference. It is not a measured model call count.
+The evaluator validates the complete compared cohort and policy outcomes with
+no oracle input to decision reconstruction. It checks matching synthetic
+truth-support denominators and zero-adjusted IoU, without loading masks or frames.
+
+~~~
+python -m venom_module_cooperation_lab.perception.prompted_study \
+  --root /path/to/evidence --queries /path/to/evidence/roi_queries.jsonl \
+  --decisions /path/to/evidence/mask_decisions.jsonl \
+  --labels /path/to/evidence/roi_labels.jsonl
+~~~
+
+For unlabelled physical evidence omit --labels. The report retains V13's
+conditional and cohort-adjusted quality metrics, paired identity outcomes and
+elapsed-cost summaries. prompted_invocation_comparison reports per-split stage
+requests saved by the selective policy and the reduction relative to the
+always-prompted comparison. Its physical qualification uses the unchanged
+independent-label, recovery, paired improvement and zero false selection gates,
+with the V13 cheap baseline as comparator. Synthetic labels and model-generated
+physical annotations do not contribute to physical qualification.

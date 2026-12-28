@@ -3,12 +3,14 @@
 import argparse
 import json
 import sys
+from abc import ABC, abstractmethod
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import isclose
 from pathlib import Path
 from statistics import mean
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -33,16 +35,16 @@ Count = Annotated[int, Field(ge=0)]
 Fraction = Annotated[float, Field(ge=0, le=1)]
 
 
-class MaskRegion(Record):
+class _Region(Record):
     candidate_id: Id | None
-    mask_source: MaskSource
+    mask_source: str
     iou: Fraction | None
     retained_true: Count | None
     retained_false: Count | None
     truth_supported: Count | None = None
 
     @model_validator(mode="after")
-    def check_metrics(self) -> "MaskRegion":
+    def check_metrics(self) -> Self:
         measured = (self.iou, self.retained_true, self.retained_false)
         if self.mask_source == "unavailable" and (
             any(value is not None for value in measured)
@@ -69,14 +71,27 @@ class MaskRegion(Record):
         return self
 
 
-class MaskDecision(V1):
+class MaskRegion(_Region):
+    mask_source: MaskSource
+
+
+def bounded_cohort(query: ForegroundQuery) -> bool:
+    return (
+        query.reference_detector_roi is not None
+        and 1
+        <= len(query.available_candidates("detector"))
+        == len(query.candidates)
+        <= MAX_CANDIDATES
+    )
+
+
+class _Decision(V1, ABC):
     query_id: Id
-    method: MaskMethod
+    method: str
     candidate_id: Id | None
     status: EvidenceStatus
     elapsed_ms: NonNegative
-    refined_invoked: bool
-    regions: tuple[MaskRegion, ...]
+    regions: tuple[_Region, ...]
 
     def as_baseline(self) -> ROIDecision:
         return ROIDecision(
@@ -89,41 +104,35 @@ class MaskDecision(V1):
         )
 
     @model_validator(mode="after")
-    def check_selection(self) -> "MaskDecision":
+    def check_selection(self) -> Self:
         self.as_baseline()
-        if self.refined_invoked and self.method not in {"refined", "selective"}:
-            raise ValueError("refinement can only run in the refinement methods")
         if self.status == "supported" and any(
             region.mask_source == "unavailable" for region in self.regions
         ):
             raise ValueError("selection needs masks for all competing detector regions")
         return self
 
-    def validate_query(self, query: ForegroundQuery) -> None:
+    def _validate_cohort(self, query: ForegroundQuery) -> set[str]:
         self.as_baseline().validate_query(query)
         available = query.available_candidates("detector")
         expected = {None, *(item.candidate_id for item in query.candidates)}
         ids = {region.candidate_id for region in self.regions}
         if len(ids) != len(self.regions) or ids != expected:
             raise ValueError("mask coverage differs from the frozen detector cohort")
-        bounded = (
-            query.reference_detector_roi is not None
-            and 1 <= len(available) == len(query.candidates) <= MAX_CANDIDATES
-        )
-        if (self.refined_invoked or self.status == "supported") and not bounded:
-            raise ValueError("refinement or selection outside the detector work limit")
-        if self.method == "refined" and self.refined_invoked != bounded:
-            raise ValueError("comparison refinement must cover every eligible cohort")
-        if self.method == "oracle" and query.data_kind != "synthetic":
-            raise ValueError("this oracle is only valid for generated controls")
-        for region in self.regions:
-            self._validate_region(query, region, available)
+        return available
 
+    def _validate_regions(
+        self, query: ForegroundQuery, available: set[str], expected_source: str
+    ) -> None:
+        for region in self.regions:
+            self._validate_region(query, region, available, expected_source)
+
+    @staticmethod
     def _validate_region(
-        self,
         query: ForegroundQuery,
-        region: MaskRegion,
+        region: _Region,
         available: set[str],
+        expected_source: str,
     ) -> None:
         if region.mask_source == "unavailable":
             return
@@ -133,17 +142,7 @@ class MaskDecision(V1):
             else region.candidate_id not in available
         ):
             raise ValueError("mask outside available detector regions")
-        if self.method == "baseline":
-            expected = (
-                "estimated_grabcut"
-                if query.data_kind == "synthetic"
-                else "semantic_segformer"
-            )
-        elif self.method == "oracle":
-            expected = "generator_oracle"
-        else:
-            expected = "instance_refined" if self.refined_invoked else "instance_cheap"
-        if region.mask_source != expected:
+        if region.mask_source != expected_source:
             raise ValueError("mask source differs from the method and invoked stage")
         if query.data_kind == "synthetic" and region.iou is None:
             raise ValueError(
@@ -152,11 +151,48 @@ class MaskDecision(V1):
         if query.data_kind == "physical" and region.iou is not None:
             raise ValueError("physical mask truth unavailable for this study")
 
+    @abstractmethod
+    def validate_query(self, query: ForegroundQuery) -> None: ...
+
+
+class MaskDecision(_Decision):
+    method: MaskMethod
+    refined_invoked: bool
+    regions: tuple[MaskRegion, ...]
+
+    @model_validator(mode="after")
+    def check_refinement(self) -> Self:
+        if self.refined_invoked and self.method not in {"refined", "selective"}:
+            raise ValueError("refinement can only run in the refinement methods")
+        return self
+
+    def validate_query(self, query: ForegroundQuery) -> None:
+        available = self._validate_cohort(query)
+        bounded = bounded_cohort(query)
+        if (self.refined_invoked or self.status == "supported") and not bounded:
+            raise ValueError("refinement or selection outside the detector work limit")
+        if self.method == "refined" and self.refined_invoked != bounded:
+            raise ValueError("comparison refinement must cover every eligible cohort")
+        if self.method == "oracle" and query.data_kind != "synthetic":
+            raise ValueError("this oracle is only valid for generated controls")
+        self._validate_regions(query, available, self._expected_source(query))
+
+    def _expected_source(self, query: ForegroundQuery) -> MaskSource:
+        if self.method == "baseline":
+            return (
+                "estimated_grabcut"
+                if query.data_kind == "synthetic"
+                else "semantic_segformer"
+            )
+        if self.method == "oracle":
+            return "generator_oracle"
+        return "instance_refined" if self.refined_invoked else "instance_cheap"
+
 
 @dataclass(frozen=True)
-class _MaskRow:
+class _StudyRow[DecisionT: _Decision]:
     query: ForegroundQuery
-    decisions: dict[MaskMethod, MaskDecision]
+    decisions: dict[str, DecisionT]
     label: ROILabel | None
 
     @property
@@ -182,7 +218,7 @@ class _MaskRow:
         )
 
 
-def _same_stage(actual: MaskDecision, expected: MaskDecision, elapsed: float) -> None:
+def _same_stage(actual: _Decision, expected: _Decision, elapsed: float) -> None:
     if (
         actual.status != expected.status
         or actual.candidate_id != expected.candidate_id
@@ -195,7 +231,7 @@ def _same_stage(actual: MaskDecision, expected: MaskDecision, elapsed: float) ->
         )
 
 
-def _validate_stages(methods: dict[MaskMethod, MaskDecision]) -> None:
+def _validate_stages(methods: dict[str, MaskDecision]) -> None:
     cheap, refined, selective = (
         methods["cheap"],
         methods["refined"],
@@ -209,12 +245,12 @@ def _validate_stages(methods: dict[MaskMethod, MaskDecision]) -> None:
     expected = refined if expected_call else cheap
     elapsed = cheap.elapsed_ms + (refined.elapsed_ms if expected_call else 0)
     _same_stage(selective, expected, elapsed)
-    _validate_truth_support(methods)
+    _validate_truth_support(methods.values())
 
 
-def _validate_truth_support(methods: dict[MaskMethod, MaskDecision]) -> None:
+def _validate_truth_support(decisions: Iterable[_Decision]) -> None:
     # The independent truth-support denominator is a property of the same region.
-    regions = [region for decision in methods.values() for region in decision.regions]
+    regions = [region for decision in decisions for region in decision.regions]
     denominators: dict[str | None, int] = {}
     for region in regions:
         count = region.truth_supported
@@ -233,10 +269,10 @@ def _validate_truth_support(methods: dict[MaskMethod, MaskDecision]) -> None:
             raise ValueError("retained support exceeds the paired truth denominator")
 
 
-def _index_decisions(
-    index: dict[str, ForegroundQuery], decisions: list[MaskDecision]
-) -> dict[str, dict[MaskMethod, MaskDecision]]:
-    found: dict[str, dict[MaskMethod, MaskDecision]] = defaultdict(dict)
+def _index_decisions[DecisionT: _Decision](
+    index: dict[str, ForegroundQuery], decisions: list[DecisionT]
+) -> dict[str, dict[str, DecisionT]]:
+    found: dict[str, dict[str, DecisionT]] = defaultdict(dict)
     for decision in decisions:
         if decision.query_id not in index:
             raise ValueError("decision outside manifest")
@@ -264,11 +300,15 @@ def _validate_truth(query: ForegroundQuery, label: ROILabel | None) -> None:
         label.validate_query(query)
 
 
-def _index_rows(
+def _index_study_rows[DecisionT: _Decision](
     queries: list[ForegroundQuery],
-    decisions: list[MaskDecision],
+    decisions: list[DecisionT],
     labels: list[ROILabel] | None,
-) -> list[_MaskRow]:
+    *,
+    methods_in_study: tuple[str, ...],
+    primary: tuple[str, ...],
+    validate_stages: Callable[[dict[str, DecisionT]], None],
+) -> list[_StudyRow[DecisionT]]:
     index = {query.query_id: query for query in queries}
     if not queries or len(index) != len(queries):
         raise ValueError("empty manifest or duplicate query ID")
@@ -280,18 +320,18 @@ def _index_rows(
     for query in queries:
         methods = found[query.query_id]
         synthetic = query.data_kind == "synthetic"
-        if methods.keys() != set(METHODS if synthetic else PRIMARY):
+        if methods.keys() != set(methods_in_study if synthetic else primary):
             raise ValueError("method coverage differs from the manifest cohort")
         label = labels_by_id.get(query.query_id)
         _validate_truth(query, label)
-        _validate_stages(methods)
-        rows.append(_MaskRow(query, methods, label))
+        validate_stages(methods)
+        rows.append(_StudyRow(query, methods, label))
     _disjoint_splits([row.baseline for row in rows])
     return rows
 
 
-def _synthetic_coverage(
-    rows: list[_MaskRow], method: MaskMethod, ious: list[float]
+def _synthetic_coverage[DecisionT: _Decision](
+    rows: list[_StudyRow[DecisionT]], method: str, ious: list[float]
 ) -> dict[str, object]:
     synthetic = [row for row in rows if row.query.data_kind == "synthetic"]
     region_count = sum(
@@ -326,7 +366,9 @@ def _synthetic_coverage(
     }
 
 
-def _quality_summary(rows: list[_MaskRow], method: MaskMethod) -> dict[str, object]:
+def _quality_summary[DecisionT: _Decision](
+    rows: list[_StudyRow[DecisionT]], method: str
+) -> dict[str, object]:
     regions = [item for row in rows for item in row.decisions[method].regions]
     values = [item.iou for item in regions if item.iou is not None]
     true = sum(item.retained_true or 0 for item in regions)
@@ -352,7 +394,9 @@ def _quality_summary(rows: list[_MaskRow], method: MaskMethod) -> dict[str, obje
     }
 
 
-def _outcomes(rows: list[_MaskRow], method: MaskMethod) -> dict[str, object] | None:
+def _outcomes[DecisionT: _Decision](
+    rows: list[_StudyRow[DecisionT]], method: str
+) -> dict[str, object] | None:
     if not rows:
         return None
     labels = [row.label for row in rows if row.label is not None]
@@ -391,20 +435,25 @@ def _outcomes(rows: list[_MaskRow], method: MaskMethod) -> dict[str, object] | N
     }
 
 
-def _summary(rows: list[_MaskRow]) -> dict[str, object]:
+def _study_summary[DecisionT: _Decision](
+    rows: list[_StudyRow[DecisionT]],
+    methods: tuple[str, ...],
+    stage: str,
+    invoked: Callable[[DecisionT], bool],
+) -> dict[str, object]:
     results = {}
-    for method in METHODS:
+    for method in methods:
         cohort = [row for row in rows if method in row.decisions]
         if not cohort:
             continue
         decisions = [row.decisions[method] for row in cohort]
-        invocations = sum(item.refined_invoked for item in decisions)
+        invocations = sum(invoked(item) for item in decisions)
         results[method] = {
             "queries": len(cohort),
             "status_counts": dict(Counter(item.status for item in decisions)),
             "selections": sum(item.candidate_id is not None for item in decisions),
-            "refined_invocations": invocations,
-            "refined_invocation_rate": _rate(invocations, len(cohort)),
+            f"{stage}_invocations": invocations,
+            f"{stage}_invocation_rate": _rate(invocations, len(cohort)),
             "elapsed_ms": _elapsed_summary([item.elapsed_ms for item in decisions]),
             "paired_delta_elapsed_ms_to_baseline": _elapsed_summary(
                 [
@@ -413,10 +462,9 @@ def _summary(rows: list[_MaskRow]) -> dict[str, object]:
                     for row in cohort
                 ]
             ),
-            "paired_delta_elapsed_ms_to_refined": _elapsed_summary(
+            f"paired_delta_elapsed_ms_to_{stage}": _elapsed_summary(
                 [
-                    row.decisions[method].elapsed_ms
-                    - row.decisions["refined"].elapsed_ms
+                    row.decisions[method].elapsed_ms - row.decisions[stage].elapsed_ms
                     for row in cohort
                 ]
             ),
@@ -435,7 +483,9 @@ def _summary(rows: list[_MaskRow]) -> dict[str, object]:
     }
 
 
-def _qualification(rows: list[_MaskRow]) -> dict[str, object]:
+def _qualification[DecisionT: _Decision](
+    rows: list[_StudyRow[DecisionT]],
+) -> dict[str, object]:
     result = _paired_qualification(
         [row for row in rows if row.query.split == "dev"],
         [row for row in rows if row.query.split == "test"],
@@ -453,25 +503,44 @@ def evaluate_mask_study(
     labels: list[ROILabel] | None = None,
 ) -> dict[str, object]:
     """Evaluate aligned stage decisions without consulting mask or image payloads."""
-    rows = _index_rows(queries, decisions, labels)
-    splits: dict[str, list[_MaskRow]] = defaultdict(list)
+    rows = _index_study_rows(
+        queries,
+        decisions,
+        labels,
+        methods_in_study=METHODS,
+        primary=PRIMARY,
+        validate_stages=_validate_stages,
+    )
+    return _study_report(
+        rows, METHODS, "refined", lambda decision: decision.refined_invoked
+    )
+
+
+def _study_report[DecisionT: _Decision](
+    rows: list[_StudyRow[DecisionT]],
+    methods: tuple[str, ...],
+    stage: str,
+    invoked: Callable[[DecisionT], bool],
+) -> dict[str, object]:
+    splits: dict[str, list[_StudyRow[DecisionT]]] = defaultdict(list)
     for row in rows:
         splits[row.query.split].append(row)
     summaries = {}
     for split, group in sorted(splits.items()):
-        strata: dict[str, list[_MaskRow]] = defaultdict(list)
+        strata: dict[str, list[_StudyRow[DecisionT]]] = defaultdict(list)
         for row in group:
             strata[row.query.control_stratum].append(row)
         summaries[split] = {
-            **_summary(group),
+            **_study_summary(group, methods, stage, invoked),
             "control_strata": {
-                key: _summary(items) for key, items in sorted(strata.items())
+                key: _study_summary(items, methods, stage, invoked)
+                for key, items in sorted(strata.items())
             },
         }
     return {
         "version": 1,
         "methods": [
-            method for method in METHODS if any(method in row.decisions for row in rows)
+            method for method in methods if any(method in row.decisions for row in rows)
         ],
         "physical_identity_truth_available": any(row.physical_truth for row in rows),
         "splits": summaries,
@@ -479,8 +548,18 @@ def evaluate_mask_study(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def _study_cli[DecisionT: _Decision](
+    argv: list[str] | None,
+    *,
+    description: str | None,
+    study: str,
+    model: type[DecisionT],
+    evaluate: Callable[
+        [list[ForegroundQuery], list[DecisionT], list[ROILabel] | None],
+        dict[str, object],
+    ],
+) -> int:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
         "--root", type=Path, help="Additional trusted evidence directory"
     )
@@ -490,14 +569,24 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         queries = _load(args.queries, ForegroundQuery, args.root)
-        decisions = _load(args.decisions, MaskDecision, args.root)
+        decisions = _load(args.decisions, model, args.root)
         labels = _load(args.labels, ROILabel, args.root) if args.labels else None
-        report = evaluate_mask_study(queries, decisions, labels)
+        report = evaluate(queries, decisions, labels)
     except (OSError, ValueError):
-        print("Invalid mask study inputs.", file=sys.stderr)
+        print(f"Invalid {study} study inputs.", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _study_cli(
+        argv,
+        description=__doc__,
+        study="mask",
+        model=MaskDecision,
+        evaluate=evaluate_mask_study,
+    )
 
 
 if __name__ == "__main__":
