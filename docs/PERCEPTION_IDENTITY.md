@@ -616,3 +616,51 @@ and false local selections it suppresses. Unlabelled or automatically
 labelled physical records produce observability and timing only. Neither
 synthetic outcomes nor unlabelled physical evidence establishes physical
 identity qualification.
+
+## V16 bounded mask recovery and adaptive context veto
+
+The V16 recovery study retains the V15 query manifest and labels. It evaluates
+four method decisions per synthetic query and three per physical query.
+
+- baseline — V15 local decision with original masks.
+- recovered — the same local matcher after bounded mask recovery.
+- adaptive — the recovered proposal with selective context evaluation.
+- oracle — exact generated masks and selective context, synthetic only.
+
+Each decision carries the V15 query and status fields plus integer
+recovery_attempts and mask_recovered counts and a boolean context_evaluated
+flag.
+
+~~~json
+{"version":1,"query_id":"q1","method":"adaptive","candidate_id":null,"status":"insufficient_evidence","elapsed_ms":125.0,"recovery_attempts":2,"mask_recovered":1,"context_evaluated":true}
+~~~
+
+Recovery runs only on complete detector cohorts (one reference and one to
+four candidates). At most one recovery attempt per detector region is
+counted, with a maximum of five per query. Recovered mask counts cannot
+exceed the attempts. Baseline and oracle have zero recovery attempts and
+recovered masks. The recovered and adaptive rows must agree on mask counts.
+Baseline and recovered have context_evaluated=false. Adaptive evaluates
+context exactly when recovered selects a candidate and may retain that
+candidate or abstain. A supported oracle also requires context evaluation.
+An oracle abstention may represent a veto or unavailable local evidence.
+
+~~~sh
+python -m venom_module_cooperation_lab.perception.recovery_study \
+  --root /path/to/evidence --queries /path/to/evidence/roi_queries.jsonl \
+  --decisions /path/to/evidence/recovery_decisions.jsonl \
+  --labels /path/to/evidence/roi_labels.jsonl \
+  --output /path/to/evidence/recovery_report.json
+~~~
+
+As in V15, output without --output goes to stdout, and an explicit path
+creates a new file under the trusted evidence root or working directory.
+Per split, control stratum and method, the report adds recovery attempt,
+recovered mask, recovery query and context evaluation counts, together
+with the recovered mask fraction of attempts. Timings and identity gains
+are paired against the V15 local baseline. The context-veto comparison
+measures retained and suppressed recovered selections, paired elapsed
+time relative to recovered, and correct and false selections suppressed
+when independently labelled. Unlabelled physical evidence and automatic
+annotations yield observability and timings. Synthetic controls retain
+their separate generated truth and do not establish physical identity.

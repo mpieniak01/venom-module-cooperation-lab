@@ -24,9 +24,9 @@ PRIMARY: tuple[Method, ...] = ("baseline", "local", "contrastive")
 METHODS: tuple[Method, ...] = (*PRIMARY, "oracle")
 
 
-class ContrastiveDecision(V1):
+class _EvidenceDecision(V1):
     query_id: Id
-    method: Method
+    method: str
     candidate_id: Id | None
     status: EvidenceStatus
     elapsed_ms: NonNegative
@@ -54,14 +54,18 @@ class ContrastiveDecision(V1):
             raise ValueError("selection outside the bounded detector cohort")
 
 
+class ContrastiveDecision(_EvidenceDecision):
+    method: Method
+
+
 def _validate_veto(methods: dict[str, ContrastiveDecision]) -> None:
     selected = methods["contrastive"].candidate_id
     if selected is not None and selected != methods["local"].candidate_id:
         raise ValueError("context veto cannot promote or change a local selection")
 
 
-def _method_summary(
-    rows: list[_StudyRow[ContrastiveDecision]], method: Method
+def _method_summary[DecisionT: _EvidenceDecision](
+    rows: list[_StudyRow[DecisionT]], method: str
 ) -> dict[str, object]:
     decisions = [row.decisions[method] for row in rows]
     counts = Counter(item.status for item in decisions)
@@ -84,17 +88,17 @@ def _method_summary(
     }
 
 
-def _veto_outcomes(
-    rows: list[_StudyRow[ContrastiveDecision]],
+def _veto_outcomes[DecisionT: _EvidenceDecision](
+    rows: list[_StudyRow[DecisionT]], before: str, after: str
 ) -> dict[str, object] | None:
     if not rows:
         return None
     outcomes = Counter(
-        _outcome(row.decisions["local"].as_baseline(), row.label)
+        _outcome(row.decisions[before].as_baseline(), row.label)
         for row in rows
         if row.label is not None
-        and row.decisions["local"].candidate_id is not None
-        and row.decisions["contrastive"].candidate_id is None
+        and row.decisions[before].candidate_id is not None
+        and row.decisions[after].candidate_id is None
     )
     return {
         "labelled_queries": len(rows),
@@ -103,28 +107,30 @@ def _veto_outcomes(
     }
 
 
-def _veto_summary(rows: list[_StudyRow[ContrastiveDecision]]) -> dict[str, object]:
-    local = [row.decisions["local"] for row in rows]
-    contrastive = [row.decisions["contrastive"] for row in rows]
-    pairs = list(zip(local, contrastive, strict=True))
+def _veto_summary[DecisionT: _EvidenceDecision](
+    rows: list[_StudyRow[DecisionT]], before: str, after: str
+) -> dict[str, object]:
+    pairs = [(row.decisions[before], row.decisions[after]) for row in rows]
     vetoed = sum(
         first.candidate_id is not None and second.candidate_id is None
         for first, second in pairs
     )
-    supported = sum(item.candidate_id is not None for item in local)
+    supported = sum(first.candidate_id is not None for first, _ in pairs)
     return {
-        "local_selections": supported,
+        f"{before}_selections": supported,
         "retained_selections": supported - vetoed,
         "vetoed_selections": vetoed,
-        "veto_rate_local_selections": _rate(vetoed, supported),
+        f"veto_rate_{before}_selections": _rate(vetoed, supported),
         "changed_status": sum(first.status != second.status for first, second in pairs),
-        "paired_delta_elapsed_ms_to_local": _elapsed_summary(
+        f"paired_delta_elapsed_ms_to_{before}": _elapsed_summary(
             [second.elapsed_ms - first.elapsed_ms for first, second in pairs]
         ),
         "synthetic": _veto_outcomes(
-            [row for row in rows if row.query.data_kind == "synthetic"]
+            [row for row in rows if row.query.data_kind == "synthetic"], before, after
         ),
-        "physical": _veto_outcomes([row for row in rows if row.physical_truth]),
+        "physical": _veto_outcomes(
+            [row for row in rows if row.physical_truth], before, after
+        ),
     }
 
 
@@ -138,7 +144,7 @@ def _summary(rows: list[_StudyRow[ContrastiveDecision]]) -> dict[str, object]:
         "queries": len(rows),
         "physical_identity_truth_available": any(row.physical_truth for row in rows),
         "methods": methods,
-        "context_veto_comparison": _veto_summary(rows),
+        "context_veto_comparison": _veto_summary(rows, "local", "contrastive"),
     }
 
 
