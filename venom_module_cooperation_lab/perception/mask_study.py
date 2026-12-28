@@ -14,6 +14,7 @@ from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import Field, model_validator
 
+from ..language.research_cli import write_new_report
 from . import V1, Id, NonNegative, Record
 from .bounded_roi import _qualification as _paired_qualification
 from .foreground_roi import MAX_CANDIDATES, ForegroundQuery
@@ -588,7 +589,7 @@ def _study_cli[DecisionT: V1](
     parser.add_argument("--queries", required=True, type=Path)
     parser.add_argument("--decisions", required=True, type=Path)
     parser.add_argument("--labels", type=Path)
-    parser.add_argument("--output", type=Path, help="Write the report to this file")
+    parser.add_argument("--output", type=Path, help="Create a new report file")
     args = parser.parse_args(argv)
     try:
         queries = _load(args.queries, ForegroundQuery, args.root)
@@ -596,13 +597,20 @@ def _study_cli[DecisionT: V1](
         labels = _load(args.labels, ROILabel, args.root) if args.labels else None
         report = evaluate(queries, decisions, labels)
         rendered = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
-        if args.output:
-            args.output.write_text(rendered, encoding="utf-8")
-        else:
-            print(rendered, end="")
     except (OSError, ValueError):
         print(f"Invalid {study} study inputs.", file=sys.stderr)
         return 2
+    if args.output:
+        try:
+            write_new_report(args.output, rendered, args.root)
+        except (OSError, ValueError):
+            print(
+                f"Cannot write {study} study report to {str(args.output)!r}.",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        print(rendered, end="")
     return 0
 
 

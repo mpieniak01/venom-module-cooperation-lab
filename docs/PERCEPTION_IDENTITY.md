@@ -603,7 +603,9 @@ python -m venom_module_cooperation_lab.perception.contrastive_study \
 ~~~
 
 Omit --labels for unlabelled physical evidence and --output to write the
-report to stdout. Per split and control stratum, the report provides
+report to stdout. An explicit output creates a new file beneath the working
+directory or trusted evidence root, preserving existing artifacts. Per split
+and control stratum, the report provides
 selections, abstentions, all evidence statuses, p50/p95 costs and paired
 cost differences. The context-veto comparison counts retained and vetoed
 local selections, changed statuses and paired costs relative to the local

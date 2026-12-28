@@ -146,8 +146,9 @@ def test_physical_observability_excludes_unlabelled_and_automatic_truth():
 )
 def test_decision_schema_rejects_invalid_values(updates, error):
     q = generated()
+    record = decision(q, "local", "target")
     with pytest.raises(ValueError, match=error):
-        updated(decision(q, "local", "target"), **updates)
+        updated(record, **updates)
 
 
 @pytest.mark.parametrize(
@@ -180,28 +181,26 @@ def test_decision_schema_rejects_invalid_values(updates, error):
 def test_pairs_reject_incomplete_or_inconsistent_methods(mutate, error):
     q = generated()
     good = cohort(q, local="target", contrastive="target")
+    rows = mutate(good)
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match=error):
-        evaluate_contrastive_study([q], mutate(good), [synthetic_label(q)])
+        evaluate_contrastive_study([q], rows, labels)
 
 
 def test_control_status_and_full_cohort_bounds():
     q = generated()
     other_regions = tuple(updated(OTHER, candidate_id=f"r{i}") for i in range(4))
     incomplete = updated(q, candidates=(TARGET, *other_regions))
+    rows = cohort(incomplete, local="target")
+    labels = [synthetic_label(incomplete)]
     with pytest.raises(ValueError, match="bounded detector cohort"):
-        evaluate_contrastive_study(
-            [incomplete],
-            cohort(incomplete, local="target"),
-            [synthetic_label(incomplete)],
-        )
+        evaluate_contrastive_study([incomplete], rows, labels)
     manual_only = updated(OTHER, detector_roi=None)
     incomplete = updated(q, candidates=(TARGET, manual_only))
+    rows = cohort(incomplete, baseline="target")
+    labels = [synthetic_label(incomplete)]
     with pytest.raises(ValueError, match="bounded detector cohort"):
-        evaluate_contrastive_study(
-            [incomplete],
-            cohort(incomplete, baseline="target"),
-            [synthetic_label(incomplete)],
-        )
+        evaluate_contrastive_study([incomplete], rows, labels)
     # Explicit abstentions keep the full cohort in the result.
     empty = updated(q, candidates=())
     report = evaluate_contrastive_study(
@@ -215,10 +214,10 @@ def test_control_status_and_full_cohort_bounds():
         ]
         == 1
     )
+    invalid_rows = cohort(empty)
+    labels = [synthetic_label(empty, "absent")]
     with pytest.raises(ValueError, match="missing status"):
-        evaluate_contrastive_study(
-            [empty], cohort(empty), [synthetic_label(empty, "absent")]
-        )
+        evaluate_contrastive_study([empty], invalid_rows, labels)
 
 
 def test_frozen_query_and_label_provenance():
@@ -236,15 +235,16 @@ def test_frozen_query_and_label_provenance():
         with pytest.raises(ValueError):
             evaluate_contrastive_study(queries, rows, labels)
     physical = manifest()
+    physical_rows = cohort(physical)
     with pytest.raises(ValueError, match="only valid for generated"):
-        evaluate_contrastive_study([physical], [*cohort(physical), rows[-1]])
+        evaluate_contrastive_study([physical], [*physical_rows, rows[-1]])
     with pytest.raises(ValueError, match="synthetic truth"):
-        evaluate_contrastive_study([physical], cohort(physical), [truth])
+        evaluate_contrastive_study([physical], physical_rows, [truth])
     dev = generated("dev", split="dev", session_id=q.session_id)
+    split_rows = rows + cohort(dev)
+    split_labels = [truth, synthetic_label(dev)]
     with pytest.raises(ValueError, match="shared between splits"):
-        evaluate_contrastive_study(
-            [q, dev], rows + cohort(dev), [truth, synthetic_label(dev)]
-        )
+        evaluate_contrastive_study([q, dev], split_rows, split_labels)
 
 
 def test_cli_stdout_file_and_invalid_inputs(tmp_path, capsys):
@@ -267,7 +267,21 @@ def test_cli_stdout_file_and_invalid_inputs(tmp_path, capsys):
     output = tmp_path / "report.json"
     assert main([*args, "--output", str(output)]) == 0
     assert json.loads(output.read_text(encoding="utf-8")) == report
+    assert main([*args, "--output", str(output)]) == 2
+    error = capsys.readouterr().err
+    assert "Cannot write contrastive study report" in error
+    assert str(output) in error
+    assert json.loads(output.read_text(encoding="utf-8")) == report
+    assert main([*args, "--output", str(tmp_path / "queries")]) == 2
     assert main([*args, "--output", str(tmp_path / "missing" / "report.json")]) == 2
+
+    escaped = tmp_path.parent / f"{tmp_path.name}-outside.json"
+    assert main([*args, "--output", str(escaped)]) == 2
+    assert not escaped.exists()
+    link = tmp_path / "symlink"
+    link.symlink_to(tmp_path.parent, target_is_directory=True)
+    assert main([*args, "--output", str(link / escaped.name)]) == 2
+    assert not escaped.exists()
     (tmp_path / "decisions").write_text("{}", encoding="utf-8")
     assert main(args) == 2
     assert "Invalid contrastive study inputs." in capsys.readouterr().err
