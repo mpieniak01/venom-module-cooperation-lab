@@ -55,14 +55,12 @@ class PromptedDecision(_Decision):
             raise ValueError("prompted comparison must cover every eligible cohort")
         if self.method == "oracle" and query.data_kind != "synthetic":
             raise ValueError("this oracle is only valid for generated controls")
-        expected = (
-            "generator_oracle"
-            if self.method == "oracle"
-            else "instance_prompted"
-            if self.prompted_invoked
-            else "instance_cheap"
-        )
-        self._validate_regions(query, available, expected)
+        self._validate_regions(query, available, self._expected_source())
+
+    def _expected_source(self) -> PromptedSource:
+        if self.method == "oracle":
+            return "generator_oracle"
+        return "instance_prompted" if self.prompted_invoked else "instance_cheap"
 
 
 def should_escalate(

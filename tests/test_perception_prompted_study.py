@@ -134,7 +134,7 @@ def test_selective_confirmation_and_abstention(
     base_status, base_id, model_status, model_id, result_status, result_id
 ):
     q = generated()
-    base, model, selected, _ = cohort(
+    base, model, selected, oracle = cohort(
         q,
         base_status=base_status,
         base_candidate=base_id,
@@ -150,7 +150,7 @@ def test_selective_confirmation_and_abstention(
     assert selected.prompted_invoked is invoked
     assert selected.regions == (model.regions if invoked else base.regions)
     assert selected.elapsed_ms == (10.0 if invoked else 2.0)
-    evaluate_prompted_study([q], [base, model, selected, _], [synthetic_label(q)])
+    evaluate_prompted_study([q], [base, model, selected, oracle], [synthetic_label(q)])
 
 
 def test_paired_metric_denominators_and_invocation_reduction():
@@ -209,7 +209,8 @@ def test_unbounded_cohorts_have_no_mask_work(changes, status):
     q = generated(**changes)
     rows = [stage(q, method, status) for method in ("baseline", "prompted", "oracle")]
     rows.insert(2, select_prompted(rows[0], rows[1]))
-    report = evaluate_prompted_study([q], rows, [synthetic_label(q, "absent")])
+    labels = [synthetic_label(q, "absent")]
+    report = evaluate_prompted_study([q], rows, labels)
     assert not bounded_cohort(q)
     assert (
         report["prompted_invocation_comparison"]["test"][
@@ -221,18 +222,12 @@ def test_unbounded_cohorts_have_no_mask_work(changes, status):
         report["splits"]["test"]["methods"]["selective"]["quality"]["available_regions"]
         == 0
     )
+    invoked = updated(rows[1], prompted_invoked=True)
     with pytest.raises(ValueError, match="work limit"):
-        evaluate_prompted_study(
-            [q],
-            [rows[0], updated(rows[1], prompted_invoked=True), *rows[2:]],
-            [synthetic_label(q, "absent")],
-        )
+        evaluate_prompted_study([q], [rows[0], invoked, *rows[2:]], labels)
+    altered_cost = updated(rows[1], elapsed_ms=0.0)
     with pytest.raises(ValueError, match="chosen stage"):
-        evaluate_prompted_study(
-            [q],
-            [rows[0], updated(rows[1], elapsed_ms=0.0), *rows[2:]],
-            [synthetic_label(q, "absent")],
-        )
+        evaluate_prompted_study([q], [rows[0], altered_cost, *rows[2:]], labels)
 
 
 def test_physical_automatic_labels_do_not_score_and_oracle_not_admitted():
@@ -255,14 +250,9 @@ def test_physical_automatic_labels_do_not_score_and_oracle_not_admitted():
         ]["test"]["methods"]["selective"]["physical"]
         is None
     )
+    oracle = stage(a, "oracle", "supported", "target", source="instance_cheap")
     with pytest.raises(ValueError, match="only valid"):
-        evaluate_prompted_study(
-            [a],
-            [
-                *rows[:3],
-                stage(a, "oracle", "supported", "target", source="instance_cheap"),
-            ],
-        )
+        evaluate_prompted_study([a], [*rows[:3], oracle])
     physical = updated(
         rows[0], regions=(region(None, "instance_cheap", True), *rows[0].regions[1:])
     )
@@ -306,8 +296,10 @@ def test_physical_automatic_labels_do_not_score_and_oracle_not_admitted():
 )
 def test_rejects_misaligned_methods_sources_policy_and_denominators(change):
     q = generated()
+    decisions = change(cohort(q))
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError):
-        evaluate_prompted_study([q], change(cohort(q)), [synthetic_label(q)])
+        evaluate_prompted_study([q], decisions, labels)
 
 
 def test_strict_decision_and_selective_inputs():
@@ -315,12 +307,23 @@ def test_strict_decision_and_selective_inputs():
     base, model, _, oracle = cohort(q)
     with pytest.raises(ValueError, match="only run"):
         updated(oracle, prompted_invoked=True)
+    unavailable = (region(None, "unavailable", True), *model.regions[1:])
     with pytest.raises(ValueError, match="all competing"):
-        updated(model, regions=(region(None, "unavailable", True), *model.regions[1:]))
+        updated(model, regions=unavailable)
     with pytest.raises(ValueError, match="paired baseline"):
         select_prompted(model, base)
+    different = updated(model, query_id="different")
     with pytest.raises(ValueError, match="paired baseline"):
-        select_prompted(base, updated(model, query_id="different"))
+        select_prompted(base, different)
+
+
+def test_selective_cannot_skip_required_confirmation():
+    q = generated()
+    base, model, _, oracle = cohort(q, base_status="supported", base_candidate="target")
+    skipped = base.model_copy(update={"method": "selective"})
+    labels = [synthetic_label(q)]
+    with pytest.raises(ValueError, match="frozen policy"):
+        evaluate_prompted_study([q], [base, model, skipped, oracle], labels)
 
 
 def test_cli_and_invalid_truth(tmp_path, capsys):
