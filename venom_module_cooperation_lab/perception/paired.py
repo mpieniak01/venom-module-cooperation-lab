@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from typing import Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from . import (
     DecisionV1,
@@ -13,11 +13,12 @@ from . import (
     Id,
     NonNegative,
     ObservationV1,
+    Partner,
     Record,
     RequestV1,
     Source,
 )
-from .replay import Evidence, Trace, _events, replay
+from .replay import Evidence, Trace, _events, _frame_limit, _partner_option, replay
 from .scoring import Score, score
 
 type Variant = Literal["A", "B", "C"]
@@ -25,10 +26,50 @@ type Judge = Callable[[float, Evidence | None], DecisionV1]
 type Factory = Callable[[RequestV1], Judge]
 
 
-class Episode(Record):
+class PairedRecording(Record):
+    """The wire names the partner explicitly even when no frames arrived."""
+
     request: RequestV1
     rider: tuple[ObservationV1, ...]
-    loona: tuple[ObservationV1, ...]
+    loona: tuple[ObservationV1, ...] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    xiaomi: tuple[ObservationV1, ...] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
+    @property
+    def partner(self) -> Partner:
+        source = self.request.partner
+        if source is None or "rider" not in self.request.streams:
+            raise ValueError("two stream bindings required")
+        return source
+
+    @property
+    def partner_frames(self) -> tuple[ObservationV1, ...]:
+        frames = self.loona if self.partner == "loona" else self.xiaomi
+        if frames is None:
+            raise ValueError("missing partner recording")
+        return frames
+
+    @model_validator(mode="after")
+    def routed(self) -> Self:
+        if self.model_fields_set & {"loona", "xiaomi"} != {self.partner}:
+            raise ValueError("expected only the selected partner recording")
+        for source, frames in (
+            ("rider", self.rider),
+            (self.partner, self.partner_frames),
+        ):
+            for frame in frames:
+                if (
+                    frame.source != source
+                    or frame.episode_id != self.request.episode_id
+                ):
+                    raise ValueError("misrouted observation")
+        return self
+
+
+class Episode(PairedRecording):
     truth: GroundTruthV1
     parent_id: Id | None = None
     cancelled_ms: NonNegative | None = None
@@ -38,10 +79,7 @@ class Episode(Record):
         episode_id = self.request.episode_id
         if self.truth.episode_id != episode_id or self.parent_id == episode_id:
             raise ValueError("invalid episode or parent")
-        for source, frames in (("rider", self.rider), ("loona", self.loona)):
-            for frame in frames:
-                if frame.source != source or frame.episode_id != episode_id:
-                    raise ValueError("misrouted observation")
+        self.truth.validate_sources(self.request)
         return self
 
     def perturb(
@@ -54,7 +92,7 @@ class Episode(Record):
             raise ValueError("choose a fault")
         update = {"episode_id": child_id}
         copies = []
-        for original in self.loona:
+        for original in self.partner_frames:
             values = original.model_dump() | update
             values["received_ms"] += delay_ms
             if original.age_floor_ms is not None:
@@ -63,14 +101,14 @@ class Episode(Record):
             copies.append(frame)
             if duplicate:
                 copies.append(frame.model_copy(deep=True))
-        return type(self)(
-            request=RequestV1.model_validate(self.request.model_dump() | update),
-            rider=tuple(f.model_copy(update=update, deep=True) for f in self.rider),
-            loona=tuple(copies),
-            truth=self.truth.model_copy(update=update, deep=True),
-            parent_id=self.request.episode_id,
-            cancelled_ms=self.cancelled_ms,
-        )
+        data = self.model_dump()
+        data["request"].update(update)
+        data["truth"].update(update)
+        for frame_data in data["rider"]:
+            frame_data.update(update)
+        data[self.partner] = tuple(copies)
+        data["parent_id"] = self.request.episode_id
+        return type(self).model_validate(data)
 
 
 @dataclass(frozen=True)
@@ -99,7 +137,7 @@ class Delta:
 
 @dataclass(frozen=True)
 class Monitoring:
-    """Fixed-rate model of all admissible Loona arrivals, independent of decisions."""
+    """Fixed-rate model of all admissible partner arrivals, independent of decisions."""
 
     frames: int
     after_decision_frames: int
@@ -114,6 +152,7 @@ class Comparison:
     runs: dict[Variant, Run]
     deltas: dict[str, Delta]
     monitoring_b: Monitoring
+    partner: Partner = "loona"
     measurement: Literal["simulated_metadata"] = field(
         default="simulated_metadata", init=False
     )
@@ -123,19 +162,19 @@ def _observations(
     episode: Episode,
     variant: Variant,
     calls: list[Call],
-    loona_limit: int,
+    partner_limit: int,
 ) -> Iterator[ObservationV1]:
     """Lazy: replay consumes the loss event before it asks for any observations."""
     yield from episode.rider
-    if variant == "A" or (variant == "C" and loona_limit == 0):
+    if variant == "A" or (variant == "C" and partner_limit == 0):
         return
     if variant == "B":
-        yield from episode.loona
+        yield from episode.partner_frames
         return
     if not calls or calls[0].decision.action != "ASK":
-        raise RuntimeError("Loona access denied before ASK")
+        raise RuntimeError("Partner access denied before ASK")
     ready = calls[0].decision.decided_ms
-    yield from (frame for frame in episode.loona if frame.received_ms > ready)
+    yield from (frame for frame in episode.partner_frames if frame.received_ms > ready)
 
 
 def _finalize(trace: Trace, calls: list[Call], judge: Judge) -> Trace:
@@ -219,13 +258,15 @@ def run_variant(
     *,
     ask_cost: float = 0,
     ask_ms: float = 0,
-    loona_limit: int = 3,
+    partner_limit: int | None = None,
+    loona_limit: int | None = None,
     finalize_at_deadline: bool = False,
 ) -> Run:
     if variant not in ("A", "B", "C"):
         raise ValueError("unknown variant")
-    if type(loona_limit) is not int or loona_limit < 0:
-        raise ValueError("invalid Loona frame limit")
+    cap = _frame_limit(episode.request, partner_limit, loona_limit)
+    if cap is None:
+        cap = 3
     if not isfinite(ask_ms) or ask_ms < 0:
         raise ValueError("invalid ASK duration")
     request = episode.request
@@ -237,10 +278,10 @@ def run_variant(
     trace = replay(
         request,
         variant,
-        _observations(episode, variant, calls, loona_limit),
+        _observations(episode, variant, calls, cap),
         step,
         cancelled_ms=episode.cancelled_ms,
-        loona_limit=loona_limit if variant == "C" else None,
+        partner_limit=cap if variant == "C" else None,
     )
     if finalize_at_deadline and trace.status == "no_decision":
         trace = _finalize(trace, calls, judge)
@@ -265,9 +306,11 @@ def _monitoring(
     # Accounting only, after all variants have stopped. Never feed these frames back.
     arrivals = [
         frame.received_ms
-        for frame in _events(episode.request, (*episode.rider, *episode.loona), None)
+        for frame in _events(
+            episode.request, (*episode.rider, *episode.partner_frames), None
+        )
         if frame is not None
-        and frame.source == "loona"
+        and frame.source == episode.partner
         and frame.received_ms <= episode.request.deadline_ms
         and (episode.cancelled_ms is None or frame.received_ms < episode.cancelled_ms)
     ]
@@ -286,13 +329,18 @@ def evaluate(
     *,
     ask_cost: float = 0,
     ask_ms: float = 0,
-    loona_limit: int = 3,
+    partner_limit: int | None = None,
+    loona_limit: int | None = None,
     finalize_at_deadline: bool = False,
+    partner_unit_cost: float | None = None,
     loona_unit_cost: float | None = None,
 ) -> Comparison:
     """Compare B−A, C−A and C−B in the same post-loss window."""
-    if loona_unit_cost is not None and (
-        loona_unit_cost < 0 or not isfinite(loona_unit_cost)
+    partner_unit_cost = _partner_option(
+        episode.request, partner_unit_cost, loona_unit_cost
+    )
+    if partner_unit_cost is not None and (
+        partner_unit_cost < 0 or not isfinite(partner_unit_cost)
     ):
         raise ValueError("invalid monitoring unit cost")
     runs: dict[Variant, Run] = {}
@@ -304,6 +352,7 @@ def evaluate(
             policy_factory,
             ask_cost=ask_cost,
             ask_ms=ask_ms,
+            partner_limit=partner_limit,
             loona_limit=loona_limit,
             finalize_at_deadline=finalize_at_deadline,
         )
@@ -312,7 +361,12 @@ def evaluate(
         "C-A": _delta(runs["C"].score, runs["A"].score),
         "C-B": _delta(runs["C"].score, runs["B"].score),
     }
-    window = _monitoring(episode, runs["B"].score.decided_ms, loona_unit_cost)
+    window = _monitoring(episode, runs["B"].score.decided_ms, partner_unit_cost)
     return Comparison(
-        episode.request.episode_id, episode.parent_id, runs, deltas, window
+        episode.request.episode_id,
+        episode.parent_id,
+        runs,
+        deltas,
+        window,
+        episode.partner,
     )

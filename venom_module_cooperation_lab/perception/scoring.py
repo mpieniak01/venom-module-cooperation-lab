@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from . import DecisionV1, GroundTruthV1, ObservationV1, Source
+from . import DecisionV1, GroundTruthV1, ObservationV1, Partner, RequestV1, Source
 from .replay import Trace
 
 
@@ -60,6 +60,7 @@ def score(trace: Trace, truth: GroundTruthV1) -> Score:
     request = trace.request
     if request.episode_id != truth.episode_id:
         raise ValueError("unmatched ground truth")
+    truth.validate_sources(request)
     labels = [truth.at(request.lost_ms)] + [
         label
         for label in truth.timeline
@@ -121,37 +122,39 @@ def summarize(
 ) -> dict[str, Summary]:
     """Fail closed on duplicate, extra or missing cells of a paired study."""
     cells: dict[tuple[str, str], Score] = {}
-    windows: dict[str, tuple[str, str, float, float, float]] = {}
+    windows: dict[str, RequestV1] = {}
+    partners: set[Partner] = set()
     for trace in traces:
         request = trace.request
         episode = request.episode_id
-        window = (
-            request.target_id,
-            request.target_epoch,
-            request.lost_ms,
-            request.deadline_ms,
-            request.max_age_ms,
-        )
-        if windows.setdefault(episode, window) != window:
-            raise ValueError("inconsistent paired target or time window")
+        if request.partner is not None:
+            partners.add(request.partner)
+        if len(partners) > 1:
+            raise ValueError("mixed partners in one study")
+        prior = windows.setdefault(episode, request)
+        if prior.model_dump(exclude={"request_id", "reason"}) != request.model_dump(
+            exclude={"request_id", "reason"}
+        ):
+            raise ValueError("inconsistent paired target, streams or limits")
         key = (episode, trace.strategy)
         if key in cells or episode not in truths or trace.strategy not in strategies:
             raise ValueError("duplicate or unexpected variant")
         cells[key] = score(trace, truths[episode])
     if not cells or len(cells) != len(truths) * len(strategies):
         raise ValueError("incomplete study")
-    summaries = {}
-    for strategy in sorted(strategies):
-        rows = tuple(cells[ep, strategy] for ep in sorted(truths))
-        recovered = sum(row.outcome == "recovered" for row in rows)
-        eligible = sum(row.resolvable for row in rows)
-        confirmed = recovered + sum(
-            row.outcome in {"wrong", "unjustified"} for row in rows
-        )
-        summaries[strategy] = Summary(
-            rows,
-            recovered,
-            recovered / eligible if eligible else None,
-            recovered / confirmed if confirmed else None,
-        )
-    return summaries
+    return {
+        strategy: _summarize_rows(tuple(cells[ep, strategy] for ep in sorted(truths)))
+        for strategy in sorted(strategies)
+    }
+
+
+def _summarize_rows(rows: tuple[Score, ...]) -> Summary:
+    recovered = sum(row.outcome == "recovered" for row in rows)
+    eligible = sum(row.resolvable for row in rows)
+    confirmed = recovered + sum(row.outcome in {"wrong", "unjustified"} for row in rows)
+    return Summary(
+        rows,
+        recovered,
+        recovered / eligible if eligible else None,
+        recovered / confirmed if confirmed else None,
+    )
