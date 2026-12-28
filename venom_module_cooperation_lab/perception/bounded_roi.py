@@ -4,9 +4,10 @@ import argparse
 import json
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, Literal, Protocol, Self, cast
 
 from pydantic import Field, model_validator
 
@@ -290,7 +291,26 @@ def _summarize(rows: list[_StudyRow]) -> dict[str, object]:
     }
 
 
-def _qualification(dev: list[_StudyRow], test: list[_StudyRow]) -> dict[str, object]:
+class _QualificationRow(Protocol):
+    @property
+    def query(self) -> ROIQuery: ...
+
+    @property
+    def label(self) -> ROILabel | None: ...
+
+    @property
+    def physical_truth(self) -> bool: ...
+
+    @property
+    def baseline(self) -> _Row: ...
+
+    @property
+    def automatic(self) -> _Row: ...
+
+
+def _qualification(
+    dev: Sequence[_QualificationRow], test: Sequence[_QualificationRow]
+) -> dict[str, object]:
     dev_physical = [row for row in dev if row.query.data_kind == "physical"]
     physical = [row for row in test if row.query.data_kind == "physical"]
     labeled = [row for row in physical if row.physical_truth]

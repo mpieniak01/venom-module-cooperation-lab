@@ -58,6 +58,7 @@ tests/test_peer_review.py
 tests/test_perception.py
 tests/test_perception_bounded_roi.py
 tests/test_perception_foreground_roi.py
+tests/test_perception_mask_study.py
 tests/test_perception_paired.py
 tests/test_perception_paired_roi.py
 tests/test_pilot_quote.py
