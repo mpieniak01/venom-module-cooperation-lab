@@ -256,6 +256,10 @@ def evaluate_geometry(
         "fit_cases_excluded": fit_count,
         "independent": _summary(checks),
         "by_source": {key: _summary(rows) for key, rows in sorted(by_source.items())},
+        "by_source_calibrations": {
+            key: sorted({result.calibration_sha256 for _, result in rows})
+            for key, rows in sorted(by_source.items())
+        },
         "by_session": {key: _summary(rows) for key, rows in sorted(by_session.items())},
     }
 
