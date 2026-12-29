@@ -223,7 +223,7 @@ def test_no_measurements_reports_null_not_accuracy():
     assert report["zone"]["accuracy_on_assertions"] is None
 
 
-def test_cli_read_and_private_output(tmp_path, capsys):
+def test_cli_read_and_private_output(tmp_path, capsys, monkeypatch):
     scope = tmp_path / "manifest.json"
     truth = tmp_path / "truth.jsonl"
     results = tmp_path / "predictions.jsonl"
@@ -363,8 +363,19 @@ def test_cli_read_and_private_output(tmp_path, capsys):
         assert main(args) == 2
         assert capsys.readouterr().err == "invalid geometry evidence\n"
 
-    map_path.write_text("[" * 100000 + "0" + "]" * 100000)
+    map_path.write_text("[" * 2000 + "0" + "]" * 2000)
     original["map_sha256"] = hashlib.sha256(map_path.read_bytes()).hexdigest()
     scope.write_text(json.dumps(original))
     assert main(args) == 2
+    assert capsys.readouterr().err in {
+        "invalid geometry evidence\n",
+        "invalid map document\n",
+    }
+
+    def exceed_recursion_limit(*args, **kwargs):
+        raise RecursionError
+
+    with monkeypatch.context() as context:
+        context.setattr(json, "loads", exceed_recursion_limit)
+        assert main(args) == 2
     assert capsys.readouterr().err == "invalid geometry evidence\n"
