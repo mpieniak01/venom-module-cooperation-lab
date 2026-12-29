@@ -456,6 +456,33 @@ def test_native_size_denominator_without_attempt(size, bucket):
     assert result["native_roi_recovery"][bucket]["previously_unavailable_regions"] == 1
 
 
+@pytest.mark.parametrize(
+    ("index", "old_side", "new_side"),
+    [(0, 20, 32), (2, 60, 32), (2, 60, None)],
+)
+def test_known_native_size_must_agree_across_stages(index, old_side, new_side):
+    q = generated()
+    rows, pairs = fixture(q)
+    before, after = list(rows[0].regions), list(rows[2].regions)
+    before[index] = updated(before[index], native_min_side=old_side)
+    after[index] = updated(after[index], native_min_side=new_side)
+    rows = cohort(q, tuple(before), tuple(after), local="target", selective="target")
+    costs = [cost(q)]
+    labels = [synthetic_label(q)]
+    with pytest.raises(ValueError, match="known native ROI side"):
+        summary([q], rows, pairs, costs, labels)
+
+
+def test_missing_baseline_native_size_can_be_supplemented():
+    q = generated()
+    rows, pairs = fixture(q)
+    before = (updated(rows[0].regions[0], native_min_side=None), *rows[0].regions[1:])
+    rows = cohort(q, before, rows[2].regions, local="target", selective="target")
+    result = summary([q], rows, pairs, [cost(q)], [synthetic_label(q)])
+    small = result["native_roi_recovery"]["24_to_47"]
+    assert small["previously_unavailable_regions"] == 1
+
+
 def test_incomplete_cost_and_pair_cohorts():
     q = generated()
     rows, pairs = fixture(q)

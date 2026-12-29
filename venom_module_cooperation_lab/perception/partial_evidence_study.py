@@ -169,9 +169,16 @@ class PairCost(V1):
 def _validate_stages(methods: dict[str, PartialMaskDecision]) -> None:
     _validate_pair(methods["v19_local"], methods["v19_selective"])
     old, new = methods["v19_local"], methods["v20_local"]
-    before, after = _by_region(old), _by_region(new)
+    before = {region.candidate_id: region for region in old.regions}
+    after = {region.candidate_id: region for region in new.regions}
     if before.keys() != after.keys():
         raise ValueError("V19 and V20 must process the same detector regions")
+    if any(
+        region.native_min_side is not None
+        and region.native_min_side != after[cid].native_min_side
+        for cid, region in before.items()
+    ):
+        raise ValueError("known native ROI side must agree across V19 and V20")
     if _by_region(methods["v20_selective"]) != after:
         raise ValueError(
             "V20 local and selective variants must share the same mask trace"

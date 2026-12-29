@@ -845,8 +845,9 @@ partial recovery attempts, at most one per previously unavailable region
 and 384 × 384 work pixels per attempt. V19 estimated and ambiguous masks
 retain their status, digest and IoU. Local and selective decisions share
 their method's mask trace. V20 records `native_min_side` in native pixels
-before rescaling. An attempted partial recovery requires at least 24
-native pixels per side. Accepted partial masks require perturbation
+before rescaling. A known V19 native side must agree with V20; absent
+V19 metadata can be supplemented by V20. An attempted partial recovery
+requires at least 24 native pixels per side. Accepted partial masks require perturbation
 agreement ≥ 0.72.
 
 Pair truth follows the independent identity labels under the V19
@@ -884,7 +885,7 @@ python -m venom_module_cooperation_lab.perception.partial_evidence_study \
   --output /trusted/partial_evidence_report.json
 ```
 
-Reports include overall, split and control-stratum diagnostics. Native
+Reports include diagnostics for each split and its control strata. Native
 ROI recovery isolates previously unavailable regions into unknown,
 below 24, 24–47 and at least 48 pixel minimum-side groups. Its qualifying
 coverage divides accepted masks with IoU ≥ 0.5 by all eligible truth-
@@ -893,8 +894,8 @@ truth-bearing masks. Partial perturbation agreement counts each measured
 region once. Pair availability uses explicitly consistent or inconsistent
 pairs, including weak and inconclusive scored pairs in the unavailable
 count. True consistency and false consistency both report all-pair and
-available-pair denominators. Paired comparisons report new, retained
-and lost consistent pairs separately for same and different identities.
+available-pair denominators. Paired comparisons report gains and losses
+of comparability and consistency separately for same and different identities.
 The observed partial diagnostic is the border-touching status of the
 compared masks; fixture partial visibility is defined independently by
 the control stratum. Labelled outcomes and measured timing are reported
