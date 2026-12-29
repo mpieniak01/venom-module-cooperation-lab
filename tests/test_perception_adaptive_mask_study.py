@@ -221,13 +221,14 @@ def test_oracle_has_no_attempts_and_reproduces_truth():
 
 def test_local_selective_trace_and_veto():
     q = generated()
+    labels = [synthetic_label(q)]
     rows = cohort(q, new="target")
     bad = updated(rows[3], regions=(region(None, iou=0.4), *rows[3].regions[1:]))
     with pytest.raises(ValueError, match="same mask trace"):
-        summary([q], [*rows[:3], bad, rows[4]], [synthetic_label(q)])
+        summary([q], [*rows[:3], bad, rows[4]], labels)
     bad = updated(rows[3], candidate_id="other")
     with pytest.raises(ValueError, match="promote or change"):
-        summary([q], [*rows[:3], bad, rows[4]], [synthetic_label(q)])
+        summary([q], [*rows[:3], bad, rows[4]], labels)
     bad = updated(
         rows[3],
         candidate_id=None,
@@ -235,11 +236,11 @@ def test_local_selective_trace_and_veto():
         context_evaluated=False,
     )
     with pytest.raises(ValueError, match="unique local"):
-        summary([q], [*rows[:3], bad, rows[4]], [synthetic_label(q)])
+        summary([q], [*rows[:3], bad, rows[4]], labels)
     rows = cohort(q)
     bad = updated(rows[3], status="ambiguous")
     with pytest.raises(ValueError, match="skipped context"):
-        summary([q], [*rows[:3], bad, rows[4]], [synthetic_label(q)])
+        summary([q], [*rows[:3], bad, rows[4]], labels)
 
 
 @pytest.mark.parametrize(
@@ -258,26 +259,28 @@ def test_local_selective_trace_and_veto():
 )
 def test_recovery_preserves_mask_lineage(before, after, message):
     q = generated()
+    labels = [synthetic_label(q)]
     rest = (region("target"), region("other"))
     rows = cohort(q, previous=(before, *rest), adaptive=(after, *rest))
     with pytest.raises(ValueError, match=message):
-        summary([q], rows, [synthetic_label(q)])
+        summary([q], rows, labels)
 
 
 def test_cohort_and_oracle_truth_must_match():
     q = generated()
+    labels = [synthetic_label(q)]
     rows = cohort(q)
     missing = stage(q, "v18_local", rows[2].regions[:2])
     with pytest.raises(ValueError, match="bounded detector cohort"):
-        summary([q], [*rows[:2], missing, *rows[3:]], [synthetic_label(q)])
+        summary([q], [*rows[:2], missing, *rows[3:]], labels)
     bad = updated(
         rows[4],
         regions=(region(None, "unavailable", truth=False), *rows[4].regions[1:]),
     )
     with pytest.raises(ValueError, match="same declared mask cohort"):
-        summary([q], [*rows[:4], bad], [synthetic_label(q)])
+        summary([q], [*rows[:4], bad], labels)
     with pytest.raises(ValueError, match="method coverage"):
-        summary([q], rows[:-1], [synthetic_label(q)])
+        summary([q], rows[:-1], labels)
 
 
 def test_physical_cannot_claim_mask_truth_or_oracle():
@@ -299,23 +302,25 @@ def test_physical_cannot_claim_mask_truth_or_oracle():
 
 def test_early_stop_and_empty_trace_require_agreement():
     q = generated(candidates=())
+    labels = [synthetic_label(q, "absent")]
     methods = ["v17_local", "v17_selective", "v18_local", "v18_selective", "oracle"]
     rows = [stage(q, method, (), status="candidate_missing") for method in methods]
-    report = summary([q], rows, [synthetic_label(q, "absent")])
+    report = summary([q], rows, labels)
     assert report["adaptive_recovery"]["previously_unavailable_regions"] == 0
     assert report["methods"]["v18_selective"]["mask_quality"]["regions"] == 0
     bad = updated(rows[-1], status="reference_unavailable")
     with pytest.raises(ValueError, match="agree on an early detector stop"):
-        summary([q], [*rows[:-1], bad], [synthetic_label(q, "absent")])
+        summary([q], [*rows[:-1], bad], labels)
     normal = generated("normal")
+    normal_labels = [synthetic_label(normal)]
     rows = cohort(normal)
     bad = updated(rows[0], regions=())
     with pytest.raises(ValueError, match="early stop"):
-        summary([normal], [bad, *rows[1:]], [synthetic_label(normal)])
+        summary([normal], [bad, *rows[1:]], normal_labels)
     early = updated(rows[0], regions=(), status="reference_unavailable")
     early_veto = updated(early, method="v17_selective")
     with pytest.raises(ValueError, match="same detector regions"):
-        summary([normal], [early, early_veto, *rows[2:]], [synthetic_label(normal)])
+        summary([normal], [early, early_veto, *rows[2:]], normal_labels)
 
 
 def test_cli_creates_new_report_and_preserves_old(tmp_path, capsys):
