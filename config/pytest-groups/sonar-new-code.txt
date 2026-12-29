@@ -63,6 +63,7 @@ tests/test_perception_contour_mask_study.py
 tests/test_perception_contrastive_study.py
 tests/test_perception_foreground_roi.py
 tests/test_perception_geometry_study.py
+tests/test_perception_map_voyager_study.py
 tests/test_perception_mask_study.py
 tests/test_perception_paired.py
 tests/test_perception_paired_roi.py
