@@ -43,7 +43,12 @@ def paired(
     attempts=0,
     masks=0,
 ):
-    stage = {"fallback_attempts": attempts, "mask_recovered": masks}
+    region_ids = (None, *(item.candidate_id for item in q.candidates), "outside")
+    stage = {
+        "fallback_attempts": attempts,
+        "fallback_region_ids": region_ids[:attempts],
+        "mask_recovered": masks,
+    }
     rows = [
         decision(q, "baseline", baseline),
         decision(
@@ -141,6 +146,12 @@ def test_unlabelled_physical_and_independent_truth():
         ("candidate_local", {"mask_recovered": 1}, "exceed attempts"),
         ("baseline", {"fallback_attempts": 1}, "requires a budgeted method"),
         ("oracle", {"fallback_attempts": 1}, "requires a budgeted method"),
+        ("candidate_local", {"fallback_attempts": 1}, "match attempt count"),
+        (
+            "candidate_local",
+            {"fallback_attempts": 2, "fallback_region_ids": (None, None)},
+            "one attempt per region",
+        ),
         ("candidate_local", {"context_evaluated": True}, "cannot evaluate context"),
         ("baseline", {"context_evaluated": True}, "cannot evaluate context"),
         (
@@ -170,6 +181,20 @@ def test_record_validation(method, changes, error):
     ("method", "changes", "error"),
     [
         ("candidate", {"mask_recovered": 0}, "reproduce the local mask counts"),
+        (
+            "candidate",
+            {"fallback_region_ids": (None, "other")},
+            "reproduce the local fallback regions",
+        ),
+        (
+            "full_veto",
+            {
+                "candidate_id": None,
+                "status": "insufficient_evidence",
+                "context_evaluated": False,
+            },
+            "full veto requires context",
+        ),
         (
             "candidate",
             {"candidate_id": None, "status": "ambiguous", "context_evaluated": False},
@@ -206,6 +231,10 @@ def test_bounds_and_oracle_provenance():
     rows = paired(q, attempts=4)
     labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match="exceed detector region count"):
+        evaluate_budgeted_study([q], rows, labels)
+    rows = paired(q, attempts=1)
+    rows[2] = updated(rows[2], fallback_region_ids=("outside",))
+    with pytest.raises(ValueError, match="outside query cohort"):
         evaluate_budgeted_study([q], rows, labels)
     unavailable = updated(q, candidates=(TARGET, updated(OTHER, detector_roi=None)))
     unavailable_rows = paired(unavailable, attempts=1)

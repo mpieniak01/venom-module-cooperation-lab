@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
+from . import Id
 from .contrastive_study import _EvidenceDecision, _method_summary, _veto_summary
 from .foreground_roi import ForegroundQuery
 from .identity import _rate
@@ -26,6 +27,7 @@ StageCount = Annotated[int, Field(ge=0, le=5)]
 class BudgetedDecision(_EvidenceDecision):
     method: Method
     fallback_attempts: StageCount
+    fallback_region_ids: Annotated[tuple[Id | None, ...], Field(max_length=5)] = ()
     mask_recovered: StageCount
     context_evaluated: bool
 
@@ -38,6 +40,10 @@ class BudgetedDecision(_EvidenceDecision):
             "candidate",
         }:
             raise ValueError("fallback requires a budgeted method")
+        if self.fallback_attempts != len(self.fallback_region_ids):
+            raise ValueError("fallback region IDs must match attempt count")
+        if len(set(self.fallback_region_ids)) != self.fallback_attempts:
+            raise ValueError("fallback requires at most one attempt per region")
         if self.context_evaluated and self.method in {"baseline", "candidate_local"}:
             raise ValueError("local methods cannot evaluate context")
         if (
@@ -56,6 +62,9 @@ class BudgetedDecision(_EvidenceDecision):
             raise ValueError("work outside the bounded detector cohort")
         if self.fallback_attempts > 1 + len(query.candidates):
             raise ValueError("fallback attempts exceed detector region count")
+        available_ids = {None, *(item.candidate_id for item in query.candidates)}
+        if not set(self.fallback_region_ids) <= available_ids:
+            raise ValueError("fallback region IDs outside query cohort")
 
 
 def _validate_stages(methods: dict[str, BudgetedDecision]) -> None:
@@ -65,6 +74,13 @@ def _validate_stages(methods: dict[str, BudgetedDecision]) -> None:
         candidate.mask_recovered,
     ):
         raise ValueError("candidate must reproduce the local mask counts")
+    if set(local.fallback_region_ids) != set(candidate.fallback_region_ids):
+        raise ValueError("candidate must reproduce the local fallback regions")
+    if (
+        methods["baseline"].status == "supported"
+        and not methods["full_veto"].context_evaluated
+    ):
+        raise ValueError("full veto requires context for a baseline proposal")
     if candidate.context_evaluated != (local.status == "supported"):
         raise ValueError("candidate context must run only on a local proposal")
     for before, after in (
