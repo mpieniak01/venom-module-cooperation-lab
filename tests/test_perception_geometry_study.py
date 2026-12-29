@@ -283,6 +283,30 @@ def test_cli_read_and_private_output(tmp_path, capsys):
     ]
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["independent"]["cases"] == 1
+
+    original_truth = truth.read_bytes()
+    original_scope = scope.read_bytes()
+    original_results = results.read_bytes()
+    unicode_case = "room\u2028one"
+    truth.write_bytes(case(unicode_case).model_dump_json().encode("utf-8") + b"\r\n")
+    scope.write_text(
+        GeometryManifest.model_validate_json(original_scope)
+        .model_copy(
+            update={"truth_sha256": hashlib.sha256(truth.read_bytes()).hexdigest()}
+        )
+        .model_dump_json()
+    )
+    results.write_bytes(
+        prediction(unicode_case, map_sha256=map_sha, calibration_sha256=calibration_sha)
+        .model_dump_json()
+        .encode("utf-8")
+        + b"\r\n"
+    )
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["independent"]["cases"] == 1
+    truth.write_bytes(original_truth)
+    scope.write_bytes(original_scope)
+    results.write_bytes(original_results)
     assert main(args + ["--output", str(output)]) == 0
     assert json.loads(output.read_text())["independent"]["cases"] == 1
     assert main(args + ["--output", str(output)]) == 2

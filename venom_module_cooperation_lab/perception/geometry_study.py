@@ -262,9 +262,7 @@ def evaluate_geometry(
 
 def _load_rows[T: V1](data: bytes, model: type[T]) -> list[T]:
     return [
-        model.model_validate_json(line)
-        for line in data.decode("utf-8").splitlines()
-        if line.strip()
+        model.model_validate_json(line) for line in data.split(b"\n") if line.strip()
     ]
 
 
