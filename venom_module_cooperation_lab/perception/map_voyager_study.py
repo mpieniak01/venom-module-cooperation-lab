@@ -345,7 +345,7 @@ def _checked_rows(
 
 
 def _case_counts(rows: list[StudyRow]) -> tuple[int, int, bool]:
-    cases = {}
+    cases: dict[tuple[str, str], Truth] = {}
     modalities = defaultdict(set)
     for row, label, _ in rows:
         key = (row.session_id, row.case_id)
