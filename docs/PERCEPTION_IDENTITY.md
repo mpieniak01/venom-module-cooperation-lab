@@ -773,8 +773,9 @@ per V18-unavailable region (at most five per query, at most 384 × 384 work
 pixels per attempt). V18 estimates and ambiguous regions preserve their
 status, digest and IoU in V19. Both V19 decision variants share their mask
 traces. Unchanged mask digests preserve the local and selective selections.
-The V19 paired runtime includes earlier stages and V19 shape comparison;
-V18 shape comparison is a separate offline diagnostic.
+V19 paired runtime includes earlier stages, and the selective V19 method
+includes the V19 shape comparison. V18 shape comparison is a separate
+offline diagnostic.
 
 The `stability_pairs.jsonl` trace contains one row per reference/candidate
 pair processed by all methods, with no rows for an early detector stop.
@@ -784,15 +785,17 @@ Each row contains `version` (1), `query_id`, `candidate_id`, `truth`,
 `context_supported` and `veto_applied`. Scores range from zero to one.
 Pair status is `consistent` at score ≥ 0.65, `inconsistent` for a lower
 score and `unavailable` for a null score. Both estimates are required for
-pair comparison. When both mask digests are unchanged, the comparison must
-be identical. Contour stability is reported only for an additional contour
+pair comparison. Identical comparable reference and candidate masks have
+score one. When the paired V18/V19 mask digests are unchanged, the comparison
+must be identical. Contour stability is reported only for an additional contour
 attempt, and an accepted contour requires perturbation agreement ≥ 0.72.
 Reference stability is identical in each pair belonging to its query.
 
 Full context can retain or reject only the unique local proposal. Shape
 consistency adds a conservative veto only to a full-context-supported new
 candidate differing from the V18 selective selection, and only when its
-V19 pair is explicitly inconsistent. A consistent or unavailable comparison
+V19 pair is explicitly inconsistent, resulting in insufficient evidence.
+A consistent or unavailable comparison
 cannot promote a candidate, and cannot override a context veto.
 
 Synthetic `truth` is `same` for the independently declared present target and

@@ -178,11 +178,17 @@ def _validate_pair_evidence(
         _by_region(row.decisions["v19_local"]),
     )
     ids = (None, pair.candidate_id)
-    for regions, (status, _) in ((before, pair.before), (after, pair.after)):
+    for regions, (status, score) in ((before, pair.before), (after, pair.after)):
         if status != "unavailable" and any(
             regions[cid].status != "estimated" for cid in ids
         ):
             raise ValueError("shape comparison needs a mask in both views")
+        if (
+            status != "unavailable"
+            and regions[None].mask_digest == regions[pair.candidate_id].mask_digest
+            and score != 1.0
+        ):
+            raise ValueError("identical comparable masks must agree exactly")
     if (
         all(before[cid].mask_digest == after[cid].mask_digest for cid in ids)
         and pair.before != pair.after
@@ -220,6 +226,11 @@ def _validate_context_shape_veto(
         raise ValueError(
             "final selection must reproduce the full-context result and shape veto"
         )
+    if (
+        any(pair.veto_applied for pair in pairs)
+        and final.status != "insufficient_evidence"
+    ):
+        raise ValueError("shape veto must result in insufficient evidence")
 
 
 def _index_pairs(

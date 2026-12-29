@@ -1,9 +1,10 @@
 """Independent V19 mask and shape evidence, denominators and veto policy."""
 
 import json
+from hashlib import sha256
 
 import pytest
-from test_perception_adaptive_mask_study import region
+from test_perception_adaptive_mask_study import region as adaptive_region
 from test_perception_foreground_roi import manifest
 from test_perception_mask_study import generated, synthetic_label, updated
 
@@ -14,6 +15,14 @@ from venom_module_cooperation_lab.perception.contour_mask_study import (
     evaluate_contour_mask_study,
     main,
 )
+
+
+def region(cid, status="estimated", **changes):
+    if status == "estimated":
+        changes.setdefault(
+            "mask_digest", sha256((cid or "reference").encode()).hexdigest()
+        )
+    return adaptive_region(cid, status, **changes)
 
 
 def stage(q, method, regions, selected=None, *, context=False, **changes):
@@ -309,6 +318,43 @@ def test_pairs_cannot_duplicate_omit_or_skip_required_veto():
         summary([q], rows, [pairs[0], pairs[0]], labels)
     pairs[1] = updated(pairs[1], veto_applied=False)
     with pytest.raises(ValueError, match="frozen policy"):
+        summary([q], rows, pairs, labels)
+
+
+def test_identical_masks_require_exact_comparable_agreement():
+    q = generated()
+    same_mask = region(None).mask_digest
+    masks = (region(None), region("target", mask_digest=same_mask), region("other"))
+    rows = cohort(q, previous=masks)
+    labels = [synthetic_label(q)]
+    pairs = [
+        pair(q, "target", truth="same", before=0.8, after=0.8),
+        pair(q, "other", truth="different", before=0.4, after=0.4),
+    ]
+    with pytest.raises(ValueError, match="identical comparable masks"):
+        summary([q], rows, pairs, labels)
+    pairs[0] = pair(q, "target", truth="same", before=1.0, after=1.0)
+    assert (
+        summary([q], rows, pairs, labels)["cross_view_stability"]["v19"]["same"][
+            "consistency_rate_comparable"
+        ]
+        == 1.0
+    )
+    pairs[0] = pair(q, "target", truth="same")
+    assert (
+        summary([q], rows, pairs, labels)["cross_view_stability"]["v19"]["same"][
+            "availability_rate"
+        ]
+        == 0.0
+    )
+
+
+def test_shape_veto_requires_insufficient_evidence_status():
+    q = generated()
+    rows, pairs = recovered_fixture(q, selected="other", veto=True)
+    rows[3] = updated(rows[3], status="reference_unavailable")
+    labels = [synthetic_label(q)]
+    with pytest.raises(ValueError, match="shape veto must result"):
         summary([q], rows, pairs, labels)
 
 
