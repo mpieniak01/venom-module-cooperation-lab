@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from ..language.research_cli import limited, write_new_report
 from . import V1, Id, NonNegative, Record
@@ -109,12 +109,17 @@ class Input(V1):
         for view in self.views:
             if not self.decision_ms < view.observed_ms <= self.deadline_ms:
                 raise ValueError("next view outside causal window")
-            _check_candidates(view.candidates, view.capture_sha256, view.observed_ms)
+            _check_candidates(
+                view.candidates, view.capture_sha256, view.observed_ms, view.source
+            )
         return self
 
 
 def _check_candidates(
-    candidates: tuple[Candidate, ...], capture: str, now: float
+    candidates: tuple[Candidate, ...],
+    capture: str,
+    now: float,
+    source: Source | None = None,
 ) -> None:
     if len({item.candidate_id for item in candidates}) != len(candidates):
         raise ValueError("duplicate candidate identity")
@@ -122,6 +127,8 @@ def _check_candidates(
         signal = item.spatial
         if signal and (signal.capture_sha256 != capture or signal.observed_ms > now):
             raise ValueError("spatial evidence from another or future capture")
+        if signal and source is not None and signal.source != source:
+            raise ValueError("spatial evidence from another sensor")
 
 
 class Baseline(V1):
@@ -281,14 +288,26 @@ def _summarize(rows: list[tuple[Input, Truth, dict[Variant, Decision]]]) -> dict
     return report
 
 
-def evaluate(
+StudyRow = tuple[Input, Truth, dict[Variant, Decision]]
+
+
+def _check_capture_independence(inputs: list[Input]) -> None:
+    owners: dict[str, tuple[str, str]] = {}
+    for row in inputs:
+        case = (row.session_id, row.case_id)
+        captures = (row.capture_sha256, *(view.capture_sha256 for view in row.views))
+        for capture in captures:
+            if owners.setdefault(capture, case) != case:
+                raise ValueError("capture reused across independent cases")
+
+
+def _checked_rows(
     manifest: Manifest,
     inputs: list[Input],
     truth: list[Truth],
     baseline_rows: list[Baseline],
     partition: Partition,
-    geometry_pass: bool,
-) -> dict:
+) -> list[StudyRow]:
     indexed = {_key(row): row for row in inputs}
     labels = {_key(row): row for row in truth}
     baseline_by_case = {_key(row): row for row in baseline_rows}
@@ -307,9 +326,8 @@ def evaluate(
     sessions = {row.session_id for row in inputs}
     if sessions != scope.keys():
         raise ValueError("frozen partition session mismatch")
+    _check_capture_independence(inputs)
     rows = []
-    by_session = defaultdict(list)
-    by_modality = defaultdict(list)
     for key in sorted(indexed):
         row, label = indexed[key], labels[key]
         frozen = baseline_by_case[key]
@@ -321,27 +339,33 @@ def evaluate(
             raise ValueError("input baseline differs from frozen baseline")
         if row.capture_sha256 != label.capture_sha256:
             raise ValueError("truth capture mismatch")
-        if scope[row.session_id] != partition:
-            continue
-        entry = (row, label, replay(manifest, row))
-        rows.append(entry)
-        by_session[row.session_id].append(entry)
-        by_modality[row.modality].append(entry)
-    # Count distinct physical situations, not repeated modality ablations.
-    cases = {(row.session_id, row.case_id): label for row, label, _ in rows}
+        if scope[row.session_id] == partition:
+            rows.append((row, label, replay(manifest, row)))
+    return rows
+
+
+def _case_counts(rows: list[StudyRow]) -> tuple[int, int, bool]:
+    cases = {}
+    modalities = defaultdict(set)
     for row, label, _ in rows:
-        other = cases[row.session_id, row.case_id]
+        key = (row.session_id, row.case_id)
+        other = cases.setdefault(key, label)
         if (other.resolvable, other.physical_id) != (
             label.resolvable,
             label.physical_id,
         ):
             raise ValueError("modality truth mismatch")
+        modalities[key].add(row.modality)
     positive = sum(label.resolvable for label in cases.values())
-    negative = len(cases) - positive
-    stats = _summarize(rows)
+    complete = all(values == {"rgb", "ir", "rgb_ir"} for values in modalities.values())
+    return positive, len(cases) - positive, complete
+
+
+def _winning_variants(stats: dict) -> list[Variant]:
     baseline = stats["A"]
-    winners = []
-    for variant in ("B", "C", "D"):
+    winners: list[Variant] = []
+    variants: tuple[Variant, ...] = ("B", "C", "D")
+    for variant in variants:
         candidate = stats[variant]
         improvement = (candidate["positive_accuracy"] or 0) - (
             baseline["positive_accuracy"] or 0
@@ -357,6 +381,27 @@ def evaluate(
             and (improvement >= 0.05 or savings >= 0.2)
         ):
             winners.append(variant)
+    return winners
+
+
+def evaluate(
+    manifest: Manifest,
+    inputs: list[Input],
+    truth: list[Truth],
+    baseline_rows: list[Baseline],
+    partition: Partition,
+    geometry_pass: bool,
+) -> dict:
+    rows = _checked_rows(manifest, inputs, truth, baseline_rows, partition)
+    by_session = defaultdict(list)
+    by_modality = defaultdict(list)
+    for entry in rows:
+        row, _, _ = entry
+        by_session[row.session_id].append(entry)
+        by_modality[row.modality].append(entry)
+    positive, negative, complete_ablation = _case_counts(rows)
+    stats = _summarize(rows)
+    winners = _winning_variants(stats)
     blockers = []
     if manifest.origin != "measured" or partition != "test":
         blockers.append("measured_test_required")
@@ -368,17 +413,16 @@ def evaluate(
         or not manifest.qualified_maps
     ):
         blockers.append("spatial_source_qualification_required")
-    # Require all RGB/IR ablations for the frozen distinct cases before GO.
-    modalities = defaultdict(set)
-    for row, _, _ in rows:
-        modalities[row.session_id, row.case_id].add(row.modality)
-    if any(values != {"rgb", "ir", "rgb_ir"} for values in modalities.values()):
+    if not complete_ablation:
         blockers.append("incomplete_modality_ablation")
+    decision = "BLOCKED"
+    if not blockers:
+        decision = "GO" if winners else "FAIL"
     return {
         "version": 1,
         "origin": manifest.origin,
         "partition": partition,
-        "decision": "BLOCKED" if blockers else "GO" if winners else "FAIL",
+        "decision": decision,
         "blockers": blockers,
         "eligible_variants": winners if not blockers else [],
         "independent_cases": {
@@ -420,32 +464,37 @@ def _geometry_qualified(manifest: Manifest, report: object) -> bool:
     calibrations = report.get("by_source_calibrations")
     if not isinstance(calibrations, dict):
         return False
-    for source in manifest.qualified_sources:
-        if calibrations.get(source) != [manifest.qualified_calibrations[source]]:
-            return False
-        metrics = sources[source]
-        if not isinstance(metrics, dict):
-            return False
-        zone = metrics.get("zone", {})
-        relation = metrics.get("relation", {})
-        if not isinstance(zone, dict) or not isinstance(relation, dict):
-            return False
-        if not (
-            (
-                metrics.get("position_p95_error_m") is not None
-                and metrics["position_p95_error_m"] <= 0.15
-            )
-            and (metrics.get("position_bound_coverage") or 0) >= 0.9
-            and not metrics.get("position_unverified_assertions", 1)
-            and (zone.get("accuracy_on_assertions") or 0) >= 0.9
-            and (zone.get("coverage_on_known") or 0) >= 0.8
-            and zone.get("wrong") == 0
-            and zone.get("unverified_assertions") == 0
-            and relation.get("wrong") == 0
-            and relation.get("unverified_assertions") == 0
-        ):
-            return False
-    return True
+    return all(
+        calibrations.get(source) == [manifest.qualified_calibrations[source]]
+        and _geometry_metrics_pass(sources[source])
+        for source in manifest.qualified_sources
+    )
+
+
+def _geometry_metrics_pass(metrics: object) -> bool:
+    if not isinstance(metrics, dict):
+        return False
+    zone = metrics.get("zone", {})
+    relation = metrics.get("relation", {})
+    if not isinstance(zone, dict) or not isinstance(relation, dict):
+        return False
+    position_error = metrics.get("position_p95_error_m")
+    position_ok = (
+        position_error is not None
+        and position_error <= 0.15
+        and (metrics.get("position_bound_coverage") or 0) >= 0.9
+        and not metrics.get("position_unverified_assertions", 1)
+    )
+    zone_ok = (
+        (zone.get("accuracy_on_assertions") or 0) >= 0.9
+        and (zone.get("coverage_on_known") or 0) >= 0.8
+        and zone.get("wrong") == 0
+        and zone.get("unverified_assertions") == 0
+    )
+    relation_ok = (
+        relation.get("wrong") == 0 and relation.get("unverified_assertions") == 0
+    )
+    return position_ok and zone_ok and relation_ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -484,9 +533,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             write_new_report(args.output, rendered, args.root)
     except (
-        ValidationError,
         RecursionError,
-        UnicodeError,
         ValueError,
         TypeError,
         OSError,

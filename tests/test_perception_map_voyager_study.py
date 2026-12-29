@@ -61,6 +61,7 @@ def signal(status="compatible", **changes):
 
 
 def row(**changes):
+    capture = changes.get("capture_sha256", "e" * 64)
     values = dict(
         version=1,
         session_id="test1",
@@ -77,13 +78,13 @@ def row(**changes):
                 candidate_id="wrong",
                 appearance_score=0.8,
                 eligible=True,
-                spatial=signal("conflict"),
+                spatial=signal("conflict", capture_sha256=capture),
             ),
             Candidate(
                 candidate_id="right",
                 appearance_score=0.7,
                 eligible=True,
-                spatial=signal(),
+                spatial=signal(capture_sha256=capture),
             ),
         ),
     )
@@ -163,21 +164,19 @@ def test_unqualified_evidence_falls_back(changes):
 
 def test_reject_future_or_other_capture_and_frozen_baseline_mismatch():
     for changes in ({"observed_ms": 101.0}, {"capture_sha256": "9" * 64}):
+        candidate = Candidate(
+            candidate_id="wrong",
+            appearance_score=0.8,
+            eligible=True,
+            spatial=signal(**changes),
+        )
         with pytest.raises(ValidationError, match="another or future capture"):
-            row(
-                candidates=(
-                    Candidate(
-                        candidate_id="wrong",
-                        appearance_score=0.8,
-                        eligible=True,
-                        spatial=signal(**changes),
-                    ),
-                )
-            )
+            row(candidates=(candidate,))
     item = row()
     frozen = baseline(item).model_copy(update={"candidate_id": "right"})
+    policy, truth = manifest(), label()
     with pytest.raises(ValueError, match="frozen baseline"):
-        evaluate(manifest(), [item], [label()], [frozen], "test", True)
+        evaluate(policy, [item], [truth], [frozen], "test", True)
 
 
 def test_next_view_chosen_without_using_future_outcome():
@@ -232,11 +231,15 @@ def test_measured_gate_requires_independent_sessions_and_all_modalities():
     rows, labels = [], []
     for session in sessions:
         for index in range(18):
+            capture = hashlib.sha256(
+                f"{session.session_id}/{index}".encode()
+            ).hexdigest()
             for modality in ("rgb", "ir", "rgb_ir"):
                 item = row(
                     session_id=session.session_id,
                     case_id=f"case{index}",
                     modality=modality,
+                    capture_sha256=capture,
                 )
                 positive = index < 12
                 if not positive:
@@ -249,6 +252,7 @@ def test_measured_gate_requires_independent_sessions_and_all_modalities():
                         session_id=session.session_id,
                         case_id=item.case_id,
                         modality=modality,
+                        capture_sha256=capture,
                         resolvable=positive,
                         physical_id="right" if positive else None,
                     )
@@ -351,3 +355,37 @@ def test_geometry_report_must_cover_exact_map_and_calibration_hashes():
     )
     report.pop("by_source_calibrations")
     assert not _geometry_qualified(policy, report)
+
+
+def test_capture_cannot_count_across_partitions_or_cases():
+    policy = manifest(
+        sessions=(
+            SpatialSession(session_id="test1", partition="test"),
+            SpatialSession(session_id="dev1", partition="dev"),
+        )
+    )
+    items = [row(), row(session_id="dev1")]
+    labels = [label(), label(session_id="dev1")]
+    frozen = [baseline(item) for item in items]
+    with pytest.raises(ValueError, match="capture reused across independent cases"):
+        evaluate(policy, items, labels, frozen, "test", True)
+
+
+def test_next_view_requires_evidence_from_selected_sensor():
+    view = View(
+        source="usb",
+        expected_utility=1.0,
+        capture_sha256="9" * 64,
+        observed_ms=150.0,
+        total_cost_ms=1.0,
+        candidates=(
+            Candidate(
+                candidate_id="right",
+                appearance_score=1.0,
+                eligible=True,
+                spatial=signal(capture_sha256="9" * 64, observed_ms=145.0),
+            ),
+        ),
+    )
+    with pytest.raises(ValidationError, match="another sensor"):
+        row(views=(view,))
