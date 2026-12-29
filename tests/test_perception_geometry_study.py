@@ -230,21 +230,20 @@ def test_cli_read_and_private_output(tmp_path, capsys):
     output = tmp_path / "report.json"
     map_path = tmp_path / "map.json"
     calibration = tmp_path / "calibration.json"
-    map_path.write_text(
-        json.dumps(
-            {
-                "map_id": "map",
-                "revision": "r1",
-                "status": "validated",
-                "frame": {
-                    "id": "world",
-                    "unit": "m",
-                    "axes": ["right", "forward", "up"],
-                    "handedness": "right",
-                },
-            }
-        )
-    )
+    map_document = {
+        "schema_version": 1,
+        "map_id": "map",
+        "revision": "r1",
+        "status": "validated",
+        "frame": {
+            "id": "world",
+            "unit": "m",
+            "axes": ["right", "forward", "up"],
+            "handedness": "right",
+        },
+        "layers": [{"status": "validated", "frame_id": "world"}],
+    }
+    map_path.write_text(json.dumps(map_document, sort_keys=True, separators=(",", ":")))
     calibration.write_text("{}")
     truth.write_text(case("1").model_dump_json() + "\n")
     map_sha = hashlib.sha256(map_path.read_bytes()).hexdigest()
@@ -313,3 +312,24 @@ def test_cli_read_and_private_output(tmp_path, capsys):
     scope.write_text(json.dumps(original))
     assert main(args) == 2
     assert "disagrees" in capsys.readouterr().err
+
+    original["axes"] = ["right", "forward", "up"]
+    for document, compact, error in (
+        (map_document | {"schema_version": True}, True, "disagrees"),
+        (map_document | {"layers": []}, True, "lacks qualified reference layers"),
+        (
+            map_document | {"layers": [{"status": "pending", "frame_id": "world"}]},
+            True,
+            "lacks qualified reference layers",
+        ),
+        (map_document, False, "is not canonical"),
+    ):
+        map_path.write_text(
+            json.dumps(
+                document, sort_keys=True, separators=(",", ":") if compact else None
+            )
+        )
+        original["map_sha256"] = hashlib.sha256(map_path.read_bytes()).hexdigest()
+        scope.write_text(json.dumps(original))
+        assert main(args) == 2
+        assert error in capsys.readouterr().err

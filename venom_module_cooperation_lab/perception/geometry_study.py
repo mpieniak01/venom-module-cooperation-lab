@@ -286,7 +286,9 @@ def _source_artifacts(
         raise ValueError("invalid map document")
     frame = document.get("frame")
     if (
-        document.get("map_id") != manifest.map_id
+        type(document.get("schema_version")) is not int
+        or document["schema_version"] != 1
+        or document.get("map_id") != manifest.map_id
         or document.get("revision") != manifest.map_revision
         or document.get("status") != "validated"
         or not isinstance(frame, dict)
@@ -296,6 +298,27 @@ def _source_artifacts(
         or frame.get("handedness") != manifest.handedness
     ):
         raise ValueError("map document disagrees with qualified reference frame")
+    layers = document.get("layers")
+    if (
+        not isinstance(layers, list)
+        or not layers
+        or any(
+            not isinstance(layer, dict)
+            or layer.get("status") != "validated"
+            or layer.get("frame_id") != manifest.frame_id
+            for layer in layers
+        )
+    ):
+        raise ValueError("map document lacks qualified reference layers")
+    canonical = json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    if canonical != data:
+        raise ValueError("map document is not canonical")
     paths = dict(calibration_paths)
     if (
         len(paths) != len(calibration_paths)
