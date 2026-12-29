@@ -333,3 +333,14 @@ def test_cli_read_and_private_output(tmp_path, capsys):
         scope.write_text(json.dumps(original))
         assert main(args) == 2
         assert error in capsys.readouterr().err
+
+    for malformed in ('["' + "PRIVATE_MAP_DATA" + '"]', "[" * 2000 + "0" + "]" * 2000):
+        scope.write_text(malformed)
+        assert main(args) == 2
+        assert capsys.readouterr().err == "invalid geometry evidence\n"
+
+    map_path.write_text("[" * 100000 + "0" + "]" * 100000)
+    original["map_sha256"] = hashlib.sha256(map_path.read_bytes()).hexdigest()
+    scope.write_text(json.dumps(original))
+    assert main(args) == 2
+    assert capsys.readouterr().err == "invalid geometry evidence\n"

@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import mean, median
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from ..language.research_cli import limited, write_new_report
 from . import V1, Id, NonNegative, Record
@@ -363,6 +363,9 @@ def main(argv: list[str] | None = None) -> int:
             print(rendered, end="")
         else:
             write_new_report(args.output, rendered, args.root)
+    except (ValidationError, RecursionError, UnicodeError):
+        print("invalid geometry evidence", file=sys.stderr)
+        return 2
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
