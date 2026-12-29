@@ -664,3 +664,31 @@ time relative to recovered, and correct and false selections suppressed
 when independently labelled. Unlabelled physical evidence and automatic
 annotations yield observability and timings. Synthetic controls retain
 their separate generated truth and do not establish physical identity.
+
+## V17 budgeted mask fallback and selective full-context veto
+
+The V17 study uses the same detector query manifest and independent label
+contract. It measures five paired synthetic methods, with four on physical
+metadata: `baseline` (V15 local cheap masks), `full_veto` (V15 context veto),
+`candidate_local` (bounded mask fallback and local evidence), `candidate`
+(the same local method and a full-context veto only on a unique proposal),
+and `oracle` (synthetic truth masks only). Runtime research remains offline.
+
+Each decision records `fallback_attempts`, `mask_recovered` (accepted fallback
+masks), and `context_evaluated`. A query has at most one fallback attempt per
+available detector region, including the reference, with at most five total.
+The candidate methods must report equal mask counts. The candidate must evaluate
+context only on a supported local proposal; both veto methods may retain or
+reject a local selection. Each receives the same query and candidate IDs.
+The full-veto comparator may inspect context before producing a local proposal.
+Physical outcomes are scored only when independent physical labels are supplied.
+
+```bash
+python -m venom_module_cooperation_lab.perception.budgeted_study \
+  --queries /trusted/queries.jsonl --decisions /trusted/decisions.jsonl \
+  --labels /trusted/labels.jsonl --output /trusted/report.json
+```
+
+The report includes paired gains, losses, false selections, stage counts,
+latency, veto outcomes, and control strata. The evaluator does not access
+images, cameras, model weights, or the Vision implementation.
