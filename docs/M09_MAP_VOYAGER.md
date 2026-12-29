@@ -25,7 +25,10 @@ pozostaje BLOCKED bez zmierzonych danych i kwalifikacji geometrii.
   pokrycie deklarowanej niepewności ≥ 90%, poprawność stref ≥ 90%,
   pokrycie znanych stref ≥ 80%, zero błędnych i niezweryfikowanych
   twierdzeń o położeniu/strefie/relacji. Raport musi dotyczyć
-  kwalifikowanej mapy i zawierać metryki każdego zadeklarowanego źródła.
+  dokładnie jednej kwalifikowanej rewizji mapy i zawierać metryki
+  każdego zadeklarowanego źródła wraz z identycznym hashem kalibracji
+  użytej w niezależnych próbach. Starszy raport bez tych hashy wymaga
+  ponownego replay M08; dodatkowe mapy wymagają odrębnych kampanii.
 
 Każda obserwacja spatial ma jawny capture SHA, czas, rewizję mapy
 identyfikowaną hashem, hash kalibracji, status tracking, uncertainty i

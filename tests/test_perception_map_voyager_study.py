@@ -15,6 +15,7 @@ from venom_module_cooperation_lab.perception.map_voyager_study import (
     SpatialSignal,
     Truth,
     View,
+    _geometry_qualified,
     evaluate,
     main,
     replay,
@@ -311,3 +312,42 @@ def test_cli_bound_artifacts_and_report(tmp_path):
     assert main(args) == 2  # existing report is immutable
     paths["truth"].write_bytes(b"tampered")
     assert main(args) == 2
+
+
+def test_geometry_report_must_cover_exact_map_and_calibration_hashes():
+    policy = manifest(origin="measured")
+    metrics = {
+        "position_p95_error_m": 0.1,
+        "position_bound_coverage": 0.95,
+        "position_unverified_assertions": 0,
+        "zone": {
+            "accuracy_on_assertions": 1.0,
+            "coverage_on_known": 0.9,
+            "wrong": 0,
+            "unverified_assertions": 0,
+        },
+        "relation": {"wrong": 0, "unverified_assertions": 0},
+    }
+    report = {
+        "origin": "measured",
+        "partition": "test",
+        "map_id": "room",
+        "map_sha256": "a" * 64,
+        "by_source": {source: metrics for source in policy.qualified_sources},
+        "by_source_calibrations": {
+            source: [digest] for source, digest in policy.qualified_calibrations.items()
+        },
+    }
+    assert _geometry_qualified(policy, report)
+    assert not _geometry_qualified(
+        policy.model_copy(
+            update={"qualified_maps": {"room": "a" * 64, "other": "b" * 64}}
+        ),
+        report,
+    )
+    assert not _geometry_qualified(
+        policy,
+        {**report, "by_source_calibrations": {"quest": ["c" * 64], "usb": ["e" * 64]}},
+    )
+    report.pop("by_source_calibrations")
+    assert not _geometry_qualified(policy, report)

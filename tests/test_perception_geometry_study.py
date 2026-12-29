@@ -140,6 +140,9 @@ def test_accuracy_coverage_and_independent_only():
             "coverage_on_known": pytest.approx(2 / 3),
         }
     assert report["by_source"] == {"camera": summary}
+    assert report["by_source_calibrations"] == {
+        "camera": [next(iter(manifest().calibration_sha256.values()))]
+    }
     assert report["by_session"] == {"independent": summary}
 
 

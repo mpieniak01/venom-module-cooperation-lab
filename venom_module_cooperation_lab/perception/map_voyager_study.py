@@ -407,8 +407,8 @@ def _geometry_qualified(manifest: Manifest, report: object) -> bool:
     map_id = report.get("map_id")
     if (
         not isinstance(map_id, str)
-        or manifest.qualified_maps.get(map_id) != report.get("map_sha256")
         or not report.get("map_sha256")
+        or manifest.qualified_maps != {map_id: report.get("map_sha256")}
     ):
         return False
     sources = report.get("by_source")
@@ -417,7 +417,12 @@ def _geometry_qualified(manifest: Manifest, report: object) -> bool:
         or not set(manifest.qualified_sources) <= sources.keys()
     ):
         return False
+    calibrations = report.get("by_source_calibrations")
+    if not isinstance(calibrations, dict):
+        return False
     for source in manifest.qualified_sources:
+        if calibrations.get(source) != [manifest.qualified_calibrations[source]]:
+            return False
         metrics = sources[source]
         if not isinstance(metrics, dict):
             return False
