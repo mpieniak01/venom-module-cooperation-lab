@@ -161,8 +161,9 @@ def test_unlabelled_physical_and_independent_truth():
     ],
 )
 def test_record_validation(method, changes, error):
+    q = generated()
     with pytest.raises(ValueError, match=error):
-        decision(generated(), method, **changes)
+        decision(q, method, **changes)
 
 
 @pytest.mark.parametrize(
@@ -195,21 +196,22 @@ def test_paired_stage_constraints(method, changes, error):
         masks=1,
     )
     rows = [updated(row, **changes) if row.method == method else row for row in rows]
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match=error):
-        evaluate_budgeted_study([q], rows, [synthetic_label(q)])
+        evaluate_budgeted_study([q], rows, labels)
 
 
 def test_bounds_and_oracle_provenance():
     q = generated()
+    rows = paired(q, attempts=4)
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match="exceed detector region count"):
-        evaluate_budgeted_study([q], paired(q, attempts=4), [synthetic_label(q)])
+        evaluate_budgeted_study([q], rows, labels)
     unavailable = updated(q, candidates=(TARGET, updated(OTHER, detector_roi=None)))
+    unavailable_rows = paired(unavailable, attempts=1)
+    unavailable_labels = [synthetic_label(unavailable)]
     with pytest.raises(ValueError, match="outside the bounded detector cohort"):
-        evaluate_budgeted_study(
-            [unavailable],
-            paired(unavailable, attempts=1),
-            [synthetic_label(unavailable)],
-        )
+        evaluate_budgeted_study([unavailable], unavailable_rows, unavailable_labels)
     # The full-context comparator can inspect multiple candidates before abstaining.
     rows = paired(q)
     rows[1] = updated(rows[1], context_evaluated=True)
@@ -220,25 +222,25 @@ def test_bounds_and_oracle_provenance():
         == 1
     )
     physical = manifest()
+    physical_rows = paired(physical) + [decision(physical, "oracle")]
     with pytest.raises(ValueError, match="only valid for generated"):
-        evaluate_budgeted_study(
-            [physical], paired(physical) + [decision(physical, "oracle")]
-        )
+        evaluate_budgeted_study([physical], physical_rows)
 
 
 def test_complete_cohort_and_split_boundary():
     q = generated()
     rows = paired(q)
+    labels = [synthetic_label(q)]
     for invalid_rows in (rows[:-1], [*rows, rows[0]], []):
         with pytest.raises(ValueError):
-            evaluate_budgeted_study([q], invalid_rows, [synthetic_label(q)])
+            evaluate_budgeted_study([q], invalid_rows, labels)
     with pytest.raises(ValueError, match="independently generated truth"):
         evaluate_budgeted_study([q], rows)
     dev = generated("dev", split="dev", session_id=q.session_id)
+    mixed_rows = rows + paired(dev)
+    mixed_labels = [*labels, synthetic_label(dev)]
     with pytest.raises(ValueError, match="shared between splits"):
-        evaluate_budgeted_study(
-            [q, dev], rows + paired(dev), [synthetic_label(q), synthetic_label(dev)]
-        )
+        evaluate_budgeted_study([q, dev], mixed_rows, mixed_labels)
 
 
 def test_cli_round_trip_and_rejects_duplicate_output(tmp_path, capsys):
