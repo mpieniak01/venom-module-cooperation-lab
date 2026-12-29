@@ -508,6 +508,52 @@ def test_oracle_diagnostic_independent_selection_and_truth():
         summary(*args, conditions, diagnostics[:1])
 
 
+@pytest.mark.parametrize("both_unavailable", [False, True])
+def test_oracle_pair_requires_available_truth_masks(both_unavailable):
+    q = generated("v21_q", stratum="combined_similar_competitor")
+    args = single(q)
+    # The detector still has an estimated foil mask, while its independent
+    # generator mask is unavailable for both baseline and spatial diagnostics.
+    for decisions in (args[1], args[4]):
+        for index, row in enumerate(decisions):
+            regions = tuple(
+                (
+                    region("other", "unavailable", truth=False, native_min_side=60)
+                    if row.method == "oracle"
+                    else updated(item, truth_available=False, iou=None)
+                )
+                if item.candidate_id == "other"
+                else item
+                for item in row.regions
+            )
+            decisions[index] = updated(row, regions=regions)
+    conditions = [condition(q, cid) for cid in ("target", "other")]
+    diagnostics = [oracle(p, s) for p, s in zip(args[2], args[5], strict=True)]
+    if not both_unavailable:
+        with pytest.raises(
+            ValueError, match="oracle spatial evidence requires both oracle masks"
+        ):
+            summary(*args, conditions, diagnostics)
+        return
+    diagnostics[1] = updated(
+        diagnostics[1],
+        v20_status="unavailable",
+        v20_shape_score=None,
+        v20_appearance_score=None,
+        v20_partial=False,
+        v20_reason="invalid_or_missing_region",
+        v21_status="unavailable",
+        v21_shape_score=None,
+        v21_appearance_score=None,
+        v21_partial=False,
+        v21_reason="invalid_or_missing_region",
+    )
+    report = summary(*args, conditions, diagnostics)
+    evidence = report["oracle_diagnostic"]["cross_view_evidence"]
+    for method in ("v20", "v21"):
+        assert evidence[method]["different"]["status_counts"]["unavailable"] == 1
+
+
 def test_cli_receipts_and_no_overwrite(tmp_path, capsys):
     q = generated("v21_q", stratum="combined_similar_competitor")
     data = single(q)
