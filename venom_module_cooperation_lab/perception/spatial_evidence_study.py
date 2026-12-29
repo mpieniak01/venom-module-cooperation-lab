@@ -389,6 +389,43 @@ def _validate_decision(
         )
 
 
+def _match_query_pairs(
+    row: _StudyRow[PartialMaskDecision],
+    baseline_pairs: list[PartialEvidencePair],
+    spatial: dict[tuple[str, str], SpatialEvidencePair],
+    conditions: dict[tuple[str, str], FixturePairCondition],
+) -> list[_MatchedPair]:
+    query_id = row.query.query_id
+    before = row.decisions["v20_selective"]
+    matched = []
+    for pair in baseline_pairs:
+        after = spatial[query_id, pair.candidate_id]
+        _validate_pair(before, pair, after)
+        matched.append(
+            _MatchedPair(
+                pair.truth,
+                conditions.get((query_id, pair.candidate_id)),
+                pair,
+                after,
+            )
+        )
+    # No comparison receipt for early-stopped candidates; these still
+    # belong in the fresh labelled coverage denominator.
+    if _fresh_query(row.query):
+        for candidate in row.query.candidates:
+            key = (query_id, candidate.candidate_id)
+            if key not in spatial:
+                matched.append(
+                    _MatchedPair(
+                        _pair_truth(row, candidate.candidate_id),
+                        conditions[key],
+                        None,
+                        None,
+                    )
+                )
+    return matched
+
+
 def _index_spatial(
     rows: list[_StudyRow[PartialMaskDecision]],
     old: dict[str, tuple[list[PartialEvidencePair], PairCost | None]],
@@ -412,32 +449,7 @@ def _index_spatial(
     for row in rows:
         query_id = row.query.query_id
         before = row.decisions["v20_selective"]
-        matched = []
-        for pair in old[query_id][0]:
-            after = spatial[query_id, pair.candidate_id]
-            _validate_pair(before, pair, after)
-            matched.append(
-                _MatchedPair(
-                    pair.truth,
-                    conditions.get((query_id, pair.candidate_id)),
-                    pair,
-                    after,
-                )
-            )
-        # No comparison receipt for early-stopped candidates; these still
-        # belong in the fresh labelled coverage denominator.
-        if _fresh_query(row.query):
-            for candidate in row.query.candidates:
-                key = (query_id, candidate.candidate_id)
-                if key not in spatial:
-                    matched.append(
-                        _MatchedPair(
-                            _pair_truth(row, candidate.candidate_id),
-                            conditions[key],
-                            None,
-                            None,
-                        )
-                    )
+        matched = _match_query_pairs(row, old[query_id][0], spatial, conditions)
         after_decision = index[query_id]
         _validate_decision(row, after_decision, matched)
         joined[query_id] = matched
@@ -449,6 +461,28 @@ def _index_spatial(
             )
         )
     return combined, joined
+
+
+def _oracle_comparison(
+    row: _StudyRow[PartialMaskDecision],
+    pair: _MatchedPair,
+    index: dict[tuple[str, str], OracleSpatialPair],
+) -> _MatchedPair:
+    if pair.baseline is None:
+        return pair
+    item = index[row.query.query_id, pair.baseline.candidate_id]
+    if item.truth != pair.truth:
+        raise ValueError("oracle truth disagrees with independent fixture label")
+    regions = _by_region(row.decisions["oracle"])
+    has_masks = all(
+        regions[cid].status == "estimated" for cid in (None, item.candidate_id)
+    )
+    if not has_masks and (
+        item.v20_reason != "invalid_or_missing_region"
+        or item.v21_reason != "invalid_or_missing_region"
+    ):
+        raise ValueError("oracle spatial evidence requires both oracle masks")
+    return _MatchedPair(item.truth, pair.condition, item.baseline(), item.spatial())
 
 
 def _index_oracle(
@@ -469,30 +503,8 @@ def _index_oracle(
     for row in rows:
         cohort = []
         for pair in paired[row.query.query_id]:
-            if pair.condition is None:
-                continue
-            if pair.baseline is None:
-                cohort.append(pair)
-                continue
-            item = index[row.query.query_id, pair.baseline.candidate_id]
-            if item.truth != pair.truth:
-                raise ValueError(
-                    "oracle truth disagrees with independent fixture label"
-                )
-            regions = _by_region(row.decisions["oracle"])
-            has_masks = all(
-                regions[cid].status == "estimated" for cid in (None, item.candidate_id)
-            )
-            if not has_masks and (
-                item.v20_reason != "invalid_or_missing_region"
-                or item.v21_reason != "invalid_or_missing_region"
-            ):
-                raise ValueError("oracle spatial evidence requires both oracle masks")
-            cohort.append(
-                _MatchedPair(
-                    item.truth, pair.condition, item.baseline(), item.spatial()
-                )
-            )
+            if pair.condition is not None:
+                cohort.append(_oracle_comparison(row, pair, index))
         joined[row.query.query_id] = cohort
     return joined
 
@@ -691,9 +703,7 @@ def _comparable(pairs: list[_MatchedPair], method: Method) -> int:
     return sum(pair.status(method) != "unavailable" for pair in pairs)
 
 
-def _protocol_checks(
-    rows: list[_StudyRow[_RecoveryDecision]], pairs: list[_MatchedPair]
-) -> dict[str, object]:
+def _pair_protocol_checks(pairs: list[_MatchedPair]) -> dict[str, object]:
     # Only fresh designated-control strata enter H1/H2. Results from other
     # cohorts are still reported, but absent exposure cannot pass a gate.
     fresh = [pair for mode in FRESH_MODES for pair in _mode_pairs(pairs, mode)]
@@ -729,6 +739,15 @@ def _protocol_checks(
             _comparable(combined_same, "v21_selective") >= 10
         ),
     }
+    return {
+        "H1": {"passed": all(h1.values()), "checks": h1},
+        "H2": {"passed": all(h2.values()), "checks": h2},
+    }
+
+
+def _identity_protocol_check(
+    rows: list[_StudyRow[_RecoveryDecision]],
+) -> dict[str, object]:
     labelled = [row for row in rows if row.label is not None]
     outcomes = [
         (
@@ -756,25 +775,30 @@ def _protocol_checks(
         "prior_ids_and_gate_validated": True,
     }
     id_gain = _rate(gained - lost, positives) if labelled else None
+    return {
+        "passed": all(value is not False for value in h3.values())
+        if labelled
+        else None,
+        "checks": h3,
+        "positive_queries": positives if labelled else None,
+        "gained_correct": gained if labelled else None,
+        "lost_correct": lost if labelled else None,
+        "new_false": new_false if labelled else None,
+        "correct_id_gain": id_gain,
+    }
+
+
+def _protocol_checks(
+    rows: list[_StudyRow[_RecoveryDecision]], pairs: list[_MatchedPair]
+) -> dict[str, object]:
     h4 = {
         "p95_at_most_twice": _cost_report(rows, pairs)["p95_at_most_twice"] is True,
         "mask_trace_unchanged": True,
         "all_pairs_and_costs_reconciled": True,
     }
     return {
-        "H1": {"passed": all(h1.values()), "checks": h1},
-        "H2": {"passed": all(h2.values()), "checks": h2},
-        "H3": {
-            "passed": all(value is not False for value in h3.values())
-            if labelled
-            else None,
-            "checks": h3,
-            "positive_queries": positives if labelled else None,
-            "gained_correct": gained if labelled else None,
-            "lost_correct": lost if labelled else None,
-            "new_false": new_false if labelled else None,
-            "correct_id_gain": id_gain,
-        },
+        **_pair_protocol_checks(pairs),
+        "H3": _identity_protocol_check(rows),
         "H4_cost_and_trace": {"passed": all(h4.values()), "checks": h4},
     }
 
