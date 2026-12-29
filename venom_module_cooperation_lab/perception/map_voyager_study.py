@@ -4,10 +4,12 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from decimal import Decimal
+from math import fsum
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from ..language.research_cli import limited, write_new_report
 from . import V1, Id, NonNegative, Record
@@ -260,7 +262,7 @@ def _summarize(rows: list[tuple[Input, Truth, dict[Variant, Decision]]]) -> dict
     positive = sum(truth.resolvable for _, truth, _ in rows)
     for variant in ("A", "B", "C", "D"):
         correct = wrong = abstained = new_wrong = regressed = 0
-        cost = 0.0
+        costs = []
         for _, truth, decisions in rows:
             decision = decisions[variant]
             baseline = decisions["A"]
@@ -275,7 +277,7 @@ def _summarize(rows: list[tuple[Input, Truth, dict[Variant, Decision]]]) -> dict
                 not base_bad or decision.candidate_id != baseline.candidate_id
             )
             regressed += base_good and not good
-            cost += decision.cost_ms
+            costs.append(decision.cost_ms)
         report[variant] = {
             "correct": correct,
             "wrong": wrong,
@@ -283,7 +285,7 @@ def _summarize(rows: list[tuple[Input, Truth, dict[Variant, Decision]]]) -> dict
             "new_wrong": new_wrong,
             "lost_baseline_correct": regressed,
             "positive_accuracy": correct / positive if positive else None,
-            "total_cost_ms": cost,
+            "total_cost_ms": fsum(costs),
         }
     return report
 
@@ -361,24 +363,23 @@ def _case_counts(rows: list[StudyRow]) -> tuple[int, int, bool]:
     return positive, len(cases) - positive, complete
 
 
-def _winning_variants(stats: dict) -> list[Variant]:
+def _winning_variants(stats: dict, positive: int) -> list[Variant]:
     baseline = stats["A"]
     winners: list[Variant] = []
     variants: tuple[Variant, ...] = ("B", "C", "D")
     for variant in variants:
         candidate = stats[variant]
-        improvement = (candidate["positive_accuracy"] or 0) - (
-            baseline["positive_accuracy"] or 0
+        # Exact count arithmetic avoids cancellation at the five-point boundary.
+        accuracy_gain = positive > 0 and (
+            20 * (candidate["correct"] - baseline["correct"]) >= positive
         )
-        savings = (
-            (1 - candidate["total_cost_ms"] / baseline["total_cost_ms"])
-            if baseline["total_cost_ms"]
-            else 0
-        )
+        baseline_cost = Decimal(str(baseline["total_cost_ms"]))
+        candidate_cost = Decimal(str(candidate["total_cost_ms"]))
+        cost_saving = baseline_cost > 0 and 5 * candidate_cost <= 4 * baseline_cost
         if (
             not candidate["new_wrong"]
             and not candidate["lost_baseline_correct"]
-            and (improvement >= 0.05 or savings >= 0.2)
+            and (accuracy_gain or cost_saving)
         ):
             winners.append(variant)
     return winners
@@ -401,7 +402,7 @@ def evaluate(
         by_modality[row.modality].append(entry)
     positive, negative, complete_ablation = _case_counts(rows)
     stats = _summarize(rows)
-    winners = _winning_variants(stats)
+    winners = _winning_variants(stats, sum(label.resolvable for _, label, _ in rows))
     blockers = []
     if manifest.origin != "measured" or partition != "test":
         blockers.append("measured_test_required")
@@ -532,6 +533,9 @@ def main(argv: list[str] | None = None) -> int:
             print(rendered, end="")
         else:
             write_new_report(args.output, rendered, args.root)
+    except ValidationError:
+        print("invalid study record", file=sys.stderr)
+        return 2
     except (
         RecursionError,
         ValueError,

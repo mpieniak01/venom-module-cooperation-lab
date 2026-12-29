@@ -26,9 +26,12 @@ pozostaje BLOCKED bez zmierzonych danych i kwalifikacji geometrii.
   pokrycie znanych stref ≥ 80%, zero błędnych i niezweryfikowanych
   twierdzeń o położeniu/strefie/relacji. Raport musi dotyczyć
   dokładnie jednej kwalifikowanej rewizji mapy i zawierać metryki
-  każdego zadeklarowanego źródła wraz z identycznym hashem kalibracji
+  każdego zadeklarowanego źródła (klucze h40, quest, usb, rider, loona, xiaomi)
+  wraz z identycznym hashem kalibracji
   użytej w niezależnych próbach. Starszy raport bez tych hashy wymaga
   ponownego replay M08; dodatkowe mapy wymagają odrębnych kampanii.
+  P95 i pokrycie niepewności są oceniane dla zweryfikowanych twierdzeń
+  o położeniu. Próg pokrycia znanych przypadków dotyczy stref.
 
 Każda obserwacja spatial ma jawny capture SHA, czas, rewizję mapy
 identyfikowaną hashem, hash kalibracji, status tracking, uncertainty i
@@ -64,6 +67,7 @@ GO wymaga measured TEST, ≥3 niezależne sesje, ≥36 pozytywnych
 i ≥18 negatywnych niezależnych sytuacji, kompletnej ablacji
 RGB/IR/para, kwalifikacji M08, zero nowych błędnych oraz zero
 utraconych poprawnych asocjacji A. Wymagany wzrost poprawnych ID
-≥5 pp albo oszczędność kosztu ≥20%. Raport pokazuje wyniki łączne,
+≥5 pp albo oszczędność pełnego zmierzonego kosztu ≥20%, także przy
+identycznych decyzjach ID. Raport pokazuje wyniki łączne,
 per-session i per-modality, niezależne od aktywacji produkcyjnej.
 Dopiero po fizycznej kwalifikacji i F1/W1/F2 można rozważyć SMX-16.

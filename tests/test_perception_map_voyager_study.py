@@ -16,6 +16,7 @@ from venom_module_cooperation_lab.perception.map_voyager_study import (
     Truth,
     View,
     _geometry_qualified,
+    _winning_variants,
     evaluate,
     main,
     replay,
@@ -278,7 +279,7 @@ def test_measured_gate_requires_independent_sessions_and_all_modalities():
     )
 
 
-def test_cli_bound_artifacts_and_report(tmp_path):
+def test_cli_bound_artifacts_and_report(tmp_path, capsys):
     item = row()
     truth = label()
     frozen = baseline(item)
@@ -316,6 +317,19 @@ def test_cli_bound_artifacts_and_report(tmp_path):
     assert main(args) == 2  # existing report is immutable
     paths["truth"].write_bytes(b"tampered")
     assert main(args) == 2
+    paths["truth"].write_bytes(truth_bytes)
+    invalid = json.loads(inputs)
+    invalid["modality"] = "SYNTHETIC_PRIVATE_MARKER"
+    invalid_inputs = json.dumps(invalid).encode()
+    paths["inputs"].write_bytes(invalid_inputs)
+    paths["manifest"].write_text(
+        config.model_copy(
+            update={"inputs_sha256": digest(invalid_inputs)}
+        ).model_dump_json()
+    )
+    capsys.readouterr()
+    assert main(args) == 2
+    assert capsys.readouterr().err == "invalid study record\n"
 
 
 def test_geometry_report_must_cover_exact_map_and_calibration_hashes():
@@ -389,3 +403,27 @@ def test_next_view_requires_evidence_from_selected_sensor():
     )
     with pytest.raises(ValidationError, match="another sensor"):
         row(views=(view,))
+
+
+@pytest.mark.parametrize(
+    ("positive", "candidate_correct", "candidate_cost", "expected"),
+    [
+        (20, 12, 810, ["B"]),
+        (21, 12, 810, []),
+        (20, 11, 648, ["B"]),
+        (20, 11, 648.0000000000001, []),
+        (20, 11, 0, ["B"]),
+    ],
+)
+def test_winner_thresholds(positive, candidate_correct, candidate_cost, expected):
+    base = {
+        "correct": 11,
+        "total_cost_ms": 810,
+        "new_wrong": 0,
+        "lost_baseline_correct": 0,
+    }
+    candidate = {**base, "correct": candidate_correct, "total_cost_ms": candidate_cost}
+    assert (
+        _winning_variants({"A": base, "B": candidate, "C": base, "D": base}, positive)
+        == expected
+    )
