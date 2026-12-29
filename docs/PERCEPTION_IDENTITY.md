@@ -835,3 +835,71 @@ remain useful physical diagnostics. The evaluator validates offline traces
 without camera, image, model or Vision implementation access. Synthetic
 shape agreement describes the generated control conditions and cannot
 independently establish physical identity.
+
+## V20 partial silhouettes and foreground evidence
+
+The V20 offline evaluator compares `v19_local`, `v19_selective`,
+`v20_local`, `v20_selective` and the synthetic oracle on an equal detector
+cohort. Physical evidence omits the oracle. V20 records only its additional
+partial recovery attempts, at most one per previously unavailable region
+and 384 × 384 work pixels per attempt. V19 estimated and ambiguous masks
+retain their status, digest and IoU. Local and selective decisions share
+their method's mask trace. V20 records `native_min_side` in native pixels
+before rescaling. A known V19 native side must agree with V20; absent
+V19 metadata can be supplemented by V20. An attempted partial recovery
+requires at least 24 native pixels per side. Accepted partial masks require perturbation
+agreement ≥ 0.72.
+
+Pair truth follows the independent identity labels under the V19
+contract. Each `stability_pairs.jsonl` row records version 1, query and
+candidate IDs, `truth`, `v19_status`, `v19_score`, `v20_status`,
+`v20_shape_score`, `v20_appearance_score`, `v20_partial`,
+`v20_reason`, `reference_partial_stability`,
+`candidate_partial_stability`, `local_supported`, `context_supported`,
+`baseline_preserved` and `veto_applied`. Both V20 scores are in [0, 1]
+or both absent. Invalid and missing regions have absent scores and
+unavailable status. Appearance conflict (< 0.35) and complete-mask
+shape conflict (< 0.40) are inconsistent, in that priority order.
+Weak foreground evidence is unavailable. Informative foreground with
+appearance ≥ 0.65 and shape ≥ 0.60 for border-touching partial masks
+or ≥ 0.65 for complete masks is consistent. Other pairs are unavailable.
+
+The selective decision preserves any accepted V19 identity. For a new
+identity it requires unique V20 local support, full-context support and
+a consistent V20 pair. An inconsistent or unavailable comparison
+vetoes a new full-context-supported candidate. Comparison alone cannot
+promote an identity. The report counts retained V19 identity decisions,
+including conflicts with any new local, context or pair evidence.
+
+The `stability_costs.jsonl` trace has one row for each processed query
+with `query_id`, `pairs`, `v19_charged_ms` and `v20_charged_ms`.
+The actual comparison work is included in the respective selective
+decision latency. V20 selective latency also includes the prior decision
+work needed for preservation.
+
+```bash
+python -m venom_module_cooperation_lab.perception.partial_evidence_study \
+  --root /trusted --queries /trusted/roi_queries.jsonl \
+  --decisions /trusted/decisions.jsonl --stability-pairs /trusted/stability_pairs.jsonl \
+  --stability-costs /trusted/stability_costs.jsonl --labels /trusted/roi_labels.jsonl \
+  --output /trusted/partial_evidence_report.json
+```
+
+Reports include diagnostics for each split and its control strata. Native
+ROI recovery isolates previously unavailable regions into unknown,
+below 24, 24–47 and at least 48 pixel minimum-side groups. Its qualifying
+coverage divides accepted masks with IoU ≥ 0.5 by all eligible truth-
+bearing regions, and precision divides qualifying masks by all accepted
+truth-bearing masks. Partial perturbation agreement counts each measured
+region once. Pair availability uses explicitly consistent or inconsistent
+pairs, including weak and inconclusive scored pairs in the unavailable
+count. True consistency and false consistency both report all-pair and
+available-pair denominators. Paired comparisons report gains and losses
+of comparability and consistency separately for same and different identities.
+The observed partial diagnostic is the border-touching status of the
+compared masks; fixture partial visibility is defined independently by
+the control stratum. Labelled outcomes and measured timing are reported
+separately. For physical data without independent labels, omit
+`--labels`; identity and cross-view truth metrics remain unknown, as
+do mask IoU and qualifying recovery. These offline diagnostics cannot
+establish physical identity by themselves.

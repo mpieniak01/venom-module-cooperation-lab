@@ -65,6 +65,7 @@ tests/test_perception_foreground_roi.py
 tests/test_perception_mask_study.py
 tests/test_perception_paired.py
 tests/test_perception_paired_roi.py
+tests/test_perception_partial_evidence_study.py
 tests/test_perception_prompted_study.py
 tests/test_perception_recovery_study.py
 tests/test_pilot_quote.py
