@@ -815,8 +815,10 @@ The report presents all results by split and control stratum. Contour
 recovery measures estimates with IoU ≥ 0.5 against all truth-bearing V18
 unavailable regions (coverage), attempted truth-bearing regions (attempted
 coverage) and accepted truth-bearing estimates (precision). Contour
-perturbation stability counts each attempted region once, including a
-reference shared by multiple candidate pairs. Pair availability divides
+perturbation stability counts each region with a measured stability score
+once, including a reference shared by multiple candidate pairs. All contour
+attempts are counted separately in `contour_recovery.contour_attempts`.
+Pair availability divides
 comparable pairs by all pairs in its truth group. Consistency among
 comparable pairs uses only available comparisons as denominator, with a
 separate consistency rate among all pairs. False consistency uses different-
