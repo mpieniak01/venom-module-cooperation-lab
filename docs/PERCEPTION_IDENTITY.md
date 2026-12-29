@@ -761,3 +761,77 @@ offline metadata, without access to camera streams, source masks, model
 weights or Vision internals. Generator truth and reported IoU are scoped
 to synthetic controls. Omit labels for unlabelled physical evidence and
 output for stdout.
+
+## V19 contour recovery and cross-view mask stability
+
+The offline V19 study reuses the V18 detector cohort and identity label
+contract. Each synthetic query has five paired decisions: `v18_local`,
+`v18_selective`, `v19_local`, `v19_selective`, and `oracle`. Physical
+queries omit the oracle. The V18 methods count only their adaptive attempts.
+The V19 methods count only their contour attempts, with one additional attempt
+per V18-unavailable region (at most five per query, at most 384 × 384 work
+pixels per attempt). V18 estimates and ambiguous regions preserve their
+status, digest and IoU in V19. Both V19 decision variants share their mask
+traces. Unchanged mask digests preserve the local and selective selections.
+V19 paired runtime includes earlier stages, and the selective V19 method
+includes the V19 shape comparison. V18 shape comparison is a separate
+offline diagnostic.
+
+The `stability_pairs.jsonl` trace contains one row per reference/candidate
+pair processed by all methods, with no rows for an early detector stop.
+Each row contains `version` (1), `query_id`, `candidate_id`, `truth`,
+`v18_status`, `v18_score`, `v19_status`, `v19_score`,
+`reference_contour_stability`, `candidate_contour_stability`,
+`context_supported` and `veto_applied`. Scores range from zero to one.
+Pair status is `consistent` at score ≥ 0.65, `inconsistent` for a lower
+score and `unavailable` for a null score. Both estimates are required for
+pair comparison. Identical comparable reference and candidate masks have
+score one. When the paired V18/V19 mask digests are unchanged, the comparison
+must be identical. Contour stability is reported only for an additional contour
+attempt, and an accepted contour requires perturbation agreement ≥ 0.72.
+Reference stability is identical in each pair belonging to its query.
+
+Full context can retain or reject only the unique local proposal. Shape
+consistency adds a conservative veto only to a full-context-supported new
+candidate differing from the V18 selective selection, and only when its
+V19 pair is explicitly inconsistent, resulting in insufficient evidence.
+A consistent or unavailable comparison
+cannot promote a candidate, and cannot override a context veto.
+
+Synthetic `truth` is `same` for the independently declared present target and
+`different` for its other candidates. For an absent target all candidate
+pairs are `different`; ambiguous identity labels and present labels without
+an evaluable target have `ambiguous` pair truth. Physical pairs have null
+truth. Pair truth does not come from the compared masks.
+
+```bash
+python -m venom_module_cooperation_lab.perception.contour_mask_study \
+  --root /trusted --queries /trusted/roi_queries.jsonl \
+  --decisions /trusted/decisions.jsonl --stability-pairs /trusted/stability_pairs.jsonl \
+  --labels /trusted/roi_labels.jsonl --output /trusted/contour_mask_report.json
+```
+
+The report presents all results by split and control stratum. Contour
+recovery measures estimates with IoU ≥ 0.5 against all truth-bearing V18
+unavailable regions (coverage), attempted truth-bearing regions (attempted
+coverage) and accepted truth-bearing estimates (precision). Contour
+perturbation stability counts each region with a measured stability score
+once, including a reference shared by multiple candidate pairs. All contour
+attempts are counted separately in `contour_recovery.contour_attempts`.
+Pair availability divides
+comparable pairs by all pairs in its truth group. Consistency among
+comparable pairs uses only available comparisons as denominator, with a
+separate consistency rate among all pairs. False consistency uses different-
+identity pairs, with separate all-pair and comparable-pair denominators.
+The report counts newly comparable, newly consistent and lost consistent
+pairs and compares scores only where both methods produce them. Truth-based
+shape agreement excludes ambiguous and unknown truth. Identity gains,
+false selections, context vetoes and timings remain separately reported.
+
+For unlabelled physical evidence, omit `--labels`. Its mask IoU, qualified
+recovery, truth-based cross-view consistency and identity accuracy remain
+null. Mask lineage, coverage, work, latency and all-pair shape comparisons
+remain useful physical diagnostics. The evaluator validates offline traces
+without camera, image, model or Vision implementation access. Synthetic
+shape agreement describes the generated control conditions and cannot
+independently establish physical identity.

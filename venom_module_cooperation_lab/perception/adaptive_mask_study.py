@@ -3,7 +3,7 @@
 import sys
 from collections import Counter
 from statistics import mean
-from typing import Annotated, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -68,8 +68,9 @@ class AdaptiveMaskRegion(Record):
         return self.iou is not None and self.iou >= MIN_QUALIFYING_IOU
 
 
-class AdaptiveMaskDecision(_EvidenceDecision):
-    method: Method
+class _RecoveryDecision(_EvidenceDecision):
+    local_methods: ClassVar[set[str]]
+    context_methods: ClassVar[set[str]]
     fallback_attempts: Count
     fallback_region_ids: RegionIds
     mask_recovered: Count
@@ -99,10 +100,10 @@ class AdaptiveMaskDecision(_EvidenceDecision):
             raise ValueError(
                 "recovered IDs and count must match accepted region attempts"
             )
-        if self.method in LOCAL_METHODS and self.context_evaluated:
+        if self.method in self.local_methods and self.context_evaluated:
             raise ValueError("local methods cannot evaluate context")
         if (
-            self.method in CONTEXT_METHODS
+            self.method in self.context_methods
             and self.status == "supported"
             and not self.context_evaluated
         ):
@@ -146,13 +147,17 @@ class AdaptiveMaskDecision(_EvidenceDecision):
             raise ValueError("physical mask truth is unavailable for this study")
 
 
-def _by_region(decision: AdaptiveMaskDecision) -> dict[str | None, AdaptiveMaskRegion]:
+class AdaptiveMaskDecision(_RecoveryDecision):
+    method: Method
+    local_methods = LOCAL_METHODS
+    context_methods = CONTEXT_METHODS
+
+
+def _by_region(decision: _RecoveryDecision) -> dict[str | None, AdaptiveMaskRegion]:
     return {item.candidate_id: item for item in decision.regions}
 
 
-def _validate_pair(
-    local: AdaptiveMaskDecision, selective: AdaptiveMaskDecision
-) -> None:
+def _validate_pair(local: _RecoveryDecision, selective: _RecoveryDecision) -> None:
     if _by_region(local) != _by_region(selective):
         raise ValueError("local and selective variants must share the same mask trace")
     if selective.context_evaluated != (local.status == "supported"):
@@ -166,7 +171,14 @@ def _validate_pair(
         raise ValueError("skipped context cannot change the local decision")
 
 
-def _validate_recovery(before: AdaptiveMaskRegion, after: AdaptiveMaskRegion) -> None:
+def _validate_recovery(
+    before: AdaptiveMaskRegion,
+    after: AdaptiveMaskRegion,
+    *,
+    previous_stage: str = "V17",
+    stage: str = "V18",
+    attempt: str = "an adaptive attempt",
+) -> None:
     if before.truth_available != after.truth_available:
         raise ValueError("mask truth availability must agree across paired methods")
     if before.status != "unavailable":
@@ -175,9 +187,11 @@ def _validate_recovery(before: AdaptiveMaskRegion, after: AdaptiveMaskRegion) ->
             before.mask_digest,
             before.iou,
         ) != (after.status, after.mask_digest, after.iou):
-            raise ValueError("V18 must preserve estimated or ambiguous V17 regions")
+            raise ValueError(
+                f"{stage} must preserve estimated or ambiguous {previous_stage} regions"
+            )
     elif not after.fallback_attempted and after.status != before.status:
-        raise ValueError("mask status cannot change without an adaptive attempt")
+        raise ValueError(f"mask status cannot change without {attempt}")
 
 
 def _validate_stages(methods: dict[str, AdaptiveMaskDecision]) -> None:
@@ -202,7 +216,9 @@ def _validate_stages(methods: dict[str, AdaptiveMaskDecision]) -> None:
             raise ValueError("generator truth must cover the same declared mask cohort")
 
 
-def _mask_quality(decisions: list[AdaptiveMaskDecision]) -> dict[str, object]:
+def _mask_quality[DecisionT: _RecoveryDecision](
+    decisions: list[DecisionT],
+) -> dict[str, object]:
     regions = [item for decision in decisions for item in decision.regions]
     measured = [item.iou for item in regions if item.iou is not None]
     known = sum(item.truth_available for item in regions)
@@ -230,13 +246,19 @@ def _mask_quality(decisions: list[AdaptiveMaskDecision]) -> dict[str, object]:
     }
 
 
-def _recovery_summary(rows: list[_StudyRow[AdaptiveMaskDecision]]) -> dict[str, object]:
+def _recovery_summary[DecisionT: _RecoveryDecision](
+    rows: list[_StudyRow[DecisionT]],
+    *,
+    baseline: str = "v17_local",
+    method: str = "v18_local",
+    stage: str = "adaptive",
+) -> dict[str, object]:
     eligible: list[AdaptiveMaskRegion] = []
     for row in rows:
-        previous = _by_region(row.decisions["v17_local"])
+        previous = _by_region(row.decisions[baseline])
         eligible.extend(
             after
-            for candidate_id, after in _by_region(row.decisions["v18_local"]).items()
+            for candidate_id, after in _by_region(row.decisions[method]).items()
             if previous[candidate_id].status == "unavailable"
         )
     attempted = [item for item in eligible if item.fallback_attempted]
@@ -247,10 +269,10 @@ def _recovery_summary(rows: list[_StudyRow[AdaptiveMaskDecision]]) -> dict[str, 
     attempted_known = sum(item.truth_available for item in attempted)
     return {
         "previously_unavailable_regions": len(eligible),
-        "adaptive_attempts": len(attempted),
+        f"{stage}_attempts": len(attempted),
         "newly_accepted_masks": len(recovered),
         "truth_bearing_previously_unavailable_regions": len(known),
-        "truth_bearing_adaptive_attempts": attempted_known,
+        f"truth_bearing_{stage}_attempts": attempted_known,
         "newly_accepted_truth_bearing_masks": len(measured),
         "newly_accepted_masks_without_truth": len(recovered) - len(measured),
         "qualifying_recoveries": qualifying if known else None,
@@ -265,8 +287,8 @@ def _recovery_summary(rows: list[_StudyRow[AdaptiveMaskDecision]]) -> dict[str, 
     }
 
 
-def _false_selection_changes(
-    rows: list[_StudyRow[AdaptiveMaskDecision]], before: str, after: str
+def _false_selection_changes[DecisionT: _RecoveryDecision](
+    rows: list[_StudyRow[DecisionT]], before: str, after: str
 ) -> dict[str, object] | None:
     if not rows:
         return None
@@ -292,8 +314,8 @@ def _false_selection_changes(
     }
 
 
-def _identity_comparison(
-    rows: list[_StudyRow[AdaptiveMaskDecision]], before: str, after: str
+def _identity_comparison[DecisionT: _RecoveryDecision](
+    rows: list[_StudyRow[DecisionT]], before: str, after: str
 ) -> dict[str, object]:
     return {
         "synthetic": _false_selection_changes(

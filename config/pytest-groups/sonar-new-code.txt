@@ -59,6 +59,7 @@ tests/test_perception.py
 tests/test_perception_adaptive_mask_study.py
 tests/test_perception_bounded_roi.py
 tests/test_perception_budgeted_study.py
+tests/test_perception_contour_mask_study.py
 tests/test_perception_contrastive_study.py
 tests/test_perception_foreground_roi.py
 tests/test_perception_mask_study.py
