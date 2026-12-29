@@ -318,8 +318,18 @@ def _index_conditions(
             continue
         if row.query.data_kind != "synthetic" or row.label is None:
             raise ValueError("fresh fixture requires an independent synthetic label")
-        for candidate in row.query.candidates:
-            _validate_condition(row, index[row.query.query_id, candidate.candidate_id])
+        query_conditions = [
+            index[row.query.query_id, candidate.candidate_id]
+            for candidate in row.query.candidates
+        ]
+        references = {
+            (condition.reference_partial, condition.reference_native_min_side)
+            for condition in query_conditions
+        }
+        if len(references) > 1:
+            raise ValueError("fixture pairs disagree on common reference metadata")
+        for condition in query_conditions:
+            _validate_condition(row, condition)
     return index
 
 
@@ -686,7 +696,11 @@ def _cost_report(
             ]
         ),
         "p95_ratio": ratio,
-        "p95_at_most_twice": ratio is not None and ratio <= 2,
+        "p95_at_most_twice": (
+            isinstance(before, float)
+            and isinstance(after, float)
+            and after <= 2 * before
+        ),
         "all_pairs_and_costs_reconciled": True,
     }
 
@@ -745,10 +759,9 @@ def _pair_protocol_checks(pairs: list[_MatchedPair]) -> dict[str, object]:
     }
 
 
-def _identity_protocol_check(
-    rows: list[_StudyRow[_RecoveryDecision]],
-) -> dict[str, object]:
-    labelled = [row for row in rows if row.label is not None]
+def _identity_counts(
+    labelled: list[_StudyRow[_RecoveryDecision]],
+) -> tuple[int, int, int, int]:
     outcomes = [
         (
             _outcome(row.decisions["v20_selective"].as_baseline(), row.label),
@@ -764,28 +777,56 @@ def _identity_protocol_check(
     lost = sum(old == "correct" and new != "correct" for old, new in outcomes)
     false = {"wrong", "unjustified"}
     new_false = sum(old not in false and new in false for old, new in outcomes)
-    fresh_only = all(_fresh_query(row.query) for row in rows)
+    return positives, gained, lost, new_false
+
+
+def _identity_protocol_check(
+    rows: list[_StudyRow[_RecoveryDecision]],
+) -> dict[str, object]:
+    labelled = [row for row in rows if row.label is not None]
+    if not labelled:
+        return {
+            "passed": None,
+            "checks": {
+                "id_gain_at_least_5pp": None,
+                "no_new_false_or_lost_correct": None,
+                "prior_ids_and_gate_validated": True,
+            },
+            "positive_queries": None,
+            "gained_correct": None,
+            "lost_correct": None,
+            "new_false": None,
+            "correct_id_gain": None,
+        }
+    positives, gained, lost, new_false = _identity_counts(labelled)
+    fresh = [row for row in labelled if _fresh_query(row.query)]
+    fresh_positives, fresh_gained, fresh_lost, _ = _identity_counts(fresh)
     h3 = {
         "id_gain_at_least_5pp": (
-            positives > 0 and 20 * (gained - lost) >= positives if fresh_only else None
+            fresh_positives > 0 and 20 * (fresh_gained - fresh_lost) >= fresh_positives
+            if fresh
+            else None
         ),
-        "no_new_false_or_lost_correct": new_false == 0 and lost == 0
-        if labelled
-        else None,
+        "no_new_false_or_lost_correct": new_false == 0 and lost == 0,
         "prior_ids_and_gate_validated": True,
     }
-    id_gain = _rate(gained - lost, positives) if labelled else None
-    return {
-        "passed": all(value is not False for value in h3.values())
-        if labelled
-        else None,
+    report: dict[str, object] = {
+        "passed": all(value is not False for value in h3.values()),
         "checks": h3,
-        "positive_queries": positives if labelled else None,
-        "gained_correct": gained if labelled else None,
-        "lost_correct": lost if labelled else None,
-        "new_false": new_false if labelled else None,
-        "correct_id_gain": id_gain,
+        "positive_queries": positives,
+        "gained_correct": gained,
+        "lost_correct": lost,
+        "new_false": new_false,
+        "correct_id_gain": _rate(gained - lost, positives),
     }
+    if fresh and len(fresh) < len(labelled):
+        report["fresh_identity_gain"] = {
+            "positive_queries": fresh_positives,
+            "gained_correct": fresh_gained,
+            "lost_correct": fresh_lost,
+            "correct_id_gain": _rate(fresh_gained - fresh_lost, fresh_positives),
+        }
+    return report
 
 
 def _protocol_checks(

@@ -192,6 +192,44 @@ def test_fresh_hypotheses_require_exposure_and_exact_paired_baseline():
     assert checks["H3"]["correct_id_gain"] == 1.0
 
 
+@pytest.mark.parametrize("fresh_gain", [False, True])
+def test_mixed_history_does_not_disable_fresh_gain_gate(fresh_gain):
+    fresh = generated("v21_fresh", stratum="combined_similar_competitor")
+    history = generated("history")
+    fresh_receipts = single(fresh, prior=not fresh_gain, veto=fresh_gain)
+    historical_receipts = single(history, veto=not fresh_gain, prior=fresh_gain)
+    args = [
+        left + right
+        for left, right in zip(fresh_receipts, historical_receipts, strict=True)
+    ]
+    report = summary(*args, [condition(fresh, cid) for cid in ("target", "other")])
+    h3 = report["v21_protocol_checks"]["H3"]
+    assert h3["positive_queries"] == 2
+    assert h3["gained_correct"] == 1
+    assert h3["correct_id_gain"] == 0.5
+    assert h3["checks"]["id_gain_at_least_5pp"] is fresh_gain
+    assert h3["passed"] is fresh_gain
+    assert h3["fresh_identity_gain"] == {
+        "positive_queries": 1,
+        "gained_correct": int(fresh_gain),
+        "lost_correct": 0,
+        "correct_id_gain": float(fresh_gain),
+    }
+
+
+def test_zero_cost_early_stop_satisfies_h4_without_ratio():
+    q = generated("zero", reference_detector_roi=None)
+    old = [
+        updated(decision(q, method, (), status="reference_unavailable"), elapsed_ms=0.0)
+        for method in METHODS
+    ]
+    after = selection(old[3], [])
+    report = summary([q], old, [], [], [after], [], [synthetic_label(q)])
+    assert report["cost"]["p95_ratio"] is None
+    assert report["cost"]["p95_at_most_twice"] is True
+    assert report["v21_protocol_checks"]["H4_cost_and_trace"]["passed"] is True
+
+
 def test_manifest_pair_without_comparator_counts_unavailable():
     q = generated(
         "v21_stop",
@@ -393,6 +431,21 @@ def test_fixture_condition_mismatch(changes, message):
     conditions[1] = updated(conditions[1], **changes)
     with pytest.raises(ValueError, match=message):
         summary(*args, conditions)
+
+
+@pytest.mark.parametrize(
+    "change", [{"reference_partial": False}, {"reference_native_min_side": 60}]
+)
+def test_fixture_reference_metadata_must_be_shared_even_without_trace(change):
+    q = generated(
+        "v21_stop", stratum="combined_similar_competitor", reference_detector_roi=None
+    )
+    old = [decision(q, m, (), status="reference_unavailable") for m in METHODS]
+    after = selection(old[3], [])
+    conditions = [condition(q, cid) for cid in ("target", "other")]
+    conditions[1] = updated(conditions[1], **change)
+    with pytest.raises(ValueError, match="common reference metadata"):
+        summary([q], old, [], [], [after], [], [synthetic_label(q)], conditions)
 
 
 def test_condition_coverage_and_no_guessing_from_stratum():

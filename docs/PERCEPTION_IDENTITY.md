@@ -974,8 +974,12 @@ in the combined stratum. H3 requires ≥5 percentage points correct
 selective ID gain across all fresh positives, no new false or lost
 correct IDs, and validated retention and selection gates. Historical
 H3 checks retention and false selections without the fresh gain gate.
+For mixed cohorts, H3 applies the gain threshold on the fresh subset
+and checks selection safety over every labelled query. Its report
+includes the fresh gain counts alongside the overall counts.
 The report checks H4 cost and mask traces per split, with p95 ≤2×
-against the matched V20 decision cost. Cross-run reproducibility and
+against the matched V20 decision cost. A pair of zero p95 costs satisfies
+the inequality while its ratio remains undefined. Cross-run reproducibility and
 other experimental limits require the study's separate audit.
 
 Historical replay omits fixture and oracle diagnostic arguments. Physical
