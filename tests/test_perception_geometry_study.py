@@ -29,6 +29,7 @@ def manifest(**changes):
             "unit": "m",
             "axes": ("x", "y", "z"),
             "handedness": "right",
+            "origin": "fixture",
             "sessions": (
                 {"session_id": "fit-and-check", "partition": "dev"},
                 {"session_id": "independent", "partition": "test"},
@@ -72,11 +73,13 @@ def prediction(case_id, **changes):
             "map_revision": "r1",
             "map_sha256": MAP_HASH,
             "status": "qualified",
+            "origin": "fixture",
             "capture_clock_id": "monotonic",
             "pose_clock_id": "monotonic",
             "capture_ms": 100.0,
             "pose_ms": 102.0,
             "position_m": (0.0, 0.0, 0.0),
+            "position_error_bound_m": 1.5,
             "zone": "room",
             "relation": "on",
             "elapsed_ms": 5.0,
@@ -106,6 +109,7 @@ def test_accuracy_coverage_and_independent_only():
             status="unavailable",
             pose_ms=None,
             position_m=None,
+            position_error_bound_m=None,
             zone=None,
             relation=None,
         ),
@@ -113,6 +117,7 @@ def test_accuracy_coverage_and_independent_only():
         prediction("wrong", position_m=(3.0, 0.0, 0.0), zone="other", relation="near"),
     ]
     report = evaluate_geometry(manifest(), rows, outputs, "test")
+    assert report["origin"] == "fixture"
     assert report["fit_cases_excluded"] == 1
     summary = report["independent"]
     assert summary["cases"] == 4
@@ -122,6 +127,8 @@ def test_accuracy_coverage_and_independent_only():
     assert summary["position_median_error_m"] == 1.5
     assert summary["position_p95_error_m"] == summary["position_max_error_m"] == 2.0
     assert summary["position_unverified_assertions"] == 1
+    assert summary["position_bound_violations"] == 1
+    assert summary["position_bound_coverage"] == 0.5
     for category in ("zone", "relation"):
         assert summary[category] == {
             "known": 3,
@@ -149,7 +156,17 @@ def test_accuracy_coverage_and_independent_only():
         ({"pose_clock_id": "different"}, "stale or missing"),
         ({"pose_ms": 111.0}, "stale or missing"),
         ({"status": "unavailable"}, "contains an assertion"),
-        ({"zone": None, "relation": None, "position_m": None}, "no assertion"),
+        ({"origin": "measured"}, "differs from study origin"),
+        ({"position_error_bound_m": None}, "provided together"),
+        (
+            {
+                "zone": None,
+                "relation": None,
+                "position_m": None,
+                "position_error_bound_m": None,
+            },
+            "no assertion",
+        ),
     ],
 )
 def test_invalid_predictions(changes, message):
@@ -181,6 +198,7 @@ def test_no_measurements_reports_null_not_accuracy():
         status="unavailable",
         pose_ms=None,
         position_m=None,
+        position_error_bound_m=None,
         zone=None,
         relation=None,
     )
@@ -200,6 +218,7 @@ def test_no_measurements_reports_null_not_accuracy():
     assert report["coverage"] == 0
     assert report["position_coverage"] is None
     assert report["position_mean_error_m"] is None
+    assert report["position_bound_coverage"] is None
     assert report["position_p95_error_m"] is None
     assert report["zone"]["accuracy_on_assertions"] is None
 
@@ -220,7 +239,7 @@ def test_cli_read_and_private_output(tmp_path, capsys):
                 "frame": {
                     "id": "world",
                     "unit": "m",
-                    "axes": ["x", "y", "z"],
+                    "axes": ["right", "forward", "up"],
                     "handedness": "right",
                 },
             }
@@ -233,6 +252,7 @@ def test_cli_read_and_private_output(tmp_path, capsys):
     scope.write_text(
         manifest(
             map_sha256=map_sha,
+            axes=("right", "forward", "up"),
             truth_sha256=hashlib.sha256(truth.read_bytes()).hexdigest(),
             calibration_sha256={"cal1": calibration_sha},
         ).model_dump_json()

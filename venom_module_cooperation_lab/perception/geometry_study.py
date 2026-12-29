@@ -21,6 +21,11 @@ Coordinate = Annotated[float, Field(ge=-1_000_000_000, le=1_000_000_000)]
 Point = tuple[Coordinate, Coordinate, Coordinate]
 Relation = Literal["inside", "on", "near"]
 Partition = Literal["dev", "test"]
+StudyOrigin = Literal["fixture", "measured"]
+ReferenceAxes = (
+    tuple[Literal["x"], Literal["y"], Literal["z"]]
+    | tuple[Literal["right"], Literal["forward"], Literal["up"]]
+)
 
 
 class SpatialSession(Record):
@@ -37,7 +42,8 @@ class GeometryManifest(V1):
     truth_sha256: Digest
     frame_id: Id
     unit: Literal["m"]
-    axes: tuple[Literal["x"], Literal["y"], Literal["z"]]
+    axes: ReferenceAxes
+    origin: StudyOrigin
     handedness: Literal["right"]
     sessions: tuple[SpatialSession, ...] = Field(min_length=1)
     calibration_sha256: dict[Id, Digest] = Field(min_length=1)
@@ -67,11 +73,13 @@ class GeometryPrediction(V1):
     map_revision: Id
     map_sha256: Digest
     status: Literal["qualified", "unavailable"]
+    origin: StudyOrigin
     capture_clock_id: Id
     pose_clock_id: Id | None
     capture_ms: NonNegative
     pose_ms: NonNegative | None
     position_m: Point | None
+    position_error_bound_m: Annotated[float, Field(gt=0)] | None
     zone: Id | None
     relation: Relation | None
     elapsed_ms: NonNegative
@@ -108,6 +116,10 @@ def _validate_pair(
         != manifest.calibration_sha256.get(case.calibration_id)
     ):
         raise ValueError("inconsistent source or calibration")
+    if result.origin != manifest.origin:
+        raise ValueError("prediction origin differs from study origin")
+    if (result.position_m is None) != (result.position_error_bound_m is None):
+        raise ValueError("position and error bound must be provided together")
     has_output = any(
         item is not None for item in (result.position_m, result.zone, result.relation)
     )
@@ -138,11 +150,18 @@ def _percentile95(values: list[float]) -> float | None:
 def _summary(
     rows: list[tuple[GeometryCase, GeometryPrediction]],
 ) -> dict[str, object]:
-    errors = [
-        dist(case.reference_position_m, result.position_m)
+    errors_and_bounds = [
+        (
+            dist(case.reference_position_m, result.position_m),
+            result.position_error_bound_m,
+        )
         for case, result in rows
-        if case.reference_position_m is not None and result.position_m is not None
+        if case.reference_position_m is not None
+        and result.position_m is not None
+        and result.position_error_bound_m is not None
     ]
+    errors = [error for error, _ in errors_and_bounds]
+    bound_violations = sum(error > bound for error, bound in errors_and_bounds)
     qualified = sum(result.status == "qualified" for _, result in rows)
     known_position = sum(case.reference_position_m is not None for case, _ in rows)
     zone_pairs = [(case.reference_zone, result.zone) for case, result in rows]
@@ -160,6 +179,8 @@ def _summary(
         "position_median_error_m": median(errors) if errors else None,
         "position_p95_error_m": _percentile95(errors),
         "position_max_error_m": max(errors) if errors else None,
+        "position_bound_violations": bound_violations,
+        "position_bound_coverage": _rate(len(errors) - bound_violations, len(errors)),
         "position_unverified_assertions": sum(
             case.reference_position_m is None and result.position_m is not None
             for case, result in rows
@@ -231,6 +252,7 @@ def evaluate_geometry(
         "map_sha256": manifest.map_sha256,
         "truth_sha256": manifest.truth_sha256,
         "partition": partition,
+        "origin": manifest.origin,
         "fit_cases_excluded": fit_count,
         "independent": _summary(checks),
         "by_source": {key: _summary(rows) for key, rows in sorted(by_source.items())},
