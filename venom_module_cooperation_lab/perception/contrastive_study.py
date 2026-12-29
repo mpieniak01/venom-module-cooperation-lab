@@ -65,7 +65,7 @@ def _validate_veto(methods: dict[str, ContrastiveDecision]) -> None:
 
 
 def _method_summary[DecisionT: _EvidenceDecision](
-    rows: list[_StudyRow[DecisionT]], method: str
+    rows: list[_StudyRow[DecisionT]], method: str, *, baseline_method: str = "baseline"
 ) -> dict[str, object]:
     decisions = [row.decisions[method] for row in rows]
     counts = Counter(item.status for item in decisions)
@@ -77,14 +77,21 @@ def _method_summary[DecisionT: _EvidenceDecision](
         "elapsed_ms": _elapsed_summary([item.elapsed_ms for item in decisions]),
         "paired_delta_elapsed_ms_to_baseline": _elapsed_summary(
             [
-                row.decisions[method].elapsed_ms - row.decisions["baseline"].elapsed_ms
+                row.decisions[method].elapsed_ms
+                - row.decisions[baseline_method].elapsed_ms
                 for row in rows
             ]
         ),
         "synthetic": _outcomes(
-            [row for row in rows if row.query.data_kind == "synthetic"], method
+            [row for row in rows if row.query.data_kind == "synthetic"],
+            method,
+            baseline_method=baseline_method,
         ),
-        "physical": _outcomes([row for row in rows if row.physical_truth], method),
+        "physical": _outcomes(
+            [row for row in rows if row.physical_truth],
+            method,
+            baseline_method=baseline_method,
+        ),
     }
 
 

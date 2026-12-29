@@ -695,3 +695,69 @@ python -m venom_module_cooperation_lab.perception.budgeted_study \
 The report includes paired gains, losses, false selections, stage counts,
 latency, veto outcomes, and control strata. The evaluator does not access
 images, cameras, model weights, or the Vision implementation.
+
+## V18 adaptive mask recovery with paired V17 comparators
+
+The offline adaptive-mask study freezes the V17 detector cohort and identity
+label contract. It requires five paired method decisions per generated query
+and four per physical query.
+
+| Method | Mask and identity evidence |
+| --- | --- |
+| `v17_local` | V17 mask preparation (including its original bounded fallback) and local matching |
+| `v17_selective` | The paired V17 local proposal and selective context veto |
+| `v18_local` | V17 preparation followed by at most one adaptive attempt on each V17-unavailable region, then local matching |
+| `v18_selective` | The paired V18 local proposal and selective context veto |
+| `oracle` | Generator truth masks and selective context, synthetic only |
+
+The existing V17 schema remains supported by its evaluator. The V18 decision
+schema adds `recovered_region_ids` and the bounded `regions` trace. Each region
+records the original detector candidate ID (JSON null for the reference),
+mask status (`estimated`, `ambiguous`, or `unavailable`), its
+`fallback_attempted` flag and `fallback_work_pixels`, a SHA-256 digest of
+the accepted binary mask including its shape, `truth_available`, and `iou`.
+A region must report IoU for an estimate with generator truth, including
+a value of zero when the estimate has no overlap with truth. Other estimates
+and unavailable or ambiguous masks have null IoU.
+
+All methods share the query and detector region IDs. Early detector stops
+have empty traces and agree across methods. A processed query has one
+reference and one to four detector candidates with at most five attempts in
+each method. Attempted and recovered region IDs and counts are validated
+against the traces. Each attempt has positive counted work of at most
+384 × 384 pixels. V17 counts its original mask fallback, while V18 reports
+only the additional adaptive attempt. The paired total runtime includes
+both stages for V18. Estimated and ambiguous V17 masks retain the same
+status, digest and IoU, without an additional adaptive attempt. Local and
+selective methods share their mask traces exactly. Selective methods
+evaluate context only on a unique supported local candidate and may
+keep or veto that candidate.
+
+```bash
+python -m venom_module_cooperation_lab.perception.adaptive_mask_study \
+  --root /trusted --queries /trusted/roi_queries.jsonl \
+  --decisions /trusted/decisions.jsonl --labels /trusted/roi_labels.jsonl \
+  --output /trusted/adaptive_mask_report.json
+```
+
+Per split and control stratum, the paired report includes recovery rates,
+identity gains and losses against the corresponding V17 comparator,
+introduced and removed false selections by query ID, context vetoes and
+latency. The mask-quality report includes available mask coverage,
+fallback work, IoU count, median, 95th percentile, maximum and mean for
+measured estimates. It also reports precision for measured masks with
+IoU ≥ 0.5 and coverage among all truth-bearing regions. The
+`adaptive_recovery` section isolates previously unavailable V17 regions.
+Its qualifying recovery coverage divides newly qualifying masks by all
+truth-bearing previously unavailable regions, while attempted coverage
+uses only the attempted truth-bearing regions. Newly accepted-mask
+precision uses the truth-bearing accepted masks as denominator.
+The report counts accepted masks with unknown truth separately. For
+physical evidence, mask IoU and qualifying metrics remain null. Physical
+identity outcomes require independent labels.
+
+This evaluator validates mask lineage and reported measurements from
+offline metadata, without access to camera streams, source masks, model
+weights or Vision internals. Generator truth and reported IoU are scoped
+to synthetic controls. Omit labels for unlabelled physical evidence and
+output for stdout.

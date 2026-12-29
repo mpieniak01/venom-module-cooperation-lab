@@ -321,6 +321,7 @@ def _index_study_rows[DecisionT: _PairedDecision](
     methods_in_study: tuple[str, ...],
     primary: tuple[str, ...],
     validate_stages: Callable[[dict[str, DecisionT]], None],
+    baseline_method: str = "baseline",
 ) -> list[_StudyRow[DecisionT]]:
     index = {query.query_id: query for query in queries}
     if not queries or len(index) != len(queries):
@@ -339,7 +340,16 @@ def _index_study_rows[DecisionT: _PairedDecision](
         _validate_truth(query, label)
         validate_stages(methods)
         rows.append(_StudyRow(query, methods, label))
-    _disjoint_splits([row.baseline for row in rows])
+    _disjoint_splits(
+        [
+            _Row(
+                row.query,
+                {"detector": row.decisions[baseline_method].as_baseline()},
+                row.label,
+            )
+            for row in rows
+        ]
+    )
     return rows
 
 
@@ -408,7 +418,7 @@ def _quality_summary[DecisionT: _Decision](
 
 
 def _outcomes[DecisionT: _PairedDecision](
-    rows: list[_StudyRow[DecisionT]], method: str
+    rows: list[_StudyRow[DecisionT]], method: str, *, baseline_method: str = "baseline"
 ) -> dict[str, object] | None:
     if not rows:
         return None
@@ -419,7 +429,7 @@ def _outcomes[DecisionT: _PairedDecision](
         if row.label is not None
     ]
     baseline = [
-        _outcome(row.decisions["baseline"].as_baseline(), row.label)
+        _outcome(row.decisions[baseline_method].as_baseline(), row.label)
         for row in rows
         if row.label is not None
     ]
