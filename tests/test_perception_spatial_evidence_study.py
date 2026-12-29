@@ -444,8 +444,9 @@ def test_fixture_reference_metadata_must_be_shared_even_without_trace(change):
     after = selection(old[3], [])
     conditions = [condition(q, cid) for cid in ("target", "other")]
     conditions[1] = updated(conditions[1], **change)
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match="common reference metadata"):
-        summary([q], old, [], [], [after], [], [synthetic_label(q)], conditions)
+        summary([q], old, [], [], [after], [], labels, conditions)
 
 
 def test_condition_coverage_and_no_guessing_from_stratum():
