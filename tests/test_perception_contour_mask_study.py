@@ -321,14 +321,15 @@ def test_pairs_cannot_duplicate_omit_or_skip_required_veto():
         summary([q], rows, pairs, labels)
 
 
-def test_identical_masks_require_exact_comparable_agreement():
+@pytest.mark.parametrize("inexact_score", [0.8, 0.999999])
+def test_identical_masks_require_exact_comparable_agreement(inexact_score):
     q = generated()
     same_mask = region(None).mask_digest
     masks = (region(None), region("target", mask_digest=same_mask), region("other"))
     rows = cohort(q, previous=masks)
     labels = [synthetic_label(q)]
     pairs = [
-        pair(q, "target", truth="same", before=0.8, after=0.8),
+        pair(q, "target", truth="same", before=inexact_score, after=inexact_score),
         pair(q, "other", truth="different", before=0.4, after=0.4),
     ]
     with pytest.raises(ValueError, match="identical comparable masks"):

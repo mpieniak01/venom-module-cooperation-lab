@@ -67,13 +67,12 @@ class StabilityPair(V1):
     @model_validator(mode="after")
     def check_scores(self) -> Self:
         for status, score in (self.before, self.after):
-            expected = (
-                "unavailable"
-                if score is None
-                else "consistent"
-                if score >= MIN_PAIR_STABILITY
-                else "inconsistent"
-            )
+            if score is None:
+                expected = "unavailable"
+            elif score >= MIN_PAIR_STABILITY:
+                expected = "consistent"
+            else:
+                expected = "inconsistent"
             if expected != status:
                 raise ValueError(
                     "pair status disagrees with score and stability threshold"
@@ -186,7 +185,7 @@ def _validate_pair_evidence(
         if (
             status != "unavailable"
             and regions[None].mask_digest == regions[pair.candidate_id].mask_digest
-            and score != 1.0
+            and (score is None or score < 1.0)
         ):
             raise ValueError("identical comparable masks must agree exactly")
     if (
