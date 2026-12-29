@@ -392,8 +392,10 @@ def test_cross_record_pair_invariants(index, changes, message):
     q = generated()
     rows, pairs = fixture(q)
     pairs[index] = updated(pairs[index], **changes)
+    costs = [cost(q)]
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match=message):
-        summary([q], rows, pairs, [cost(q)], [synthetic_label(q)])
+        summary([q], rows, pairs, costs, labels)
 
 
 @pytest.mark.parametrize("score", [None, 0.71])
@@ -401,8 +403,10 @@ def test_recovery_requires_stability(score):
     q = generated()
     rows, pairs = fixture(q)
     pairs = [updated(p, reference_partial_stability=score) for p in pairs]
+    costs = [cost(q)]
+    labels = [synthetic_label(q)]
     with pytest.raises(ValueError, match="stable perturbation agreement"):
-        summary([q], rows, pairs, [cost(q)], [synthetic_label(q)])
+        summary([q], rows, pairs, costs, labels)
 
 
 @pytest.mark.parametrize("side", [None, 23])
@@ -456,17 +460,19 @@ def test_incomplete_cost_and_pair_cohorts():
     q = generated()
     rows, pairs = fixture(q)
     labels = [synthetic_label(q)]
+    valid_costs = [cost(q)]
     for bad_pairs in ([pairs[0]], [pairs[0], pairs[0]]):
         with pytest.raises(ValueError, match="pair.*cover"):
-            summary([q], rows, bad_pairs, [cost(q)], labels)
+            summary([q], rows, bad_pairs, valid_costs, labels)
     for costs in ([], [cost(q, pairs=1)]):
         with pytest.raises(ValueError, match="pair costs must cover"):
             summary([q], rows, pairs, costs, labels)
     for costs in ([cost(q), cost(q)], [cost(q, query_id="missing")]):
         with pytest.raises(ValueError, match="out-of-manifest pair cost"):
             summary([q], rows, pairs, costs, labels)
+    excessive_costs = [cost(q, v20_charged_ms=9.0)]
     with pytest.raises(ValueError, match="exceeds end-to-end"):
-        summary([q], rows, pairs, [cost(q, v20_charged_ms=9.0)], labels)
+        summary([q], rows, pairs, excessive_costs, labels)
 
 
 def test_identical_baseline_masks_need_exact_agreement():
@@ -479,11 +485,12 @@ def test_identical_baseline_masks_need_exact_agreement():
         pair(q, "other", truth="different", baseline=0.8),
     ]
     labels = [synthetic_label(q)]
+    costs = [cost(q)]
     with pytest.raises(ValueError, match="identical comparable V19"):
-        summary([q], rows, pairs, [cost(q)], labels)
+        summary([q], rows, pairs, costs, labels)
     pairs[0] = updated(pairs[0], v19_score=1.0)
     assert (
-        summary([q], rows, pairs, [cost(q)], labels)["cross_view_evidence"]["v19"][
+        summary([q], rows, pairs, costs, labels)["cross_view_evidence"]["v19"][
             "comparable_pairs"
         ]
         == 2
@@ -507,6 +514,7 @@ def test_lineage_and_policy_mutations():
     q = generated()
     rows, pairs = fixture(q)
     labels = [synthetic_label(q)]
+    costs = [cost(q)]
     changed = (
         rows[2].regions[0],
         region("target", mask_digest="b" * 64),
@@ -519,47 +527,47 @@ def test_lineage_and_policy_mutations():
         rows[-1],
     ]
     with pytest.raises(ValueError, match="must preserve"):
-        summary([q], altered, pairs, [cost(q)], labels)
+        summary([q], altered, pairs, costs, labels)
     altered = [*rows[:2], rows[2], updated(rows[3], regions=changed), rows[-1]]
     with pytest.raises(ValueError, match="same mask trace"):
-        summary([q], altered, pairs, [cost(q)], labels)
+        summary([q], altered, pairs, costs, labels)
     empty = [
         decision(q, method, (), status="reference_unavailable")
         for method in METHODS[:2]
     ]
     with pytest.raises(ValueError, match="same detector regions"):
-        summary([q], empty + rows[2:], pairs, [cost(q)], labels)
+        summary([q], empty + rows[2:], pairs, costs, labels)
     wrong = (region(None, "unavailable", truth=False), *rows[-1].regions[1:])
+    altered_oracle = [*rows[:-1], decision(q, "oracle", wrong)]
     with pytest.raises(ValueError, match="same declared mask cohort"):
-        summary(
-            [q], [*rows[:-1], decision(q, "oracle", wrong)], pairs, [cost(q)], labels
-        )
+        summary([q], altered_oracle, pairs, costs, labels)
 
     old_rows, old_pairs = fixture(q, prior=True)
     old_rows[3] = updated(
         old_rows[3], candidate_id=None, status="insufficient_evidence"
     )
     with pytest.raises(ValueError, match="retain prior ID"):
-        summary([q], old_rows, old_pairs, [cost(q)], labels)
+        summary([q], old_rows, old_pairs, costs, labels)
     old_rows[2] = updated(old_rows[2], candidate_id="other")
     with pytest.raises(ValueError, match="preserve local selection"):
-        summary([q], old_rows, old_pairs, [cost(q)], labels)
+        summary([q], old_rows, old_pairs, costs, labels)
 
 
 def test_veto_and_context_cannot_change_status_without_support():
     q = generated()
     labels = [synthetic_label(q)]
+    costs = [cost(q)]
     rows, pairs = fixture(q, selected="other", veto=True)
     rows[3] = updated(rows[3], status="reference_unavailable")
     with pytest.raises(ValueError, match="evidence veto must result"):
-        summary([q], rows, pairs, [cost(q)], labels)
+        summary([q], rows, pairs, costs, labels)
     rows, pairs = fixture(q, selected=None)
     rows[3] = updated(rows[3], context_evaluated=True)
     with pytest.raises(ValueError, match="context receipt"):
-        summary([q], rows, pairs, [cost(q)], labels)
+        summary([q], rows, pairs, costs, labels)
     rows[3] = updated(rows[3], context_evaluated=False, status="reference_unavailable")
     with pytest.raises(ValueError, match="skipped context"):
-        summary([q], rows, pairs, [cost(q)], labels)
+        summary([q], rows, pairs, costs, labels)
 
 
 def test_cli_validates_and_preserves_receipt(tmp_path, capsys):
