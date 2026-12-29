@@ -903,3 +903,83 @@ separately. For physical data without independent labels, omit
 `--labels`; identity and cross-view truth metrics remain unknown, as
 do mask IoU and qualifying recovery. These offline diagnostics cannot
 establish physical identity by themselves.
+
+## V21 spatial-detail evidence
+
+The independent V21 offline evaluator loads the complete validated V20
+query, decision, truth, pair and cost cohort. Supplementary
+`spatial_pairs.jsonl` contains exactly one row for each processed V20
+pair, with version 1, query and candidate IDs, matching pair truth,
+`v21_status`, `v21_shape_score`, `v21_appearance_score`, `v21_partial`,
+`v21_reason`, `v21_elapsed_ms`, `baseline_preserved` and `veto_applied`.
+Comparison scores are bounded to [0, 1].
+
+Invalid or missing regions and weak spatial evidence have absent scores
+and unavailable status. The invalid-region receipt cannot assert
+partial evidence. Overlap below 0.55 for complete or 0.45 for partial
+regions has shape only and insufficient-spatial-overlap status reason.
+With adequate overlap, appearance ≥ 0.76 is consistent unless competing
+spatial alignments are ambiguous, which requires abstention.
+Complete pairs with appearance ≤ 0.57 are inconsistent. Other pairs,
+including weak partial alignment, are inconclusive and unavailable.
+
+Exactly one `spatial_decisions.jsonl` row per query copies the V20
+selective decision, with only method (`v21_selective`), final candidate,
+status, and charged time permitted to change. Every accepted V20 ID
+is preserved. A new accepted ID requires the unique V20 local candidate,
+raw full-context support for that candidate and consistent V21
+comparison. All masks, digests, status, native size, attempt and context
+receipts must agree exactly with V20. Total selective elapsed time equals
+the measured V20 selective time plus every supplementary comparison time.
+An early detector stop receives no additional pair charge.
+
+Fresh `v21_*` TEST and `dev-*` DEV fixture manifests require
+`fixture_pair_conditions.jsonl` with version 1, query and candidate IDs,
+`stratum`, `case`, `similar_different`, `identical_twin`,
+`perspective_change`, `photometric_change`,
+`reference_native_min_side`, `candidate_native_min_side`,
+`reference_partial`, and `candidate_partial`. These independent fixture
+metadata cover every manifest candidate, including candidates where no
+comparison ran. Early stops are counted unavailable in fresh labelled
+coverage, with processed pair counts reported separately. Similar
+different pairs and identical twins must agree with the independent
+identity labels. The evaluator reports perspective, photometric,
+combined-change, twins, small-native ROI (24–47 px) and generator-true
+partial cohorts separately.
+
+An optional `oracle_spatial_pairs.jsonl` diagnostic covers the processed
+fresh cohort on independently generated visible masks. Each row has
+version, query and candidate IDs, truth, and the same status, shape,
+appearance, partial, reason and elapsed-time fields for both V20 and
+V21. Its comparisons and timings are reported separately from the
+primary decisions and hypotheses.
+
+```bash
+python -m venom_module_cooperation_lab.perception.spatial_evidence_study \
+  --root /trusted --queries /trusted/roi_queries.jsonl \
+  --decisions /trusted/decisions.jsonl --stability-pairs /trusted/stability_pairs.jsonl \
+  --stability-costs /trusted/stability_costs.jsonl --labels /trusted/roi_labels.jsonl \
+  --spatial-decisions /trusted/spatial_decisions.jsonl \
+  --spatial-pairs /trusted/spatial_pairs.jsonl \
+  --fixture-pair-conditions /trusted/fixture_pair_conditions.jsonl \
+  --oracle-spatial-pairs /trusted/oracle_spatial_pairs.jsonl \
+  --output /trusted/spatial_evidence_report.json
+```
+
+H1 requires ≥20 comparable same and ≥20 comparable similar-different
+pairs, ≥80% same consistency and ≤20% false consistency among comparable
+similar-different pairs. H2 requires ≥10 percentage points same-pair
+availability gain, ≥80% same consistency and ≥10 comparable same pairs
+in the combined stratum. H3 requires ≥5 percentage points correct
+selective ID gain across all fresh positives, no new false or lost
+correct IDs, and validated retention and selection gates. Historical
+H3 checks retention and false selections without the fresh gain gate.
+The report checks H4 cost and mask traces per split, with p95 ≤2×
+against the matched V20 decision cost. Cross-run reproducibility and
+other experimental limits require the study's separate audit.
+
+Historical replay omits fixture and oracle diagnostic arguments. Physical
+replay also omits labels. Without independent physical identity truth,
+truth-based outcomes and rates remain null; status, abstention, mask
+lineage, and measured cost remain observable. This evaluator is
+offline and makes no live physical identity or handoff claim.
