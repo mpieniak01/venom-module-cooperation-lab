@@ -483,6 +483,30 @@ def test_catalog_bound_replay_keeps_assistance_separate():
     result = evaluate(
         catalog_manifest(), [item], [label()], [baseline(item)], "test", True, snapshot
     )
+    for assistance in (
+        {"manual_link": None, "oracle": None},
+        {
+            "manual_link": AssistedDecision(
+                candidate_id="right", observed_ms=150, cost_ms=10
+            ),
+            "oracle": AssistedDecision(
+                candidate_id="wrong", observed_ms=150, cost_ms=0
+            ),
+        },
+    ):
+        changed = item.model_copy(update=assistance)
+        comparison = evaluate(
+            catalog_manifest(),
+            [changed],
+            [label()],
+            [baseline(changed)],
+            "test",
+            True,
+            snapshot,
+        )
+        assert comparison["variants"] == result["variants"]
+        assert comparison["eligible_variants"] == result["eligible_variants"]
+        assert comparison["assisted_comparisons"] != result["assisted_comparisons"]
     assert result["variants"]["B"]["correct"] == 1
     assert result["assisted_comparisons"]["manual_link"]["wrong"] == 1
     assert result["assisted_comparisons"]["oracle"]["correct"] == 1
@@ -508,23 +532,23 @@ def test_catalog_bound_replay_keeps_assistance_separate():
 
 
 @pytest.mark.parametrize(
-    "candidate",
+    ("candidate", "baseline_id"),
     [
-        catalog_candidate(recorded_ms=0, placement_hash="6" * 64),
-        catalog_candidate(mobility="movable", status="conflict"),
-        catalog_candidate(mobility="unknown", status="conflict"),
-        catalog_candidate(recorded_ms=0),
+        (catalog_candidate(recorded_ms=50, placement_hash="6" * 64), None),
+        (catalog_candidate(mobility="movable", status="conflict"), "right"),
+        (catalog_candidate(mobility="unknown", status="conflict"), "right"),
+        (catalog_candidate(recorded_ms=0), None),
     ],
 )
-def test_catalog_stale_movable_or_foreign_geometry_is_unknown(candidate):
+def test_catalog_stale_movable_or_foreign_geometry_is_unknown(candidate, baseline_id):
     policy = catalog_manifest()
     policy = policy.model_copy(
         update={
             "catalog": policy.catalog.model_copy(update={"max_placement_age_ms": 75})
         }
     )
-    item = row(baseline_id=None, candidates=(candidate,))
-    assert replay(policy, item)["C"].candidate_id is None
+    item = row(baseline_id=baseline_id, candidates=(candidate,))
+    assert replay(policy, item)["C"].candidate_id == baseline_id
 
 
 def test_catalog_same_category_stays_ambiguous_and_future_evidence_rejected():
