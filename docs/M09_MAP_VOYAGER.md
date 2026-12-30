@@ -71,3 +71,23 @@ utraconych poprawnych asocjacji A. Wymagany wzrost poprawnych ID
 identycznych decyzjach ID. Raport pokazuje wyniki łączne,
 per-session i per-modality, niezależne od aktywacji produkcyjnej.
 Dopiero po fizycznej kwalifikacji i F1/W1/F2 można rozważyć SMX-16.
+
+## OC16 — replay katalogu obiektów
+
+Opcjonalny manifest `catalog` zawiera SHA-256 zamrożonego snapshotu,
+wersję mapowania kategorii, SHA-256 polityki oraz limit wieku placement.
+Przekaż plik przez `--catalog-snapshot catalog.json`. Snapshot zawiera
+wersję schematu, wersję mapowania i placementy z ID kandydata, kategorią,
+rewizją obiektu, hashem placement, mobilnością i czasem rejestracji.
+Wszystkie użyte placementy muszą odpowiadać temu snapshotowi.
+
+Wejście może zawierać źródło, obserwowaną kategorię oraz dane placement
+kandydata. Sygnał przestrzenny wymaga zgodnego hasha placementu.
+Przeterminowany placement oraz konflikt położenia dla obiektu ruchomego
+lub o nieznanej mobilności skutkują stanem unknown.
+
+Raport dzieli wyniki A–D również według źródeł i pokazuje oddzielne
+porównania catalog-only, manual-link i oracle. Koszty ręcznego powiązania
+i oracle pochodzą z zamrożonych danych. Automatyczny GO wymaga kompletu
+zakwalifikowanych źródeł i poprawnego snapshotu. Porównania pomocnicze
+nie wpływają na decyzję GO.

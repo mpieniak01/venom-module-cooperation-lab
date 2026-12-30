@@ -8,8 +8,12 @@ from pydantic import ValidationError
 
 from venom_module_cooperation_lab.perception.geometry_study import SpatialSession
 from venom_module_cooperation_lab.perception.map_voyager_study import (
+    AssistedDecision,
     Baseline,
     Candidate,
+    CatalogFreeze,
+    CatalogPlacement,
+    CatalogSnapshot,
     Input,
     Manifest,
     SpatialSignal,
@@ -427,3 +431,195 @@ def test_winner_thresholds(positive, candidate_correct, candidate_cost, expected
         _winning_variants({"A": base, "B": candidate, "C": base, "D": base}, positive)
         == expected
     )
+
+
+def catalog_manifest():
+    return manifest(
+        catalog=CatalogFreeze(
+            snapshot_sha256="1" * 64,
+            mapping_version="v1",
+            policy_sha256="2" * 64,
+            max_placement_age_ms=100,
+        )
+    )
+
+
+def catalog_candidate(
+    candidate_id="right",
+    mobility="fixed",
+    recorded_ms=50,
+    status="compatible",
+    placement_hash="5" * 64,
+):
+    return Candidate(
+        candidate_id=candidate_id,
+        appearance_score=0.8,
+        eligible=True,
+        catalog=CatalogPlacement(
+            candidate_id=candidate_id,
+            category_id="chair",
+            object_revision=1,
+            placement_sha256="5" * 64,
+            mobility=mobility,
+            recorded_ms=recorded_ms,
+        ),
+        spatial=signal(status, placement_sha256=placement_hash),
+    )
+
+
+def test_catalog_bound_replay_keeps_assistance_separate():
+    good = catalog_candidate()
+    item = row(
+        source="quest",
+        observed_category_id="chair",
+        baseline_id=None,
+        candidates=(good,),
+        manual_link=AssistedDecision(candidate_id="wrong", observed_ms=150, cost_ms=10),
+        oracle=AssistedDecision(candidate_id="right", observed_ms=150, cost_ms=0),
+    )
+    snapshot = CatalogSnapshot(
+        version=1, mapping_version="v1", placements=(good.catalog,)
+    )
+    result = evaluate(
+        catalog_manifest(), [item], [label()], [baseline(item)], "test", True, snapshot
+    )
+    assert result["variants"]["B"]["correct"] == 1
+    assert result["assisted_comparisons"]["manual_link"]["wrong"] == 1
+    assert result["assisted_comparisons"]["oracle"]["correct"] == 1
+    assert result["assisted_comparisons"]["catalog_only"]["correct"] == 1
+    assert result["by_source"]["quest"]["B"]["correct"] == 1
+    assert result["decision"] == "BLOCKED"
+    assert (
+        "catalog_snapshot_required"
+        in evaluate(
+            catalog_manifest(), [item], [label()], [baseline(item)], "test", True
+        )["blockers"]
+    )
+    with pytest.raises(ValueError, match="frozen snapshot"):
+        evaluate(
+            catalog_manifest(),
+            [item],
+            [label()],
+            [baseline(item)],
+            "test",
+            True,
+            snapshot.model_copy(update={"placements": ()}),
+        )
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        catalog_candidate(recorded_ms=0, placement_hash="6" * 64),
+        catalog_candidate(mobility="movable", status="conflict"),
+        catalog_candidate(mobility="unknown", status="conflict"),
+        catalog_candidate(recorded_ms=0),
+    ],
+)
+def test_catalog_stale_movable_or_foreign_geometry_is_unknown(candidate):
+    policy = catalog_manifest()
+    policy = policy.model_copy(
+        update={
+            "catalog": policy.catalog.model_copy(update={"max_placement_age_ms": 75})
+        }
+    )
+    item = row(baseline_id=None, candidates=(candidate,))
+    assert replay(policy, item)["C"].candidate_id is None
+
+
+def test_catalog_same_category_stays_ambiguous_and_future_evidence_rejected():
+    candidates = (catalog_candidate(), catalog_candidate("wrong"))
+    item = row(
+        source="quest",
+        observed_category_id="chair",
+        baseline_id=None,
+        candidates=candidates,
+    )
+    result = evaluate(
+        catalog_manifest(), [item], [label()], [baseline(item)], "test", True
+    )
+    assert result["assisted_comparisons"]["catalog_only"]["abstained"] == 1
+    with pytest.raises(ValidationError, match="future observation"):
+        row(baseline_id=None, candidates=(catalog_candidate(recorded_ms=101),))
+    with pytest.raises(ValidationError, match="assisted decision outside"):
+        row(oracle=AssistedDecision(candidate_id="right", observed_ms=201, cost_ms=0))
+
+
+def test_catalog_snapshot_hash_and_source_qualification(tmp_path):
+    candidate = catalog_candidate()
+    item = row(source="quest", baseline_id=None, candidates=(candidate,))
+    snapshot = CatalogSnapshot(
+        version=1, mapping_version="v1", placements=(candidate.catalog,)
+    )
+    with pytest.raises(ValidationError, match="duplicate catalog candidate"):
+        CatalogSnapshot(
+            version=1,
+            mapping_version="v1",
+            placements=(candidate.catalog, candidate.catalog),
+        )
+    with pytest.raises(ValueError, match="mapping version mismatch"):
+        evaluate(
+            catalog_manifest(),
+            [item],
+            [label()],
+            [baseline(item)],
+            "test",
+            True,
+            snapshot.model_copy(update={"mapping_version": "v2"}),
+        )
+    for source, blocker in (
+        (None, "missing_capture_source"),
+        ("h40", "unqualified_capture_source"),
+    ):
+        changed = item.model_copy(update={"source": source})
+        result = evaluate(
+            catalog_manifest(),
+            [changed],
+            [label()],
+            [baseline(changed)],
+            "test",
+            True,
+            snapshot,
+        )
+        assert blocker in result["blockers"]
+        assert (
+            result["assisted_comparisons"]["catalog_only"]["recorded_cost_ms"] is None
+        )
+
+    files = {
+        "inputs": item.model_dump_json(),
+        "truth": label().model_dump_json(),
+        "baseline": baseline(item).model_dump_json(),
+        "geometry-report": json.dumps({"origin": "fixture"}),
+        "catalog-snapshot": snapshot.model_dump_json(),
+    }
+
+    def digest(name):
+        return hashlib.sha256(files[name].encode()).hexdigest()
+
+    policy = catalog_manifest()
+    config = policy.model_copy(
+        update={
+            "inputs_sha256": digest("inputs"),
+            "truth_sha256": digest("truth"),
+            "baseline_sha256": digest("baseline"),
+            "geometry_report_sha256": digest("geometry-report"),
+            "catalog": policy.catalog.model_copy(
+                update={"snapshot_sha256": digest("catalog-snapshot")}
+            ),
+        }
+    )
+    files["manifest"] = config.model_dump_json()
+    report = tmp_path / "report.json"
+    args = ["--root", str(tmp_path), "--partition", "test", "--output", str(report)]
+    for name, content in files.items():
+        path = tmp_path / name
+        path.write_text(content)
+        args.extend(("--" + name, str(path)))
+    assert main(args) == 0
+    result = json.loads(report.read_bytes())
+    assert result["catalog"]["snapshot_sha256"] == digest("catalog-snapshot")
+    report.unlink()
+    (tmp_path / "catalog-snapshot").write_text("{}")
+    assert main(args) == 2
+    assert not report.exists()

@@ -28,6 +28,33 @@ Variant = Literal["A", "B", "C", "D"]
 Score = Annotated[float, Field(ge=0, le=1)]
 
 
+class CatalogFreeze(Record):
+    snapshot_sha256: Digest
+    mapping_version: Id
+    policy_sha256: Digest
+    max_placement_age_ms: Annotated[float, Field(gt=0)]
+
+
+class CatalogPlacement(Record):
+    candidate_id: Id  # anonymous campaign ID; never a human-readable object name
+    category_id: Id
+    object_revision: Annotated[int, Field(ge=1)]
+    placement_sha256: Digest | None
+    mobility: Literal["fixed", "movable", "unknown"]
+    recorded_ms: NonNegative
+
+
+class CatalogSnapshot(V1):
+    mapping_version: Id
+    placements: tuple[CatalogPlacement, ...]
+
+    @model_validator(mode="after")
+    def unique_candidates(self):
+        if len({item.candidate_id for item in self.placements}) != len(self.placements):
+            raise ValueError("duplicate catalog candidate")
+        return self
+
+
 class Manifest(V1):
     origin: StudyOrigin
     baseline_sha256: Digest
@@ -43,6 +70,7 @@ class Manifest(V1):
     ranking_bonus: Score
     # Amortized measured mapping/calibration cost per evaluated case.
     spatial_cost_ms: NonNegative
+    catalog: CatalogFreeze | None = None
 
     @model_validator(mode="after")
     def unique_scope(self):
@@ -65,6 +93,7 @@ class SpatialSignal(Record):
     status: Literal["compatible", "conflict", "unknown"]
     uncertainty_m: NonNegative | None
     tracking: Literal["tracked", "lost", "unknown"]
+    placement_sha256: Digest | None = None
 
 
 class Candidate(Record):
@@ -72,6 +101,7 @@ class Candidate(Record):
     appearance_score: Score
     eligible: bool
     spatial: SpatialSignal | None = None
+    catalog: CatalogPlacement | None = None
 
 
 class View(Record):
@@ -81,6 +111,12 @@ class View(Record):
     observed_ms: NonNegative
     total_cost_ms: NonNegative
     candidates: tuple[Candidate, ...]
+
+
+class AssistedDecision(Record):
+    candidate_id: Id | None
+    observed_ms: NonNegative
+    cost_ms: NonNegative
 
 
 class Input(V1):
@@ -95,6 +131,10 @@ class Input(V1):
     spatial_path_cost_ms: NonNegative
     candidates: tuple[Candidate, ...]
     views: tuple[View, ...] = ()
+    source: Source | None = None
+    observed_category_id: Id | None = None
+    manual_link: AssistedDecision | None = None
+    oracle: AssistedDecision | None = None
 
     @model_validator(mode="after")
     def causal(self):
@@ -105,9 +145,14 @@ class Input(V1):
             *(item.candidate_id for item in self.candidates if item.eligible),
         }:
             raise ValueError("baseline identity outside eligible candidates")
-        _check_candidates(self.candidates, self.capture_sha256, self.decision_ms)
+        _check_candidates(
+            self.candidates, self.capture_sha256, self.decision_ms, self.source
+        )
         if len({view.source for view in self.views}) != len(self.views):
             raise ValueError("duplicate available view")
+        for assistance in (self.manual_link, self.oracle):
+            if assistance is not None and assistance.observed_ms > self.deadline_ms:
+                raise ValueError("assisted decision outside causal window")
         for view in self.views:
             if not self.decision_ms < view.observed_ms <= self.deadline_ms:
                 raise ValueError("next view outside causal window")
@@ -127,6 +172,13 @@ def _check_candidates(
         raise ValueError("duplicate candidate identity")
     for item in candidates:
         signal = item.spatial
+        if item.catalog and (
+            item.catalog.candidate_id != item.candidate_id
+            or item.catalog.recorded_ms > now
+        ):
+            raise ValueError(
+                "catalog candidate from another identity or future observation"
+            )
         if signal and (signal.capture_sha256 != capture or signal.observed_ms > now):
             raise ValueError("spatial evidence from another or future capture")
         if signal and source is not None and signal.source != source:
@@ -163,7 +215,8 @@ class Decision(Record):
     selected_source: Source | None = None
 
 
-def _spatial(manifest: Manifest, signal: SpatialSignal | None, now: float) -> str:
+def _spatial(manifest: Manifest, candidate: Candidate, now: float) -> str:
+    signal = candidate.spatial
     if (
         signal is None
         or signal.tracking != "tracked"
@@ -176,6 +229,16 @@ def _spatial(manifest: Manifest, signal: SpatialSignal | None, now: float) -> st
         or signal.uncertainty_m > manifest.max_uncertainty_m
     ):
         return "unknown"
+    if manifest.catalog:
+        placement = candidate.catalog
+        if (
+            placement is None
+            or placement.placement_sha256 is None
+            or placement.placement_sha256 != signal.placement_sha256
+            or now - placement.recorded_ms > manifest.catalog.max_placement_age_ms
+            or (signal.status == "conflict" and placement.mobility != "fixed")
+        ):
+            return "unknown"
     return signal.status
 
 
@@ -191,7 +254,7 @@ def _rank(
     for item in candidates:
         if not item.eligible:
             continue
-        signal = _spatial(manifest, item.spatial, now)
+        signal = _spatial(manifest, item, now)
         signals.append(signal)
         if veto and signal == "conflict":
             continue
@@ -212,9 +275,7 @@ def _rank(
     if identity == baseline:
         return identity
     selected = next(item for item in candidates if item.candidate_id == identity)
-    return (
-        identity if _spatial(manifest, selected.spatial, now) == "compatible" else None
-    )
+    return identity if _spatial(manifest, selected, now) == "compatible" else None
 
 
 def replay(manifest: Manifest, row: Input) -> dict[Variant, Decision]:
@@ -291,6 +352,72 @@ def _summarize(rows: list[tuple[Input, Truth, dict[Variant, Decision]]]) -> dict
 
 
 StudyRow = tuple[Input, Truth, dict[Variant, Decision]]
+
+
+def _validate_catalog_snapshot(
+    manifest: Manifest, inputs: list[Input], snapshot: CatalogSnapshot
+) -> None:
+    if (
+        manifest.catalog is None
+        or manifest.catalog.mapping_version != snapshot.mapping_version
+    ):
+        raise ValueError("catalog mapping version mismatch")
+    indexed = {placement.candidate_id: placement for placement in snapshot.placements}
+    for row in inputs:
+        candidates = (
+            *row.candidates,
+            *(item for view in row.views for item in view.candidates),
+        )
+        for item in candidates:
+            if (
+                item.catalog is not None
+                and indexed.get(item.candidate_id) != item.catalog
+            ):
+                raise ValueError("catalog placement differs from frozen snapshot")
+
+
+def _catalog_only(row: Input) -> str | None:
+    if row.observed_category_id is None or row.observed_category_id == "unknown":
+        return None
+    matches = [
+        item.candidate_id
+        for item in row.candidates
+        if item.eligible
+        and item.catalog
+        and item.catalog.category_id == row.observed_category_id
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _assisted_summary(rows: list[StudyRow]) -> dict:
+    results: dict[str, dict[str, int | float | None]] = {}
+    for mode in ("catalog_only", "manual_link", "oracle"):
+        evaluated = correct = wrong = abstained = 0
+        costs: list[float] = []
+        for row, truth, _ in rows:
+            if mode == "catalog_only":
+                candidate_id = _catalog_only(row)
+            else:
+                assistance = row.manual_link if mode == "manual_link" else row.oracle
+                if assistance is None:
+                    continue
+                candidate_id = assistance.candidate_id
+                costs.append(assistance.cost_ms)
+            evaluated += 1
+            if candidate_id is None:
+                abstained += 1
+            elif truth.resolvable and candidate_id == truth.physical_id:
+                correct += 1
+            else:
+                wrong += 1
+        results[mode] = {
+            "evaluated": evaluated,
+            "correct": correct,
+            "wrong": wrong,
+            "abstained": abstained,
+            "recorded_cost_ms": fsum(costs) if costs else None,
+        }
+    return results
 
 
 def _check_capture_independence(inputs: list[Input]) -> None:
@@ -392,14 +519,20 @@ def evaluate(
     baseline_rows: list[Baseline],
     partition: Partition,
     geometry_pass: bool,
+    catalog_snapshot: CatalogSnapshot | None = None,
 ) -> dict:
+    if catalog_snapshot is not None:
+        _validate_catalog_snapshot(manifest, inputs, catalog_snapshot)
     rows = _checked_rows(manifest, inputs, truth, baseline_rows, partition)
     by_session = defaultdict(list)
     by_modality = defaultdict(list)
+    by_source = defaultdict(list)
     for entry in rows:
         row, _, _ = entry
         by_session[row.session_id].append(entry)
         by_modality[row.modality].append(entry)
+        if row.source is not None:
+            by_source[row.source].append(entry)
     positive, negative, complete_ablation = _case_counts(rows)
     stats = _summarize(rows)
     winners = _winning_variants(stats, sum(label.resolvable for _, label, _ in rows))
@@ -416,10 +549,19 @@ def evaluate(
         blockers.append("spatial_source_qualification_required")
     if not complete_ablation:
         blockers.append("incomplete_modality_ablation")
+    if manifest.catalog and catalog_snapshot is None:
+        blockers.append("catalog_snapshot_required")
+    if manifest.catalog and any(row.source is None for row, _, _ in rows):
+        blockers.append("missing_capture_source")
+    if manifest.catalog and any(
+        row.source is not None and row.source not in manifest.qualified_sources
+        for row, _, _ in rows
+    ):
+        blockers.append("unqualified_capture_source")
     decision = "BLOCKED"
     if not blockers:
         decision = "GO" if winners else "FAIL"
-    return {
+    report = {
         "version": 1,
         "origin": manifest.origin,
         "partition": partition,
@@ -440,6 +582,13 @@ def evaluate(
         },
         "baseline_sha256": manifest.baseline_sha256,
     }
+    if manifest.catalog:
+        report["catalog"] = manifest.catalog.model_dump(mode="json")
+        report["assisted_comparisons"] = _assisted_summary(rows)
+        report["by_source"] = {
+            key: _summarize(value) for key, value in sorted(by_source.items())
+        }
+    return report
 
 
 def _geometry_qualified(manifest: Manifest, report: object) -> bool:
@@ -503,6 +652,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("manifest", "inputs", "truth", "baseline", "geometry-report"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--root", type=Path)
+    parser.add_argument("--catalog-snapshot", type=Path)
     parser.add_argument("--partition", choices=("dev", "test"), required=True)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -520,6 +670,13 @@ def main(argv: list[str] | None = None) -> int:
         _verify_digest(evidence, manifest.geometry_report_sha256)
         geometry = json.loads(evidence)
         geometry_pass = _geometry_qualified(manifest, geometry)
+        snapshot = None
+        if args.catalog_snapshot:
+            if manifest.catalog is None:
+                raise ValueError("catalog freeze required for catalog snapshot")
+            raw_snapshot = limited(args.catalog_snapshot, 16 * 1024**2, args.root)
+            _verify_digest(raw_snapshot, manifest.catalog.snapshot_sha256)
+            snapshot = CatalogSnapshot.model_validate_json(raw_snapshot)
         report = evaluate(
             manifest,
             _load_rows(inputs, Input),
@@ -527,6 +684,7 @@ def main(argv: list[str] | None = None) -> int:
             _load_rows(baseline_data, Baseline),
             args.partition,
             geometry_pass,
+            snapshot,
         )
         rendered = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
         if args.output is None:
