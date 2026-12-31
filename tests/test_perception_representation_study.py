@@ -129,6 +129,7 @@ def test_paired_cli(tmp_path: Path, monkeypatch):
         lambda m, t, labels, o: labels[0]["verified_mask"].update(pixels=[4]),
         lambda m, t, labels, o: o.pop(),
         lambda m, t, labels, o: o.append(o[0]),
+        lambda m, t, labels, o: o[0].update(gallery_origins=[]),
         lambda m, t, labels, o: o[2].update(gallery_origins=["a" * 64] * 2),
         lambda m, t, labels, o: o[0]["automatic"].update(tracked=True),
         lambda m, t, labels, o: o[3]["detected_mask"].update(width=3),
@@ -146,3 +147,26 @@ def test_bad_freeze(change):
             f["labels"],
             f["outputs"],
         )
+
+
+def test_empty_gallery_only_for_abstentions():
+    m, trials, labels, outputs = evidence()
+    row = outputs[-2]
+    row["gallery_origins"] = []
+    row["verified"]["instance_id"] = None
+
+    def run():
+        f = serialize(m, trials, labels, outputs)
+        return study.evaluate(
+            study.Manifest.model_validate_json(f["manifest"]),
+            f["trials"],
+            f["labels"],
+            f["outputs"],
+        )
+
+    with pytest.raises(ValueError, match="gallery evidence"):
+        run()
+    row["automatic"]["instance_id"] = None
+    outputs[0]["gallery_origins"] = []
+    outputs[0]["verified"]["instance_id"] = None
+    assert run()["scores"]["instance"]["all"]["automatic"]["refusal"] == 2

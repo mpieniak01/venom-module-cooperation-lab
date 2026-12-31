@@ -158,6 +158,8 @@ class Output(V1):
 
 def validate_pair(m: Manifest, label: Label, o: Output) -> None:
     views = set(o.gallery_origins)
+    if not views and any(d.instance_id is not None for d in (o.automatic, o.verified)):
+        raise ValueError("identity requires gallery evidence")
     if (
         o.profile_sha256 != m.profiles[o.variant]
         or label.origin_id != o.origin_id

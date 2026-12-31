@@ -1010,7 +1010,8 @@ python -m venom_module_cooperation_lab.perception.representation_study \
    indexed from zero. Have a second annotator check the target and mask.
 3. For each episode produce one Output v1 for each of segformer_v21, instance
    and multiview. Supply episode_id, origin_id, variant, profile_sha256,
-   gallery_origins (at least two distinct views for multiview), detected_mask
+   gallery_origins (at least one view for any claimed identity and at least
+   two distinct views for multiview), detected_mask
    or null, automatic, verified and verified_mask_sha256. Hash the compact
    Mask.model_dump_json() UTF-8 bytes. The automatic run uses no annotations.
    Run verified separately with just the reference mask, withholding identity.
