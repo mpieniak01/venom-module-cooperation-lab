@@ -93,10 +93,11 @@ class Episode(PairedRecording):
         update = {"episode_id": child_id}
         copies = []
         for original in self.partner_frames:
-            values = original.model_dump() | update
-            values["received_ms"] += delay_ms
+            values = original.model_dump()
+            values.update(update)
+            values["received_ms"] = original.received_ms + delay_ms
             if original.age_floor_ms is not None:
-                values["age_floor_ms"] += delay_ms
+                values["age_floor_ms"] = original.age_floor_ms + delay_ms
             frame = ObservationV1.model_validate(values)
             copies.append(frame)
             if duplicate:

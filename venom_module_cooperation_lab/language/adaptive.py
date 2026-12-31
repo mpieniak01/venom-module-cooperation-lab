@@ -219,8 +219,8 @@ def split_preview(
 
     cfg = frozen["config"]
     parent = service.preview(
-        Matrix(
-            **dict(
+        Matrix.model_validate(
+            dict(
                 cfg,
                 w2_profile="read",
                 cases=read_probe.CASES,
@@ -268,8 +268,8 @@ def close_preview(
 
     cfg = frozen["config"]
     parent = service.preview(
-        Matrix(
-            **dict(
+        Matrix.model_validate(
+            dict(
                 cfg,
                 w2_profile="split",
                 cases=split_probe.CASES,
