@@ -191,3 +191,27 @@ def test_second_view_and_margin():
         )
         is None
     )
+
+
+def test_margin_roundoff_preserves_boundary_and_rejects_ties():
+    plan = gallery.Plan.model_validate_json(files(*example())["plan"])
+    views = {"r": [[1.0, 0.0, 0.0]], "b": [[0.6, 0.0, 0.4]]}
+    assert gallery._identify(plan, views, [0.7, 0.3, 0.0]) == "r"
+    assert gallery._identify(plan, views, [0.699999, 0.300001, 0.0]) is None
+    tiny = plan.model_copy(update={"margin": 1e-17})
+    assert gallery._identify(tiny, views, [0.6, 0.4, 0.0]) is None
+
+
+def test_oversized_manifest_leaves_no_outputs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    plan, rows = example()
+    plan["reserved_sessions"] = [str(i).zfill(64) for i in range(18000)]
+    for name, data in files(plan, rows).items():
+        (tmp_path / name).write_bytes(data)
+    args = (
+        "--plan plan --trials trials --queries queries "
+        "--baselines baselines --outputs out --manifest freeze"
+    )
+    assert gallery.main(args.split()) == 2
+    assert not (tmp_path / "out").exists()
+    assert not (tmp_path / "freeze").exists()

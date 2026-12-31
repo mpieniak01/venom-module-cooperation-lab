@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import resource
 import sys
 from collections import defaultdict
@@ -16,6 +17,7 @@ from ..language.research_cli import limited, write_new_report
 from . import V1, Id, Record
 from .geometry_study import Digest, _load_rows, _verify_digest
 from .representation_study import (
+    MANIFEST_MAX_BYTES,
     Decision,
     Manifest,
     Mask,
@@ -116,7 +118,15 @@ def _identify(plan: Plan, gallery: Gallery, query: Histogram) -> str | None:
         scores.append((total / len(views), identity))
     scores.sort(reverse=True)
     best, winner = scores[0]
-    if best < plan.minimum or best - scores[1][0] < plan.margin:
+    gap = best - scores[1][0]
+    if (
+        best < plan.minimum
+        or gap <= 0
+        or (
+            gap < plan.margin
+            and not math.isclose(gap, plan.margin, rel_tol=0, abs_tol=1e-15)
+        )
+    ):
         return None
     return winner
 
@@ -224,8 +234,11 @@ def main(argv: list[str] | None = None) -> int:
             limited(args.queries, 64 * 1024**2, args.root),
             limited(args.baselines, 64 * 1024**2, args.root),
         )
+        serialized = manifest.model_dump_json() + "\n"
+        if len(serialized.encode()) > MANIFEST_MAX_BYTES:
+            raise ValueError("manifest exceeds I09 limit")
         write_new_report(args.outputs, data, args.root)
-        write_new_report(args.manifest, manifest.model_dump_json() + "\n", args.root)
+        write_new_report(args.manifest, serialized, args.root)
     except (OSError, ValueError, RecursionError):
         print("Invalid DEV gallery or unavailable output path", file=sys.stderr)
         return 2
