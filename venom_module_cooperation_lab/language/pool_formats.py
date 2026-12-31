@@ -1,5 +1,7 @@
 """R19. Matched local prompts and independent scores for candidate policies."""
 
+from typing import TypedDict
+
 from . import pool_tasks
 from .store import State
 
@@ -103,6 +105,14 @@ def _policy(key: str, item: State) -> State:
     )
 
 
+class _PoolScore(TypedDict):
+    policy: str
+    solved: int
+    correct: int
+    wrong: int
+    expanded: int
+
+
 def metrics(receipts: State) -> State:
     rows = []
     for key, items in qualification()["policies"].items():
@@ -113,7 +123,7 @@ def metrics(receipts: State) -> State:
             else [_answer(key, fmt, receipts[f"{key}_{fmt}"]) for fmt in FORMATS]
         )
         rows.append({"task": key, "policies": policies, "answers": answers})
-    pools = []
+    pools: list[_PoolScore] = []
     for i, policy in enumerate(POLICIES):
         decisions = [row["policies"][i] for row in rows]
         pools.append(

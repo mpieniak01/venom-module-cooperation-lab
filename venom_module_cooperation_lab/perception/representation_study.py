@@ -21,6 +21,9 @@ Pixel = Annotated[int, Field(ge=0)]
 Size = Annotated[int, Field(gt=0, le=16384)]
 
 
+MANIFEST_MAX_BYTES = 1024**2
+
+
 class Manifest(V1):
     partition: Literal["dev"]
     trials_sha256: Digest
@@ -274,7 +277,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path)
     args = parser.parse_args(argv)
     try:
-        m = Manifest.model_validate_json(limited(args.manifest, 1024**2, args.root))
+        m = Manifest.model_validate_json(
+            limited(args.manifest, MANIFEST_MAX_BYTES, args.root)
+        )
         result = evaluate(
             m,
             limited(args.trials, 32 * 1024**2, args.root),

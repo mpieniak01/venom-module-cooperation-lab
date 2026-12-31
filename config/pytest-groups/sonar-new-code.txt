@@ -72,6 +72,9 @@ tests/test_perception_prompted_study.py
 tests/test_perception_recovery_study.py
 tests/test_perception_representation_study.py
 tests/test_perception_spatial_evidence_study.py
+tests/test_perception_voyager_gallery.py
+tests/test_perception_voyager_motion.py
+tests/test_perception_voyager_views.py
 tests/test_pilot_quote.py
 tests/test_pool_tasks.py
 tests/test_probe_tasks.py

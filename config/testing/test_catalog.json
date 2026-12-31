@@ -958,6 +958,45 @@
       ],
       "domain": "cooperation_lab",
       "intent": "regression",
+      "path": "tests/test_perception_voyager_gallery.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
+      "path": "tests/test_perception_voyager_motion.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
+      "path": "tests/test_perception_voyager_views.py",
+      "primary_lane": "new-code",
+      "rationale": "Module CPU regression and changed-code coverage.",
+      "test_type": "unit"
+    },
+    {
+      "allowed_lanes": [
+        "new-code",
+        "ci-lite",
+        "release"
+      ],
+      "domain": "cooperation_lab",
+      "intent": "regression",
       "path": "tests/test_pilot_quote.py",
       "primary_lane": "new-code",
       "rationale": "Module CPU regression and changed-code coverage.",

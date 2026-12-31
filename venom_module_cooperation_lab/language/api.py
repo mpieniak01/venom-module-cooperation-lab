@@ -47,7 +47,7 @@ def _runs(
         response.headers["Cache-Control"] = "no-store"
         data = service(request).snapshot(rid)
         if getattr(request.state, "w1_reader", False):
-            return {
+            public: State = {
                 key: data[key]
                 for key in (
                     "id",
@@ -60,13 +60,15 @@ def _runs(
                     "error",
                     "results",
                 )
-            } | {
-                **{k: data[k] for k in ("campaign", "campaign_report") if k in data},
-                "identities": {
-                    mid: {"artifact": item.get("artifact", mid)}
-                    for mid, item in data["identities"].items()
-                },
             }
+            for key in ("campaign", "campaign_report"):
+                if key in data:
+                    public[key] = data[key]
+            public["identities"] = {
+                mid: {"artifact": item.get("artifact", mid)}
+                for mid, item in data["identities"].items()
+            }
+            return public
         return data
 
     @router.post("/language/runs/{rid}/stop", status_code=202)
