@@ -22,7 +22,9 @@ from .geometry_study import (
     _verify_digest,
 )
 
-Source = Literal["h40", "quest", "usb", "rider", "loona", "xiaomi"]
+# Keep Vision source IDs unchanged across M07, M08 and M09.
+# Source capability is independent of the actual RGB/IR ablation input.
+Source = Literal["h40", "quest", "usb", "rgbd", "rider", "loona", "xiaomi"]
 Modality = Literal["rgb", "ir", "rgb_ir"]
 Variant = Literal["A", "B", "C", "D"]
 Score = Annotated[float, Field(ge=0, le=1)]
@@ -585,6 +587,7 @@ def evaluate(
     if manifest.catalog:
         report["catalog"] = manifest.catalog.model_dump(mode="json")
         report["assisted_comparisons"] = _assisted_summary(rows)
+    if by_source or manifest.catalog:
         report["by_source"] = {
             key: _summarize(value) for key, value in sorted(by_source.items())
         }

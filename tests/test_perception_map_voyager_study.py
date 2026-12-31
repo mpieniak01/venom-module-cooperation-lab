@@ -375,6 +375,55 @@ def test_geometry_report_must_cover_exact_map_and_calibration_hashes():
     assert not _geometry_qualified(policy, report)
 
 
+def test_rgbd_source_preserves_calibration_and_requires_ir_ablation():
+    policy = manifest(
+        qualified_sources=("quest", "rgbd"),
+        qualified_calibrations={"quest": "c" * 64, "rgbd": "d" * 64},
+    )
+    item = row(
+        source="rgbd",
+        candidates=(
+            Candidate(
+                candidate_id="wrong",
+                appearance_score=0.8,
+                eligible=True,
+                spatial=signal("conflict", source="rgbd", calibration_sha256="d" * 64),
+            ),
+            Candidate(
+                candidate_id="right",
+                appearance_score=0.7,
+                eligible=True,
+                spatial=signal(source="rgbd", calibration_sha256="d" * 64),
+            ),
+        ),
+    )
+    assert replay(policy, item)["B"].candidate_id == "right"
+    report = evaluate(policy, [item], [label()], [baseline(item)], "test", False)
+    assert report["decision"] == "BLOCKED"
+    assert report["blockers"] == [
+        "measured_test_required",
+        "insufficient_independent_situations",
+        "spatial_source_qualification_required",
+        "incomplete_modality_ablation",
+    ]
+    assert set(report["by_source"]) == {"rgbd"}
+    assert set(report["by_modality"]) == {"rgb"}
+
+    # USB is a different sensor even if the calibration digest happens to agree.
+    wrong_sensor = manifest(
+        qualified_sources=("quest", "usb"),
+        qualified_calibrations={"quest": "c" * 64, "usb": "d" * 64},
+    )
+    wrong_calibration = manifest(
+        qualified_sources=("quest", "rgbd"),
+        qualified_calibrations={"quest": "c" * 64, "rgbd": "9" * 64},
+    )
+    assert replay(wrong_sensor, item)["B"].candidate_id == "wrong"
+    assert replay(wrong_calibration, item)["B"].candidate_id == "wrong"
+    with pytest.raises(ValidationError):
+        signal(source="unknown")
+
+
 def test_capture_cannot_count_across_partitions_or_cases():
     policy = manifest(
         sessions=(
