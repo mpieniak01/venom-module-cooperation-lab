@@ -987,3 +987,48 @@ replay also omits labels. Without independent physical identity truth,
 truth-based outcomes and rates remain null; status, abstention, mask
 lineage, and measured cost remain observable. This evaluator is
 offline and makes no live physical identity or handoff claim.
+
+## I09 paired representation scoring on DEV
+
+Run in the private evidence directory with the Lab installed. Keep all inputs
+and the report out of Git. The command consumes offline predictions and never
+loads weights, starts cameras, trains, promotes a profile or needs TEST files.
+
+```sh
+python -m venom_module_cooperation_lab.perception.representation_study \
+  --manifest freeze.json --trials trial.jsonl --labels labels.jsonl \
+  --outputs predictions.jsonl --output paired.json
+```
+
+1. Pre-register independent DEV query and gallery sessions. Reserve holdout
+   sessions by ID only. Use I06 export trials with one annotated target frame
+   per episode. Select frames before examining outputs. Use the same candidate
+   catalog, hardware, timing boundaries and memory accounting for all runs.
+2. Keep truth separate. Each Label v1 contains episode_id, origin_id,
+   instance_id, conditions (any of similar, occlusion, dusk) and verified_mask.
+   A mask contains width, height and sorted unique row-major foreground pixels
+   indexed from zero. Have a second annotator check the target and mask.
+3. For each episode produce one Output v1 for each of segformer_v21, instance
+   and multiview. Supply episode_id, origin_id, variant, profile_sha256,
+   gallery_origins (at least one view for any claimed identity and at least
+   two distinct views for multiview), detected_mask
+   or null, automatic, verified and verified_mask_sha256. Hash the compact
+   Mask.model_dump_json() UTF-8 bytes. The automatic run uses no annotations.
+   Run verified separately with just the reference mask, withholding identity.
+   Each decision records tracked, nullable instance_id, latency_ms and
+   peak_bytes. Keep misses as explicit rows with no track or identity.
+4. Seal a Manifest v1 with partition dev, trials_sha256, labels_sha256,
+   outputs_sha256 over exact files, profiles mapping variants to frozen
+   profile digests, dev_sessions, reserved_sessions and gallery mapping view
+   origin digests to session IDs. Use lowercase SHA-256 and version 1 for
+   each v1 record. The schemas in representation_study.py define all types.
+
+Detection rate measures returned target masks per labeled query. Mean IoU
+uses returned masks only. Identity coverage counts correct and wrong answers
+over all queries. Miss, lost track, refusal, wrong and correct are exclusive.
+The verified pass isolates downstream errors. Empty strata have null rates,
+while strata with no decisions and positive support have zero coverage.
+Latency uses nearest-rank p95. The report retains the baseline for independent
+qualification. A digest pins declared evidence but cannot prove that gallery
+views are distinct perspectives or that predictions were blinded. Audit both
+during collection before interpreting results.
