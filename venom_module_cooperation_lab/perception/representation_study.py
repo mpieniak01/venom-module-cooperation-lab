@@ -65,6 +65,32 @@ class Trial(Projection):
     xiaomi: list[Frame] = []
 
 
+def _query_origins(trial: Trial, seen: set[str]) -> set[str]:
+    r = trial.request
+    origins: set[str] = set()
+    for source in get_args(Source):
+        for f in getattr(trial, source):
+            stream = r.streams.get(source)
+            if (
+                stream is None
+                or f.source != source
+                or f.episode_id != r.episode_id
+                or f.origin_id in seen
+                or f.session_id != stream.session_id
+                or f.epoch != stream.epoch
+                or f.pipeline_revision != stream.pipeline_revision
+                or not r.lost_ms <= f.received_ms <= r.deadline_ms
+                or (
+                    trial.cancelled_ms is not None
+                    and f.received_ms >= trial.cancelled_ms
+                )
+            ):
+                raise ValueError("invalid query provenance")
+            origins.add(f.origin_id)
+            seen.add(f.origin_id)
+    return origins
+
+
 def index_trials(m: Manifest, data: bytes) -> dict[str, set[str]]:
     sessions = set(m.dev_sessions)
     if (
@@ -85,27 +111,7 @@ def index_trials(m: Manifest, data: bytes) -> dict[str, set[str]]:
             for stream in r.streams.values()
         ):
             raise ValueError("duplicate or non-independent query")
-        origins = result[r.episode_id] = set()
-        for source in get_args(Source):
-            for f in getattr(trial, source):
-                stream = r.streams.get(source)
-                if (
-                    stream is None
-                    or f.source != source
-                    or f.episode_id != r.episode_id
-                    or f.origin_id in seen
-                    or f.session_id != stream.session_id
-                    or f.epoch != stream.epoch
-                    or f.pipeline_revision != stream.pipeline_revision
-                    or not r.lost_ms <= f.received_ms <= r.deadline_ms
-                    or (
-                        trial.cancelled_ms is not None
-                        and f.received_ms >= trial.cancelled_ms
-                    )
-                ):
-                    raise ValueError("invalid query provenance")
-                origins.add(f.origin_id)
-                seen.add(f.origin_id)
+        result[r.episode_id] = _query_origins(trial, seen)
     if not result:
         raise ValueError("empty DEV")
     return result
