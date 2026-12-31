@@ -26,7 +26,7 @@ pozostaje BLOCKED bez zmierzonych danych i kwalifikacji geometrii.
   pokrycie znanych stref ≥ 80%, zero błędnych i niezweryfikowanych
   twierdzeń o położeniu/strefie/relacji. Raport musi dotyczyć
   dokładnie jednej kwalifikowanej rewizji mapy i zawierać metryki
-  każdego zadeklarowanego źródła (klucze h40, quest, usb, rider, loona, xiaomi)
+  każdego zadeklarowanego źródła (klucze h40, quest, usb, rgbd, rider, loona, xiaomi)
   wraz z identycznym hashem kalibracji
   użytej w niezależnych próbach. Starszy raport bez tych hashy wymaga
   ponownego replay M08; dodatkowe mapy wymagają odrębnych kampanii.
@@ -39,6 +39,18 @@ compatible/conflict/unknown. Brak lub stara referencja, utracony tracking
 albo przekroczenie czasu/niepewności powodują unknown. Osobne modality
 rgb, ir, rgb_ir dla tego samego przypadku i prawdy. Dane operator led,
 weryfikowane fizycznie, pozostają w lokalnym storage.
+
+Identyfikator `source` pozostaje zgodny z Vision M07 i raportem M08.
+`usb` oznacza źródło bez potwierdzonej metrycznej głębi, `rgbd` źródło
+zarejestrowane w Vision jako RGB-D. Nie zamieniaj tych identyfikatorów,
+nawet jeśli oba urządzenia korzystają ze złącza USB. Deklarowana zdolność
+sensora nie kwalifikuje pomiaru: M08 wymaga osobnych metryk i dokładnego
+skrótu kalibracji dla zadeklarowanego źródła. Nieznany identyfikator
+pozostaje błędem kontraktu M09. `modality` opisuje wejście rozpoznawania
+RGB, IR lub ich parę i pozostaje niezależna od rodzaju pomiaru geometrii.
+Jeśli źródło RGB-D dostarcza kolor i głębię, ale brak zarejestrowanego IR,
+pełna ablacja pozostaje BLOCKED. Nie zastępuj IR głębią ani pustą ramką.
+
 
 ## Uruchomienie
 
