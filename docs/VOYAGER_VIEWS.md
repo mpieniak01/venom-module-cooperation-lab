@@ -34,3 +34,20 @@ signals and against human labels when supplied. OR inherently favors the
 pair on sampled slots. AND requires both detectors to agree on presence.
 Neither proxy establishes actual presence. TP, TN, FP and FN count slots.
 Results cover this fixed sampling phase. They do not authorize deployment.
+
+## Distributed evidence replay
+
+The offline `perception.voyager_distributed` CLI combines the paired-view
+archive, a validated natural-calibration profile, historical K0 landmark
+proposals, and the I10 temporal and synthetic motion reports. Run
+`python -m venom_module_cooperation_lab.perception.voyager_distributed --help`
+for the required paths. It verifies the archive image hashes, local support
+corners, frame binding and replay lineage. The report includes encoded JPEG
+bytes at equal call budgets and landmark coverage by source combination.
+Qualification remains blocked without matched spacetime observations and
+independently verified camera registration. Local planar calibration applies
+only to its bound image and marked region.
+
+## M15 trajectory evaluation
+
+The [mobile trajectory protocol](MOBILE_TRAJECTORY.md) evaluates ATE, RPE and completeness against a declared external metric reference. Its synthetic matrix and reports remain diagnostic.

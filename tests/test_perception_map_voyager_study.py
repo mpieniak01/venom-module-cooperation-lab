@@ -361,6 +361,17 @@ def test_geometry_report_must_cover_exact_map_and_calibration_hashes():
         },
     }
     assert _geometry_qualified(policy, report)
+    for key, invalid in (
+        ("position_p95_error_m", -0.01),
+        ("position_p95_error_m", float("nan")),
+        ("position_bound_coverage", 1.01),
+        ("position_bound_coverage", True),
+        ("position_unverified_assertions", None),
+    ):
+        original = metrics[key]
+        metrics[key] = invalid
+        assert not _geometry_qualified(policy, report)
+        metrics[key] = original
     assert not _geometry_qualified(
         policy.model_copy(
             update={"qualified_maps": {"room": "a" * 64, "other": "b" * 64}}
