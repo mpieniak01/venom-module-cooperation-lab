@@ -51,6 +51,7 @@ tests/test_live_game_measurement.py
 tests/test_live_game_optimization.py
 tests/test_live_game_strategy.py
 tests/test_live_report.py
+tests/test_mobile_trajectory.py
 tests/test_model_budgets.py
 tests/test_operator_chat.py
 tests/test_path_budget.py
@@ -72,6 +73,7 @@ tests/test_perception_prompted_study.py
 tests/test_perception_recovery_study.py
 tests/test_perception_representation_study.py
 tests/test_perception_spatial_evidence_study.py
+tests/test_perception_voyager_distributed.py
 tests/test_perception_voyager_gallery.py
 tests/test_perception_voyager_motion.py
 tests/test_perception_voyager_views.py

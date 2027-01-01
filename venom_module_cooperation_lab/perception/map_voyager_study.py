@@ -624,6 +624,19 @@ def _geometry_qualified(manifest: Manifest, report: object) -> bool:
     )
 
 
+def _metric_in_range(value: object, minimum: float, maximum: float) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and minimum <= value <= maximum
+    )
+
+
+def _zero_count(record: dict, key: str) -> bool:
+    value = record.get(key)
+    return type(value) is int and value == 0
+
+
 def _geometry_metrics_pass(metrics: object) -> bool:
     if not isinstance(metrics, dict):
         return False
@@ -631,21 +644,19 @@ def _geometry_metrics_pass(metrics: object) -> bool:
     relation = metrics.get("relation", {})
     if not isinstance(zone, dict) or not isinstance(relation, dict):
         return False
-    position_error = metrics.get("position_p95_error_m")
     position_ok = (
-        position_error is not None
-        and position_error <= 0.15
-        and (metrics.get("position_bound_coverage") or 0) >= 0.9
-        and not metrics.get("position_unverified_assertions", 1)
+        _metric_in_range(metrics.get("position_p95_error_m"), 0.0, 0.15)
+        and _metric_in_range(metrics.get("position_bound_coverage"), 0.9, 1.0)
+        and _zero_count(metrics, "position_unverified_assertions")
     )
     zone_ok = (
-        (zone.get("accuracy_on_assertions") or 0) >= 0.9
-        and (zone.get("coverage_on_known") or 0) >= 0.8
-        and zone.get("wrong") == 0
-        and zone.get("unverified_assertions") == 0
+        _metric_in_range(zone.get("accuracy_on_assertions"), 0.9, 1.0)
+        and _metric_in_range(zone.get("coverage_on_known"), 0.8, 1.0)
+        and _zero_count(zone, "wrong")
+        and _zero_count(zone, "unverified_assertions")
     )
-    relation_ok = (
-        relation.get("wrong") == 0 and relation.get("unverified_assertions") == 0
+    relation_ok = _zero_count(relation, "wrong") and _zero_count(
+        relation, "unverified_assertions"
     )
     return position_ok and zone_ok and relation_ok
 
